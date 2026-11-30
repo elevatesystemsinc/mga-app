@@ -211,3 +211,12 @@ select * from (values
 ) as v(name, descr, kind, recurring, every, unit_price, unit, sort, module)
 where not exists (select 1 from public.fs_catalog c where c.name = v.name);
 update public.fs_catalog set descr = 'The roster, the course cards, the first season’s tournaments, staff training — moving off Golf Genius' where name = 'Set-up and data migration' and descr = 'The roster, the course cards, the first season, staff training';
+
+-- ---------------------------------------------------------------- the team's profiles (Nov 30, 2026)
+-- Every Flagstick administrator keeps a profile in the portal (My profile): name, title, mobile, a photo, and copies
+-- the house e-mail signature from there. The row already exists per admin; these are its profile columns.
+alter table public.flagstick_admins add column if not exists name       text not null default '';
+alter table public.flagstick_admins add column if not exists title      text not null default '';
+alter table public.flagstick_admins add column if not exists phone      text not null default '';
+alter table public.flagstick_admins add column if not exists photo      text;          -- a small JPEG data URL (256 px square)
+alter table public.flagstick_admins add column if not exists updated_at timestamptz;
