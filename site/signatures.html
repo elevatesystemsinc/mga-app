@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flagstick e-mail signatures</title>
+<link rel="icon" href="https://app.flagstickhub.com/favicon.png">
+<style>
+  :root{--navy:#0F2A38;--gold:#C7A13A;--goldd:#7E5F1A;--ivory:#FBFAF5;--line:#E1D9C6;--muted:#6B6B5E}
+  body{margin:0;background:var(--ivory);font:15px/1.5 "Public Sans",-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;color:#14222B}
+  .wrap{max-width:900px;margin:0 auto;padding:40px 16px 60px}
+  h1{font-family:"Cormorant Garamond",Georgia,serif;font-weight:600;font-size:36px;line-height:1.1;margin:0 0 6px;color:var(--navy)}
+  .sub{color:var(--muted);margin:0 0 20px}
+  .seg{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 22px}
+  .seg button{height:36px;padding:0 16px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--navy);font:600 13px "Public Sans",Helvetica,Arial,sans-serif;cursor:pointer}
+  .seg button.on{background:var(--navy);border-color:var(--navy);color:#fff}
+  .card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:22px 24px;margin:0 0 18px}
+  .head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin:0 0 14px}
+  .head b{display:block;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--goldd)}
+  .head small{display:block;color:var(--muted);font-size:13px;margin-top:2px}
+  .btns{display:flex;gap:8px;flex-wrap:wrap}
+  .btns button{height:34px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--navy);font:600 13px "Public Sans",Helvetica,Arial,sans-serif;cursor:pointer}
+  .btns button.pri{background:var(--navy);border-color:var(--navy);color:#fff}
+  .sig{padding:10px 0 4px;overflow-x:auto}
+  .how{font-size:13.5px;color:var(--muted)}
+  .how b{color:var(--navy)}
+  .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--navy);color:#fff;padding:10px 16px;border-radius:999px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none}
+  .toast.show{opacity:1}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>E-mail signatures</h1>
+  <p class="sub">Pick a partner, then a layout. <b>Copy signature</b> puts the formatted block on the clipboard for Gmail, Apple Mail and Outlook on the web; <b>Copy HTML</b> gives the source for Outlook desktop or a signature manager.</p>
+  <div class="seg" id="who"></div>
+  <div id="list"></div>
+  <div class="card how">
+    <p style="margin:0 0 8px"><b>Gmail:</b> Settings → See all settings → Signature → Create new → paste → Save.
+    <b>Apple Mail:</b> Settings → Signatures → + → paste; untick “Always match my default message font”.
+    <b>Outlook (web, new Outlook):</b> Settings → Accounts → Signatures → New → paste.
+    <b>Outlook classic (Windows):</b> File → Options → Mail → Signatures → New → paste; if the spacing drifts, Copy HTML and paste it into the signature’s .htm file under <code>%APPDATA%\Microsoft\Signatures</code>.</p>
+    <p style="margin:0">The marks load from <code>app.flagstickhub.com</code> (the shield crest in navy and gold, the light crest for the navy band, the square tile), so they render wherever remote images are allowed. Names, titles and addresses live in the list at the top of the page’s script.</p>
+  </div>
+</div>
+<div class="toast" id="toast">Copied</div>
+<script>
+const PEOPLE=[
+  {name:'Zach Walls',      title:'Chief Technology Officer',   email:'zach@flagstickhub.com'},
+  {name:'Maxwell Mcgough', title:'Chief Executive Officer',    email:'maxwell@flagstickhub.com'},
+  {name:'Andy Sauter',     title:'Partnership Development',    email:'andy@flagstickhub.com'},
+  {name:'Jason Morris',    title:'Chief Financial Officer',    email:'jason@flagstickhub.com'},
+  {name:'Reese Carson',    title:'PGA Director of Golf',       email:'reese@flagstickhub.com'},
+];
+const HOST='https://app.flagstickhub.com/', CREST=HOST+'flagstick-crest.png', CREST_LIGHT=HOST+'flagstick-crest-light.png', TILE=HOST+'icon-192.png', SITE='flagstickhub.com', URL='https://flagstickhub.com';
+const F="'Public Sans',-apple-system,'Segoe UI',Helvetica,Arial,sans-serif", SERIF="'Cormorant Garamond',Georgia,'Times New Roman',serif";
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const T=(inner,w)=>`<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;font-family:${F};color:#14222B;${w?'width:'+w+'px;':''}">${inner}</table>`;
+const mailto=p=>`<a href="mailto:${esc(p.email)}" style="color:#0F2A38;text-decoration:none;">${esc(p.email)}</a>`;
+const site=`<a href="${URL}" style="color:#0F2A38;text-decoration:none;">${SITE}</a>`;
+const word=(size,sub)=>`<span style="font-size:${size}px;line-height:${size+4}px;font-weight:800;letter-spacing:2px;color:#0F2A38;">FLAGSTICK</span> <span style="font-size:${sub}px;letter-spacing:2px;color:#C7A13A;font-weight:700;">GOLF SOFTWARE</span>`;
+/* every option is one table with inline styles, pixel widths and PNG marks — the shapes Gmail, Apple Mail and Outlook all keep */
+const OPTIONS=[
+ {key:'shield', name:'The shield', note:'The crest in navy and gold beside a gold rule — the mark from the hub and the PDFs.',
+  html:p=>T(`<tr>
+    <td style="padding:0 16px 0 0;vertical-align:top;" valign="top"><a href="${URL}"><img src="${CREST}" width="54" height="65" alt="Flagstick" style="display:block;width:54px;height:65px;border:0;"></a></td>
+    <td style="padding:0 16px 0 0;vertical-align:top;" valign="top"><div style="width:1px;height:65px;background:#C7A13A;font-size:0;line-height:0;">&nbsp;</div></td>
+    <td style="vertical-align:top;" valign="top">
+      <div style="font-size:16px;line-height:20px;font-weight:700;color:#0F2A38;">${esc(p.name)}</div>
+      <div style="font-size:13px;line-height:18px;color:#6B6B5E;padding:0 0 7px;">${esc(p.title)}</div>
+      <div>${word(12,9)}</div>
+      <div style="font-size:12.5px;line-height:18px;padding:5px 0 0;">${mailto(p)}<span style="color:#C7A13A;">&nbsp;·&nbsp;</span>${site}</div>
+    </td></tr>`)},
+ {key:'tile', name:'The tile', note:'The square app mark, rounded, with the gold rule — reads well small and on phones.',
+  html:p=>T(`<tr>
+    <td style="padding:0 16px 0 0;vertical-align:top;" valign="top"><a href="${URL}"><img src="${TILE}" width="60" height="60" alt="Flagstick" style="display:block;width:60px;height:60px;border:0;border-radius:12px;"></a></td>
+    <td style="padding:0 16px 0 0;vertical-align:top;" valign="top"><div style="width:1px;height:60px;background:#C7A13A;font-size:0;line-height:0;">&nbsp;</div></td>
+    <td style="vertical-align:top;" valign="top">
+      <div style="font-size:16px;line-height:20px;font-weight:700;color:#0F2A38;">${esc(p.name)}</div>
+      <div style="font-size:13px;line-height:18px;color:#6B6B5E;padding:0 0 6px;">${esc(p.title)}</div>
+      <div>${word(12,9)}</div>
+      <div style="font-size:12.5px;line-height:18px;padding:4px 0 0;">${mailto(p)}<span style="color:#C7A13A;">&nbsp;·&nbsp;</span>${site}</div>
+    </td></tr>`)},
+ {key:'band', name:'The navy band', note:'The light crest on a navy block with the wordmark, like the band on every Flagstick PDF.',
+  html:p=>T(`<tr>
+    <td style="vertical-align:top;" valign="top">${T(`<tr>
+      <td bgcolor="#0F2A38" style="background:#0F2A38;border-radius:10px;padding:12px 16px 12px 14px;">${T(`<tr>
+        <td style="padding:0 12px 0 0;vertical-align:middle;" valign="middle"><img src="${CREST_LIGHT}" width="34" height="41" alt="" style="display:block;width:34px;height:41px;border:0;"></td>
+        <td style="vertical-align:middle;" valign="middle"><div style="font-family:${F};font-size:15px;line-height:18px;font-weight:800;letter-spacing:3px;color:#FFFFFF;">FLAGSTICK</div><div style="font-family:${F};font-size:9px;line-height:12px;font-weight:700;letter-spacing:2.5px;color:#D8B75F;padding-top:2px;">GOLF SOFTWARE</div></td></tr>`)}</td></tr>
+      <tr><td style="height:3px;background:#C7A13A;font-size:0;line-height:0;border-radius:0 0 3px 3px;">&nbsp;</td></tr>`,196)}</td>
+    <td style="padding:0 0 0 18px;vertical-align:top;" valign="top">
+      <div style="font-size:16px;line-height:20px;font-weight:700;color:#0F2A38;padding-top:2px;">${esc(p.name)}</div>
+      <div style="font-size:13px;line-height:18px;color:#6B6B5E;padding:0 0 8px;">${esc(p.title)}</div>
+      <div style="font-size:12.5px;line-height:18px;">${mailto(p)}</div>
+      <div style="font-size:12.5px;line-height:18px;">${site}</div>
+    </td></tr>`)},
+ {key:'serif', name:'The serif', note:'Name in Cormorant like the page titles, the crest small at the right, a gold rule beneath — the quietest one.',
+  html:p=>T(`<tr>
+    <td style="vertical-align:bottom;padding:0 0 8px;" valign="bottom">
+      <div style="font-family:${SERIF};font-size:24px;line-height:26px;font-weight:600;color:#0F2A38;">${esc(p.name)}</div>
+      <div style="font-size:12.5px;line-height:17px;color:#6B6B5E;letter-spacing:.3px;">${esc(p.title)}</div>
+    </td>
+    <td style="vertical-align:bottom;padding:0 0 8px 24px;text-align:right;" valign="bottom" align="right"><a href="${URL}"><img src="${CREST}" width="36" height="43" alt="Flagstick" style="display:inline-block;width:36px;height:43px;border:0;"></a></td></tr>
+  <tr><td colspan="2" style="border-top:2px solid #C7A13A;padding:8px 0 0;font-size:0;line-height:0;">&nbsp;</td></tr>
+  <tr><td colspan="2" style="padding:0;">${T(`<tr>
+    <td style="padding:0 14px 0 0;vertical-align:middle;" valign="middle">${word(11,8)}</td>
+    <td style="vertical-align:middle;font-size:12.5px;line-height:18px;" valign="middle">${mailto(p)}<span style="color:#C7A13A;">&nbsp;·&nbsp;</span>${site}</td></tr>`)}</td></tr>`)},
+ {key:'stack', name:'The stacked crest', note:'The crest over the wordmark as one lockup, the person beside it — the fullest brand presence.',
+  html:p=>T(`<tr>
+    <td style="padding:0 18px 0 0;vertical-align:top;text-align:center;" valign="top" align="center">
+      <a href="${URL}"><img src="${CREST}" width="46" height="55" alt="Flagstick" style="display:block;width:46px;height:55px;border:0;margin:0 auto;"></a>
+      <div style="font-size:10px;line-height:13px;font-weight:800;letter-spacing:2px;color:#0F2A38;padding-top:5px;">FLAGSTICK</div>
+      <div style="font-size:7px;line-height:10px;font-weight:700;letter-spacing:1.5px;color:#C7A13A;">GOLF SOFTWARE</div>
+    </td>
+    <td style="padding:0 18px 0 0;vertical-align:top;" valign="top"><div style="width:1px;height:84px;background:#E1D9C6;font-size:0;line-height:0;">&nbsp;</div></td>
+    <td style="vertical-align:top;" valign="top">
+      <div style="font-size:17px;line-height:22px;font-weight:700;color:#0F2A38;padding-top:4px;">${esc(p.name)}</div>
+      <div style="font-size:13px;line-height:18px;color:#6B6B5E;padding:0 0 10px;">${esc(p.title)}</div>
+      <div style="font-size:12.5px;line-height:18px;">${mailto(p)}</div>
+      <div style="font-size:12.5px;line-height:18px;">${site}</div>
+    </td></tr>`)},
+];
+let CUR=0;
+const toast=m=>{ const t=document.getElementById('toast'); t.textContent=m; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),1400); };
+async function copyRich(html,el){
+  try{ await navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([html],{type:'text/html'}),'text/plain':new Blob([html.replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim()],{type:'text/plain'})})]); toast('Signature copied — paste it into your mail settings'); }
+  catch(e){ const r=document.createRange(); r.selectNodeContents(el); const s=getSelection(); s.removeAllRanges(); s.addRange(r); document.execCommand('copy'); s.removeAllRanges(); toast('Signature copied'); }
+}
+async function copyText(t){ try{ await navigator.clipboard.writeText(t); }catch(_){ const ta=document.createElement('textarea'); ta.value=t; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); } toast('HTML copied'); }
+function paint(){
+  const p=PEOPLE[CUR];
+  document.getElementById('who').innerHTML=PEOPLE.map((x,i)=>`<button class="${i===CUR?'on':''}" data-p="${i}">${esc(x.name)}</button>`).join('');
+  document.querySelectorAll('#who button').forEach(b=>b.onclick=()=>{ CUR=+b.dataset.p; paint(); });
+  document.getElementById('list').innerHTML=OPTIONS.map((o,i)=>`<div class="card"><div class="head"><div><b>${o.name}</b><small>${o.note}</small></div><div class="btns"><button class="pri" data-rich="${i}">Copy signature</button><button data-html="${i}">Copy HTML</button></div></div><div class="sig" id="sig-${i}">${o.html(p)}</div></div>`).join('');
+  document.querySelectorAll('[data-rich]').forEach(b=>b.onclick=()=>copyRich(OPTIONS[+b.dataset.rich].html(p),document.getElementById('sig-'+b.dataset.rich)));
+  document.querySelectorAll('[data-html]').forEach(b=>b.onclick=()=>copyText(OPTIONS[+b.dataset.html].html(p)));
+}
+paint();
+</script>
+</body>
+</html>
