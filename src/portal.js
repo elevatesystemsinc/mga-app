@@ -367,7 +367,9 @@ function vTeam(m){
 }
 /* ---------- My profile: name, title, mobile, photo — and the house e-mail signature to copy ---------- */
 const SIG_HOST='https://app.flagstickhub.com/';
-function sigPerson(a){ const x=PS.auth[a&&a.user_id]||{}; return {name:adminName(a),title:(a&&a.title)||'',email:(a&&a.email)||x.email||'',phone:(a&&a.phone)||''}; }
+/* phone numbers are always (806) 500-5222 (the owner, Nov 30): ten digits, a leading 1 dropped; anything else is left as typed */
+function fmtPhoneUS(v){ const d=String(v||'').replace(/\D/g,''); const n=d.length===11&&d[0]==='1'?d.slice(1):d; return n.length===10?`(${n.slice(0,3)}) ${n.slice(3,6)}-${n.slice(6)}`:String(v||'').trim(); }
+function sigPerson(a){ const x=PS.auth[a&&a.user_id]||{}; return {name:adminName(a),title:(a&&a.title)||'',email:(a&&a.email)||x.email||'',phone:fmtPhoneUS(a&&a.phone)}; }
 /* the signature every partner uses (the owner, Nov 30: "everyone should use this signature"): the name in Cormorant, the
    crest at the right, a gold rule, the wordmark and the contact line — one table, inline styles, a PNG mark, so Gmail,
    Apple Mail and Outlook keep it */
@@ -411,12 +413,13 @@ function vProfile(m){
     `<div class="grid g2" style="align-items:start">
       <div class="card" style="overflow:hidden"><div class="cardhead"><h2 class="h2">Profile</h2></div><div style="padding:0 22px 18px">
         <div style="display:flex;gap:18px;align-items:center;margin-bottom:16px"><span id="pfAv">${avatarHTML(a,88)}</span><div><div class="actions"><button class="btn" id="pfPhoto">${a.photo?'Change photo':'Add a photo'}</button>${a.photo?'<button class="btn" id="pfPhotoRm">Remove</button>':''}</div><p class="hint" style="margin-top:6px">A square headshot works best; it is cropped to a circle.</p><input type="file" id="pfFile" accept="image/*" hidden></div></div>
-        ${field('Name','pfN',a.name||x.name||'')}${field('Title','pfT',a.title||'',{ph:'e.g. Chief Technology Officer'})}${pair(field('Mobile','pfP',a.phone||'',{type:'tel',ph:'(555) 555-5555'}),field('E-mail (your login)','pfE',a.email||x.email||'',{disabled:true}))}
+        ${field('Name','pfN',a.name||x.name||'')}${field('Title','pfT',a.title||'',{ph:'e.g. Chief Technology Officer'})}${pair(field('Mobile','pfP',fmtPhoneUS(a.phone),{type:'tel',ph:'(806) 500-5222'}),field('E-mail (your login)','pfE',a.email||x.email||'',{disabled:true}))}
         <div class="actions" style="margin-top:12px"><button class="btn pri" id="pfSave">Save</button></div></div></div>
       ${signatureCard(a)}</div>`;
   wireSignatureCard(m,a);
   const put=async patch=>{ patch.updated_at=new Date().toISOString(); const {error}=await sb.from('flagstick_admins').update(patch).eq('user_id',a.user_id); if(error){ toast(error.message); return false; } Object.assign(a,patch); paintWho(); return true; };
-  $('pfSave').onclick=async()=>{ const name=fv('pfN'); if(!name){ toast('Enter your name'); return; } if(await put({name,title:fv('pfT'),phone:fv('pfP')})){ toast('Saved'); vProfile(m); } };
+  $('pfSave').onclick=async()=>{ const name=fv('pfN'); if(!name){ toast('Enter your name'); return; } if(await put({name,title:fv('pfT'),phone:fmtPhoneUS(fv('pfP'))})){ toast('Saved'); vProfile(m); } };
+  $('pfP').onblur=()=>{ $('pfP').value=fmtPhoneUS($('pfP').value); };
   $('pfPhoto').onclick=()=>$('pfFile').click();
   $('pfFile').onchange=async()=>{ const f=$('pfFile').files[0]; if(!f) return; try{ const photo=await photoFromFile(f); if(await put({photo})){ toast('Photo saved'); vProfile(m); } }catch(e){ toast(e.message); } };
   const rm=$('pfPhotoRm'); if(rm) rm.onclick=async()=>{ if(await put({photo:null})){ toast('Photo removed'); vProfile(m); } };
