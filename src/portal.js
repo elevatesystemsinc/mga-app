@@ -37,10 +37,10 @@ function portalBoot(){
   const lc=$('loginClub'); if(lc) lc.textContent='Flagstick'; const ls=$('loginSub'); if(ls){ ls.textContent='Administrator sign-in'; ls.hidden=false; }
   if(!TENANCY){ $('nav').innerHTML=''; $('main').innerHTML=head('Flagstick portal','')+`<div class="banner">The database has not been prepared for tenants yet — run <b>tenants-setup.sql</b> and <b>portal-setup.sql</b> in the Supabase SQL editor, then reload.</div>`; return; }
   if(!sessionOK){ $('nav').innerHTML=''; $('login').classList.add('show'); setTimeout(()=>{ const e=$('loginEmail'); if(e&&!e.value) e.focus(); else $('loginPw').focus(); },100); return; }
-  $('btnSignOut').hidden=false; $('who').textContent='Signed in as '+((ACCESS&&ACCESS.email)||'Flagstick admin'); $('who').hidden=false; portalNav(); vPortal($('main')); loadPortal();
+  $('btnSignOut').hidden=false; paintWho(); portalNav(); vPortal($('main')); loadPortal();
 }
 function portalNav(){
-  const secs=[['Sales',[['pipeline','Pipeline',I.users],['estimates','Proposals',I.survey]]],['Clients',[['clients','Clients',I.org],['contracts','Contracts',I.shield],['invoices','Invoices',I.coins]]],['Library',[['courses','Courses',I.flag]]],['Flagstick',[['catalog','Catalog & billing',I.gear],['team','Team',I.users],['activity','Activity',I.ledger]]]];
+  const secs=[['Sales',[['pipeline','Pipeline',I.users],['estimates','Proposals',I.survey]]],['Clients',[['clients','Clients',I.org],['contracts','Contracts',I.shield],['invoices','Invoices',I.coins]]],['Library',[['courses','Courses',I.flag]]],['Flagstick',[['catalog','Catalog & billing',I.gear],['team','Team',I.users],['activity','Activity',I.ledger],['profile','My profile',I.shield]]]];
   const on=k=>PS.view===k||(k==='clients'&&PS.view==='client')||(k==='estimates'&&PS.view==='estimate')||(k==='contracts'&&PS.view==='contract')||(k==='invoices'&&PS.view==='invoice');
   $('nav').innerHTML=secs.map(([title,items])=>`<div class="navsec" style="cursor:default"><span>${esc(title)}</span></div>`+items.map(([k,l,ic])=>`<button class="nav${on(k)?' on':''}" data-pv="${k}">${ic}<span>${l}</span></button>`).join('')).join('');
   $('nav').querySelectorAll('[data-pv]').forEach(b=>b.onclick=()=>{ PS.view=b.dataset.pv; PS.slug=null; OF.id=null; OF.q=''; $('side').classList.remove('open'); portalNav(); vPortal($('main')); window.scrollTo(0,0); });
@@ -55,8 +55,13 @@ async function loadPortal(){
   try{ await libGetMany(tenants.flatMap(t=>t.courses||[])); }catch(_){}   // the clients' default courses, for their records
   try{ await loadOffice(); }catch(e){ PS.err=(PS.err?PS.err+' · ':'')+'office: '+e.message; }   // the back office (office.js): leads, estimates, contracts, invoices — and the billing run
   try{ const {data}=await sb.from('mga_hub').select('tenant,id,data').eq('id','club'); (data||[]).forEach(r=>{ if(r.tenant) PS.clubs[r.tenant]={orgs:(r.data&&r.data.orgs)||[],name:r.data&&r.data.name}; }); }catch(_){}
-  vPortal($('main'));
+  paintWho(); vPortal($('main'));
 }
+/* the rail's footer: the signed-in person — photo, name, title — and a tap opens My profile */
+const myAdmin=()=>PS.admins.find(a=>a.user_id===(ACCESS&&ACCESS.user_id))||null;
+const adminName=a=>(a&&a.name)||((PS.auth[a&&a.user_id]||{}).name)||(a&&a.email)||(ACCESS&&ACCESS.email)||'Flagstick admin';
+const avatarHTML=(a,size)=>{ const n=adminName(a), ini=n.split(/[\s@]+/).filter(Boolean).slice(0,2).map(x=>x[0].toUpperCase()).join(''); return a&&a.photo?`<img src="${esc(a.photo)}" alt="" style="width:${size}px;height:${size}px;border-radius:50%;object-fit:cover;display:block;border:2px solid #D8B75F">`:`<span style="width:${size}px;height:${size}px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:#D8B75F;color:#0F2A38;font-weight:800;font-size:${Math.round(size*0.38)}px;border:2px solid #D8B75F">${esc(ini||'F')}</span>`; };
+function paintWho(){ const w=$('who'); if(!w) return; const a=myAdmin(); w.hidden=false; w.innerHTML=`<button type="button" id="whoBtn" style="display:flex;align-items:center;gap:10px;background:none;border:0;padding:0;color:inherit;cursor:pointer;text-align:left;font:inherit">${avatarHTML(a,40)}<span style="min-width:0"><b style="display:block;color:#fff;font-size:13px;line-height:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(adminName(a))}</b><span style="display:block;font-size:11.5px;line-height:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc((a&&a.title)||(ACCESS&&ACCESS.email)||'')}</span></span></button>`; $('whoBtn').onclick=()=>{ PS.view='profile'; PS.slug=null; $('side').classList.remove('open'); portalNav(); vPortal($('main')); window.scrollTo(0,0); }; }
 async function logEvent(tenant,kind,text){
   const ev={tenant:tenant||null,actor:(ACCESS&&ACCESS.email)||'',kind,text,at:new Date().toISOString()};
   PS.events.unshift(ev);
@@ -76,6 +81,7 @@ function vPortal(m){
   if(PS.view==='client'&&PS.slug) return vClient(m,PS.slug);
   if(typeof vOffice==='function'&&vOffice(m)) return;
   if(PS.view==='team') return vTeam(m);
+  if(PS.view==='profile') return vProfile(m);
   if(PS.view==='courses') return vCourses(m);
   if(PS.view==='activity') return vActivity(m);
   return vClients(m);
@@ -344,7 +350,7 @@ function clientCoursesDrawer(t){
     save:async()=>{ const ids=[...cur]; const {error}=await sb.from('tenants').update({courses:ids,updated_at:new Date().toISOString()}).eq('slug',t.slug); if(error){ toast(error.message); return false; } t.courses=ids; logEvent(t.slug,'edit','Default courses: '+(ids.map(id=>(known[id]||libCourse(id)||{name:id}).name).join(', ')||'none')); toast('Saved'); vClient($('main'),t.slug); }});
 }
 function vTeam(m){
-  const row=a=>{ const x=PS.auth[a.user_id]||{}; return `<div class="tr" style="grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) 150px 40px"><div class="cell2"><b>${esc(x.name||a.email||'')}</b><small>${esc(a.email||x.email||'')}</small></div><span class="muted" style="font-size:13px">${x.last_sign_in_at?'Signed in '+fwhen(x.last_sign_in_at):'Never signed in'}</span><span class="muted" style="font-size:13px">Added ${fdate(a.created_at)}</span><button class="ib" data-rm="${esc(a.user_id)}" title="Remove from the team">${I.trash}</button></div>`; };
+  const row=a=>{ const x=PS.auth[a.user_id]||{}, me=a.user_id===(ACCESS&&ACCESS.user_id); return `<div class="tr" style="grid-template-columns:44px minmax(0,1.6fr) minmax(0,1fr) 130px 110px 40px"><span>${avatarHTML(a,36)}</span><div class="cell2"><b>${esc(adminName(a))}${me?' <span class="chip gold" style="margin-left:6px">You</span>':''}</b><small>${esc([a.title,a.email||x.email].filter(Boolean).join(' · '))}</small></div><span class="muted" style="font-size:13px">${x.last_sign_in_at?'Signed in '+fwhen(x.last_sign_in_at):'Never signed in'}</span><span class="muted" style="font-size:13px">Added ${fdate(a.created_at)}</span><span><button class="btn sm" data-sig="${esc(a.user_id)}">${me?'My profile':'Signature'}</button></span><button class="ib" data-rm="${esc(a.user_id)}" title="Remove from the team">${I.trash}</button></div>`; };
   m.innerHTML=head('Team','Flagstick’s own administrators: everyone here can open the portal and any client’s hub.',btn('Add administrator','ptAddA','pri',I.plus))+
     `<div class="card" style="overflow:hidden"><div class="t">${PS.admins.length?PS.admins.map(row).join(''):'<div class="tr"><span class="muted">Loading…</span></div>'}</div></div>${fnNote()}`;
   $('ptAddA').onclick=()=>openDrawer({kicker:'Team',title:'Add a Flagstick administrator',saveLabel:'Add',
@@ -355,8 +361,65 @@ function vTeam(m){
           if(mode==='link'){ const {data,error}=await sb.rpc('admin_user_by_email',{p_email:email}); if(error||!data){ toast('No login with that e-mail'); return; } await linkUser(data.id,{admin:true,email:data.email}); logEvent(null,'team','Added '+data.email+' to the Flagstick team'); await loadPortal(); toast('Added'); return; }
           const r=await createLogin({admin:true,email,name,mode,password:pw||undefined,redirect:'https://app.'+BASE_DOMAIN+'/'}); logEvent(null,'team',(mode==='invite'?'Invited ':'Created ')+email+' as a Flagstick administrator'); await loadPortal(); loginResult(r,'https://app.'+BASE_DOMAIN+'/');
         }catch(e){ toast(e.message); } })(); }});
+  m.querySelectorAll('[data-sig]').forEach(b=>b.onclick=()=>{ const a=PS.admins.find(x=>x.user_id===b.dataset.sig); if(!a) return; if(a.user_id===(ACCESS&&ACCESS.user_id)){ PS.view='profile'; portalNav(); vPortal(m); return; } signatureDrawer(a); });
   m.querySelectorAll('[data-rm]').forEach(b=>b.onclick=async()=>{ const a=PS.admins.find(x=>x.user_id===b.dataset.rm); if(!a) return; if(a.user_id===(ACCESS&&ACCESS.user_id)){ toast('You cannot remove yourself'); return; } if(!confirm('Remove '+(a.email||'this person')+' from the Flagstick team? Their login stays.')) return;
     const {error}=await sb.from('flagstick_admins').delete().eq('user_id',a.user_id); if(error){ toast(error.message); return; } PS.admins=PS.admins.filter(x=>x.user_id!==a.user_id); logEvent(null,'team','Removed '+(a.email||'')+' from the Flagstick team'); vTeam(m); });
+}
+/* ---------- My profile: name, title, mobile, photo — and the house e-mail signature to copy ---------- */
+const SIG_HOST='https://app.flagstickhub.com/';
+function sigPerson(a){ const x=PS.auth[a&&a.user_id]||{}; return {name:adminName(a),title:(a&&a.title)||'',email:(a&&a.email)||x.email||'',phone:(a&&a.phone)||''}; }
+/* the signature every partner uses (the owner, Nov 30: "everyone should use this signature"): the name in Cormorant, the
+   crest at the right, a gold rule, the wordmark and the contact line — one table, inline styles, a PNG mark, so Gmail,
+   Apple Mail and Outlook keep it */
+function fsSignatureHTML(p){
+  const F="'Public Sans',-apple-system,'Segoe UI',Helvetica,Arial,sans-serif", SERIF="'Cormorant Garamond',Georgia,'Times New Roman',serif", URL='https://flagstickhub.com';
+  const link=(href,t)=>`<a href="${href}" style="color:#0F2A38;text-decoration:none;">${esc(t)}</a>`, dot='<span style="color:#C7A13A;">&nbsp;·&nbsp;</span>';
+  const contact=[p.email?link('mailto:'+p.email,p.email):'',p.phone?'<span style="white-space:nowrap;">'+link('tel:'+p.phone.replace(/[^\d+]/g,''),p.phone)+'</span>':'',link(URL,'flagstickhub.com')].filter(Boolean).join(dot);
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;font-family:${F};color:#14222B;">
+  <tr>
+    <td style="vertical-align:bottom;padding:0 0 8px;" valign="bottom">
+      <div style="font-family:${SERIF};font-size:24px;line-height:26px;font-weight:600;color:#0F2A38;">${esc(p.name)}</div>
+      ${p.title?`<div style="font-size:12.5px;line-height:17px;color:#6B6B5E;letter-spacing:.3px;">${esc(p.title)}</div>`:''}
+    </td>
+    <td style="vertical-align:bottom;padding:0 0 8px 24px;text-align:right;" valign="bottom" align="right"><a href="${URL}"><img src="${SIG_HOST}flagstick-crest.png" width="36" height="43" alt="Flagstick" style="display:inline-block;width:36px;height:43px;border:0;"></a></td>
+  </tr>
+  <tr><td colspan="2" style="border-top:2px solid #C7A13A;padding:8px 0 0;font-size:0;line-height:0;">&nbsp;</td></tr>
+  <tr><td colspan="2" style="padding:0;"><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;font-family:${F};"><tr>
+    <td style="padding:0 14px 0 0;vertical-align:middle;white-space:nowrap;" valign="middle"><span style="font-size:11px;line-height:15px;font-weight:800;letter-spacing:2px;color:#0F2A38;">FLAGSTICK</span> <span style="font-size:8px;letter-spacing:2px;color:#C7A13A;font-weight:700;">GOLF SOFTWARE</span></td>
+    <td style="vertical-align:middle;font-size:12.5px;line-height:18px;color:#14222B;" valign="middle">${contact}</td></tr></table></td></tr>
+</table>`;
+}
+async function copySignature(html,el){
+  try{ await navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([html],{type:'text/html'}),'text/plain':new Blob([html.replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim()],{type:'text/plain'})})]); toast('Signature copied — paste it into your mail settings'); }
+  catch(_){ try{ const r=document.createRange(); r.selectNodeContents(el); const s=getSelection(); s.removeAllRanges(); s.addRange(r); document.execCommand('copy'); s.removeAllRanges(); toast('Signature copied'); }catch(e){ toast('Could not copy — use Copy HTML'); } }
+}
+async function copyPlain(t){ try{ await navigator.clipboard.writeText(t); }catch(_){ const ta=document.createElement('textarea'); ta.value=t; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); } toast('HTML copied'); }
+const SIG_HOW='<b>Gmail:</b> Settings → See all settings → Signature → Create new → paste → Save. <b>Apple Mail:</b> Settings → Signatures → + → paste, untick “Always match my default message font”. <b>Outlook (web, new Outlook):</b> Settings → Accounts → Signatures → New → paste. <b>Outlook classic:</b> File → Options → Mail → Signatures → New → paste; if the spacing drifts, use Copy HTML in the signature’s .htm file.';
+function signatureCard(a,{title}={}){ const p=sigPerson(a), html=fsSignatureHTML(p);
+  return `<div class="card" style="overflow:hidden"><div class="cardhead"><h2 class="h2">${esc(title||'E-mail signature')}</h2><div class="actions"><button class="btn pri" id="sigCopy">Copy signature</button><button class="btn" id="sigHTML">Copy HTML</button></div></div>
+    <div style="padding:6px 22px 18px"><div id="sigBox" style="padding:14px 18px;border:1px dashed var(--line);border-radius:10px;background:#fff;overflow-x:auto">${html}</div>${!p.title||!p.phone?`<p class="hint" style="margin-top:10px">${!p.title?'Add your title':'Add your mobile'} on the profile and it appears here.</p>`:''}<p class="hint" style="margin-top:10px">${SIG_HOW}</p></div></div>`; }
+function wireSignatureCard(root,a){ const html=fsSignatureHTML(sigPerson(a)); const c=root.querySelector('#sigCopy'), h=root.querySelector('#sigHTML'); if(c) c.onclick=()=>copySignature(html,root.querySelector('#sigBox')); if(h) h.onclick=()=>copyPlain(html); }
+function signatureDrawer(a){ openDrawer({kicker:'Team',title:adminName(a)+' · signature',wide:true,saveLabel:'Close',body:`<div id="sigBox" style="padding:14px 18px;border:1px dashed var(--line);border-radius:10px;background:#fff;overflow-x:auto">${fsSignatureHTML(sigPerson(a))}</div><div class="actions" style="margin-top:12px"><button class="btn pri" id="sigCopy">Copy signature</button><button class="btn" id="sigHTML">Copy HTML</button></div><p class="hint" style="margin-top:10px">${SIG_HOW}</p>`,wire:r=>wireSignatureCard(r,a),save:()=>{}}); }
+/* a square photo, 256 px, as a small JPEG data URL (the row carries it; the rail and the Team page show it) */
+function photoFromFile(file){ return new Promise((res,rej)=>{ if(file.size>8e6) return rej(new Error('That file is over 8 MB')); const url=URL.createObjectURL(file), img=new Image();
+  img.onload=()=>{ const S=256, side=Math.min(img.naturalWidth,img.naturalHeight), sx=(img.naturalWidth-side)/2, sy=(img.naturalHeight-side)/2, c=document.createElement('canvas'); c.width=S; c.height=S; c.getContext('2d').drawImage(img,sx,sy,side,side,0,0,S,S); URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg',0.86)); };
+  img.onerror=()=>{ URL.revokeObjectURL(url); rej(new Error('Couldn’t read that image')); }; img.src=url; }); }
+function vProfile(m){
+  const a=myAdmin(); if(!a){ m.innerHTML=head('My profile','')+'<div class="card pad"><p class="muted" style="margin:0">Your login is not on the Flagstick team list.</p></div>'; return; }
+  const x=PS.auth[a.user_id]||{};
+  m.innerHTML=head('My profile','Who you are to the team and to the clubs: your name, title and mobile go on your e-mail signature; the photo shows in the portal.')+
+    `<div class="grid g2" style="align-items:start">
+      <div class="card" style="overflow:hidden"><div class="cardhead"><h2 class="h2">Profile</h2></div><div style="padding:0 22px 18px">
+        <div style="display:flex;gap:18px;align-items:center;margin-bottom:16px"><span id="pfAv">${avatarHTML(a,88)}</span><div><div class="actions"><button class="btn" id="pfPhoto">${a.photo?'Change photo':'Add a photo'}</button>${a.photo?'<button class="btn" id="pfPhotoRm">Remove</button>':''}</div><p class="hint" style="margin-top:6px">A square headshot works best; it is cropped to a circle.</p><input type="file" id="pfFile" accept="image/*" hidden></div></div>
+        ${field('Name','pfN',a.name||x.name||'')}${field('Title','pfT',a.title||'',{ph:'e.g. Chief Technology Officer'})}${pair(field('Mobile','pfP',a.phone||'',{type:'tel',ph:'(555) 555-5555'}),field('E-mail (your login)','pfE',a.email||x.email||'',{disabled:true}))}
+        <div class="actions" style="margin-top:12px"><button class="btn pri" id="pfSave">Save</button></div></div></div>
+      ${signatureCard(a)}</div>`;
+  wireSignatureCard(m,a);
+  const put=async patch=>{ patch.updated_at=new Date().toISOString(); const {error}=await sb.from('flagstick_admins').update(patch).eq('user_id',a.user_id); if(error){ toast(error.message); return false; } Object.assign(a,patch); paintWho(); return true; };
+  $('pfSave').onclick=async()=>{ const name=fv('pfN'); if(!name){ toast('Enter your name'); return; } if(await put({name,title:fv('pfT'),phone:fv('pfP')})){ toast('Saved'); vProfile(m); } };
+  $('pfPhoto').onclick=()=>$('pfFile').click();
+  $('pfFile').onchange=async()=>{ const f=$('pfFile').files[0]; if(!f) return; try{ const photo=await photoFromFile(f); if(await put({photo})){ toast('Photo saved'); vProfile(m); } }catch(e){ toast(e.message); } };
+  const rm=$('pfPhotoRm'); if(rm) rm.onclick=async()=>{ if(await put({photo:null})){ toast('Photo removed'); vProfile(m); } };
 }
 function vActivity(m){
   const erow=e=>{ const t=e.tenant?tenantOf(e.tenant):null; return `<div class="tr" style="grid-template-columns:150px 180px minmax(0,1fr) 160px;min-height:40px"><span class="muted" style="font-size:12.5px">${fwhen(e.at)}</span><span>${t?`<a href="#" data-go-t="${esc(t.slug)}">${esc(t.name)}</a>`:'<span class="muted">Flagstick</span>'}</span><span style="font-size:13.5px">${esc(e.text)}</span><span class="muted" style="font-size:12.5px;text-align:right">${esc(e.actor||'')}</span></div>`; };

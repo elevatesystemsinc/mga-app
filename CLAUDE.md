@@ -1394,6 +1394,17 @@ groups, printed scorecards — the printed cards include a live-scoring QR that 
   proposal terms) and the remit-to block (`fs_settings` 'company': on every PDF and e-mail). Not built: a public accept link for proposals, online
   payment of a Flagstick invoice, a scheduled run outside the portal (`ofRunBilling` is idempotent, so a cron calling the same logic is the next
   step if needed). `tests/test_office.py` runs it against the fake.
+- **The team's profiles and the house e-mail signature (Nov 30, 2026; the owner: "everyone should use this signature… they should be able to
+  enter their profile info and copy the signature from there… a profile section"):** `flagstick_admins` carries `name`, `title`, `phone`, `photo`
+  (a 256 px JPEG data URL, `photoFromFile`), `updated_at` (in `flagstick-office-setup.sql`, applied). The portal's rail ends with **My profile**
+  (`vProfile`: photo, name, title, mobile, the login e-mail read-only, Save → the admin's own row) and the rail's footer is the person
+  (`paintWho`: avatar or initials, name, title; a tap opens the profile). **The signature** (`fsSignatureHTML({name,title,email,phone})`): the
+  name in Cormorant, the crest at the right (`app.flagstickhub.com/flagstick-crest.png`), a gold rule, the wordmark as text and the contact
+  line (e-mail · mobile · flagstickhub.com) — one table with inline styles so Gmail, Apple Mail and Outlook keep it; `signatureCard` on the
+  profile and `signatureDrawer` from a Team row (Copy signature = rich clipboard through `ClipboardItem`, falling back to a selection copy;
+  Copy HTML = the source) with the install notes per client (`SIG_HOW`). The Team page shows the avatar and title per person; your own row
+  reads **My profile**. The static `site/signatures.html` was retired for this. `tests/test_tenants.py` covers the profile, the signature's
+  contents and the rail footer.
 - **The guided demo (Nov 24, 2026; the owner: "a button inside each tenant… right next to Open Hub, there should be a demo button… a
   guided, interactive walkthrough of the entire software… this is how we're going to sell and demo this software to each club"):**
   `src/tour.js`. The portal's client record has **Demo** beside Open hub → `openHub(t,'?demo=1')`: the hub opens signed in with the
