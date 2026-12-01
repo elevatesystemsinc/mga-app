@@ -725,6 +725,7 @@ function vMembers(m){
     return `<div class="tr num click" data-m="${x.id}" style="${cols}"><span class="av">${initials(x)}</span><div class="cell2"><b class="trunc">${esc(memberName(x))}</b>${typeof isSubAccount==='function'&&isSubAccount(x)?`<small class="trunc">${esc(familyLabel(x))}</small>`:''}${x.company&&companyName(x.company)?`<small class="trunc">${esc([companyName(x.company),x.title].filter(Boolean).join(' · '))}</small>`:!simple&&(x.ghin||x.memberNo)?`<small>${x.ghin?'GHIN '+esc(x.ghin):'#'+esc(x.memberNo)}</small>`:''}</div><span class="trunc muted">${esc(x.email||'')}</span><span class="muted">${esc(x.phone||'')}</span><span>${esc(x.hcp??'')}</span>${mid}<span><span class="chip ${x.status==='Inactive'?'':'ok'}">${esc(x.status||'Active')}</span></span><span class="ib">${I.edit}</span></div>`; };
   m.innerHTML=head(np?'Contacts':club?'Directory':'Members',np?`Everyone ${esc(CLUB.name||CLUB_META.name)} knows — donors, guests, sponsors’ people and players. Event guest lists and tournament fields are picked from here; nobody is a “member”.`:club?`Every member of ${esc(CLUB.name||CLUB_META.name)}. Associations and small groups pick their members from this list.`:`Everyone in the ${esc(short)}. Board seats and tournament fields are picked from this list.`,
       (simple?'':btn('Dues settings','mDues','')+btn('Bill dues','mBill',''))+(KEYMODE||SCOPED?'':btn(np?'Import a list':club?'Import club roster':'Import member list','mCsv','',I.down))+btn(np?'Add a person':'Add member','mAdd','pri',I.plus))+`
+  ${typeof regCard==='function'?regCard():''}
   <div class="toolbar"><div class="search">${I.search}<input class="inp" id="mq" placeholder="${np?'Search name, email, phone or city':'Search name, email, phone, member # or GHIN'}" value="${esc(view.mq)}" aria-label="Search members"></div>
     <div class="seg">${filters.map(x=>`<button class="${f===x?'on':''}" data-mf="${x}">${x}</button>`).join('')}</div>
     <span class="muted" style="margin-left:auto;font-size:13px">${active} active${np?` of ${total} people`:simple?` of ${total}`:` · ${y} dues ${fmt(amt)}${n0(s.dues.installments)>1?` (${s.dues.installments} × ${fmt(amt/s.dues.installments)})`:''}`}</span></div>
@@ -735,6 +736,7 @@ function vMembers(m){
   m.querySelectorAll('[data-mf]').forEach(b=>b.onclick=()=>{view.mfilter=b.dataset.mf;render();});
   m.querySelectorAll('[data-m]').forEach(r=>r.onclick=()=>editMember(memberById(r.dataset.m)));
   $('mAdd').onclick=()=>editMember(null); const md=$('mDues'); if(md) md.onclick=editDues; const mb=$('mBill'); if(mb) mb.onclick=billDues; const mc=$('mCsv'); if(mc) mc.onclick=importRoster;
+  if(typeof wireRegCard==='function'){ wireRegCard(m); regSync(); }
 }
 /* one form for the club directory and for an organization's members: person fields go to the directory,
    status / joined / notes (and dues) belong to this organization */
@@ -1128,6 +1130,7 @@ async function doLogin(){
 }
 async function boot(){
   if(typeof BAND_CB!=='undefined'&&BAND_CB){ bandCallbackPage(); return; }   // the BAND sign-in popup landing here hands its code to the hub window and closes
+  if(typeof REG_PAGE!=='undefined'&&REG_PAGE&&typeof memberRegPage==='function'){ await memberRegPage(); return; }   // the public new-member registration page (memreg.js)
   wireChrome(); restoreView();
   if(!CLOUD){ render(); setSync('local'); return; }
   if(seedTenantFromCache()) render();   /* a known client paints right away in its own shape; a first visit waits for the lookup instead of flashing the wrong rail */

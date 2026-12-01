@@ -58,6 +58,8 @@ src/
   payouts.js           Calcutta payouts math (calcPayouts, ties) + Results / Payouts sub-tabs
   surveys.js           Surveys: anonymous member surveys (sections → questions, public link, results, CSV)
   signup.js            Player registration: a tournament's public sign-up page (the Field tab's card, the published copy, entries → the field)
+  memreg.js            New member registration for an association: Settings → Member registration, the public page /<org>/register, the Members page's
+                       approvals — member-reg-setup.sql, tests/test_memreg.py                                                   [after signup]
   office.js            Flagstick's back office in the portal (app.flagstickhub.com): the sales pipeline, estimates, contracts that bill themselves,
                        invoices and payments, the catalog — flagstick-office-setup.sql, tests/test_office.py                 [after portal]
   tour.js              The guided demo: ?demo=1 runs a chaptered walkthrough of the whole product on the club's own data (the portal's Demo button)   [loads last]
@@ -127,6 +129,7 @@ python3 tests/test_crm.py     # companies & contacts: a company and its people, 
 python3 tests/test_comms.py   # Communications against the fake: e-mail modes (own domain → DNS → verified, the club's consent for its organizations, the fall-back), texting (own number → verification → approved, consent from the editor and the portal, a send with the prefix, a reply routed to the organization that texted, STOP, the house number, the unknown and ambiguous phones, the portal inbox)
 python3 tests/test_office.py  # Flagstick's back office in the portal against the fake: a club through the pipeline, a proposal from its modules (PDF, sent, accepted, subscribed → the hub's modules switched on), the contract's billing cycle (idempotent), a payment, a void, the hub paused for non-payment, review mode
 python3 tests/test_allow.py   # a game at 90% with its skins at 85%: the day's allowance and a competition's exception on the hub and a phone; a game that sets neither reads 100%
+python3 tests/test_memreg.py  # new member registration against the fake: Settings on, the public page, a roster name unlocked by the e-mail on file (the wrong one refused), a new person, approve (directory, membership, dues, consent, the BAND text), decline, off
 python3 tests/test_notices.py # the Communications hub against the fake: the composer, the signature from the board seat, the audiences, the branded preview, a broadcast, the log; the Settings tab; the club hub
 git add -A && git commit && git push origin main  # Render deploys main to app.wcccmga.org
 ```
@@ -639,6 +642,7 @@ the app (`docs/tenancy.md`): `flagstickhub.com` and `www` point at wherever this
 | `golf_events` (+ `wrap`), `golf_scores` + RPC `golf_event`, `golf_join`, `golf_submit`, `golf_wrap`, `hub_key_wrap` | public live scoring (`golf-setup.sql`) and the Finish tab's wrap-up (`wrap-setup.sql`). `public.org` names the owning organization. |
 | `golf_side` (event_id, group_id, tenant, data, v, by) + RPC `golf_side_get(event, code)`, `golf_side_put(event, code, data, rev)` | a group's own side game on the scoring page (`side-setup.sql`): the cart's wolf, CAS on `v`, the hub reads it. |
 | `signup_share` (tid, tenant, org, token, status, doc), `signup_entries` (id, tenant, org, tid, players, need, answers, note, at) + RPC `signup_get(p_token)`, `signup_submit(p_token,p_players,p_need,p_answers,p_note)`, `hub_key_signup`, `hub_key_signup_entries` | player registration (`signup-setup.sql`): the share row is what the page shows (names only); an entry is a team the hub takes into the field and clears. |
+| `member_reg` (tenant, org, status, doc), `member_reg_entries` (id, tenant, org, person_id, data, status, note, at, decided_*) + RPC `mreg_get(tenant, org)`, `mreg_unlock(tenant, org, person, proof)`, `mreg_submit(tenant, org, person, proof, data)`, `mreg_approve(id)` | new member registration (`member-reg-setup.sql`): the page's copy (the roster as names only), the registrations waiting for the board; the proof (e-mail or mobile on file) is checked in SQL, and approval writes the directory in SQL because a board login may not change records itself. |
 | `survey_share` (sid, tenant, org, token, status, doc), `survey_responses` (id, tenant, org, sid, answers, day) + RPC `survey_get(p_token)`, `survey_submit(p_token,p_answers)`, `hub_key_survey`, `hub_key_survey_results` | surveys (`survey-setup.sql`): the share row is what the public page shows; a response is answers + the **day** only — no user, e-mail, IP or device, ever. |
 | `acct_items`, `acct_statements` + `can_staff(p_tenant)` | member accounts & billing (`billing-setup.sql`): the club's ledger, staff only. |
 | `member_users`, `tenants.stripe_account/stripe_status` + RPC `member_me(p_tenant)`, `member_autopay_off(p_tenant)` | the member portal and online payments (`member-setup.sql`); Edge Functions `mail`, `stripe`, `stripe-webhook`. |
@@ -809,6 +813,35 @@ spot (You, Player 2…): search the pool (two letters, people already entered or
 **Need help finding a 2nd / 3rd player — the golf shop will pair me**; the Enter button waits until every spot is a person or asked for;
 field questions yes / no per player; a note for the shop. `signup_submit` enforces the same (size, `need` = size − players, pool, no
 doubles, not already entered — in the field or pending) and a closed page. The fake emulates all four functions.
+
+### New member registration (`memreg.js`, `member-reg-setup.sql`, `tests/test_memreg.py`)
+The owner, Dec 1, 2026: "a MGA New Member registration page… customizable from the settings in the org… set the annual dues, force SMS opt
+in, send a band invite via text message and make them fill out all their info. They can search when registering for MGA from the Club
+Roster to find their name. And edit and update information from there. wccc.flagstickhub.com/mga/register". Decided the same day: a roster
+name is unlocked by the e-mail or mobile on file (the page is public); the dues are shown and billed on approval behind a box the member
+ticks agreeing to be billed to their club member account; the board approves every registration. **Associations only** (`regOn()`).
+**Settings → Member registration** (`vRegSettings`, `db.reg = {on, intro, sms (texts required, default on), band:{link, text}, require:{ghin,
+dob, address}, agree}`): Turn on / off, the link (`regLink()`: `/<org>/register` — `/register` on a bare host such as hub.wcccmga.org;
+`?org=X&register=1` on file://), the welcome text, the annual dues (the season's `s.dues.amount`, the same figure as Members → Dues
+settings), which details are required (name, e-mail and mobile always), the agreement wording (default "I agree that my MGA annual dues of
+$150 will be billed to my club member account."), the BAND invite link and the text that carries it (`{link}`). `regPub()` is the page's
+copy — the organization, the club, the brand, the year, the dues, the wording, and the **roster as names only** (`{id, first, last, proof
+(a contact is on file), member}`); `regPublishIfChanged()` (from the Members page and Settings, `REG_SIG`) upserts `member_reg`.
+**The page** (`memberRegPage` from boot when `REG_PAGE`, core.js; the whole body is replaced — `.pubbody` / `.pubwrap`, the navy band
+with the logo; local mode reads the document directly): **Find your name** (two letters → up to eight roster names; "already a member —
+update your details" / "no contact on file") → **Confirm it's you** (the e-mail or the mobile the club has on file → `mreg_unlock`, which
+reads the club document in SQL and answers "no match" with no hint; "Fill everything in instead" is always there) → **Your details**
+(prefilled when unlocked; first / last / e-mail / mobile / GHIN / date of birth / address, the required ones marked) → **Dues** (the
+figure and the agreement box) → **Text messages** (the opt-in box with the disclosure; required when the organization says so) →
+**Register** → `mreg_submit` (the proof checked again, the agreement and the consent enforced, one pending registration per roster person
+and per e-mail) → the thank-you. **Members → New member registrations** (`regCard`, every association's Members page; `regLoad` reads the
+entries, `REG.rows`): each pending one with what it is (updates a roster record · new to the directory), e-mail · mobile · texts, **Approve**
+→ `regApprove`: `mreg_approve` writes the details onto the club directory in SQL (updates the roster record or adds a person — a board
+login may not change directory records itself, `scoped_people` only adds), the hub re-reads the club document, `upsertMember` joins them
+as Active (→ `billNewMember` raises the season's dues, collected by the club through Dues collection), the texting consent is recorded
+through the `sms` function with source `registration` (the opt-in confirmation goes out), and the BAND invite is texted from the
+organization's number (`template 'band'`); **Decline** keeps the row with the board's note. The fake emulates the four functions and the
+approval; `tests/test_memreg.py` runs the whole thing on a board login and an anonymous page.
 
 ### Contacts — the CRM layer (`crm.js`, `crm-setup.sql`, `tests/test_crm.py`)
 **The nonprofit pass (Nov 20; the owner: "a company that sponsors the event has a billing lady or an HR director who is the primary point of

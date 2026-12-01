@@ -466,6 +466,53 @@ class FakeDB:
             self._rows('survey_responses').append({'id':str(uuid.uuid4()),'tenant':r.get('tenant','wccc'),'org':r['org'],'sid':r['sid'],'answers':copy.deepcopy(ans),'day':datetime.date.today().isoformat()})
             return json.dumps({'data':True,'error':None})
         # signup-setup.sql: the registration page's two functions
+        if fn=='mreg_approve':   # the board approves: the details onto the club directory, in SQL
+            perr=lambda m:json.dumps({'data':None,'error':{'message':m,'code':'P0001'}})
+            e=next((x for x in self._rows('member_reg_entries') if x['id']==a.get('p_id')),None)
+            if not e: return perr('No such registration')
+            g=self._my_grant(e['tenant']); 
+            if not (self.admin or (g and (g['role']=='staff' or e['org'] in g['orgs']))): return perr('not allowed')
+            if e['status']!='pending': return perr('Already decided')
+            r=self.rows.get(self._k('mga_hub','club',e['tenant'])); d=e['data'] or {}
+            fields={k:str(d[k]).strip() for k in ('first','last','email','phone','ghin','dob','address1','address2','city','state','zip') if str(d.get(k) or '').strip()}
+            pid=e.get('person_id'); M=r['data'].setdefault('members',[]); cur=next((m for m in M if m.get('id')==pid),None) if pid else None
+            if cur: cur.update(fields)
+            else:
+                pid=pid or 'r'+uuid.uuid4().hex; M.append(dict({'id':pid,'status':'Active'},**fields))
+            r['data']['_rev']=int(r['data'].get('_rev') or 0)+1; self.writes[('club' if e['tenant']=='wccc' else e['tenant']+'/club')]+=1
+            me=next((u for u in self.auth_users if u['id']==self.me),None)
+            e.update(status='approved',decided_at=datetime.datetime.utcnow().isoformat()+'Z',decided_by=(me or {}).get('email',''),person_id=pid)
+            return json.dumps({'data':{'person_id':pid},'error':None})
+        if fn in ('mreg_get','mreg_unlock','mreg_submit'):   # member-reg-setup.sql: the new-member registration page, in miniature
+            perr=lambda m:json.dumps({'data':None,'error':{'message':m,'code':'P0001'}})
+            tn=a.get('p_tenant') or 'wccc'; org=a.get('p_org') or ''
+            r=next((x for x in self._rows('member_reg') if x['tenant']==tn and x['org']==org),None)
+            if fn=='mreg_get': return json.dumps({'data':({'status':r.get('status','open'),'doc':copy.deepcopy(r['doc'])} if r else None),'error':None})
+            if not r or r.get('status')!='open': return perr('closed')
+            club=self.get('mga_hub','club',tn) or {}
+            def proof_ok(p,proof):
+                proof=str(proof or '').strip()
+                if len(proof)<5: return False
+                if (p.get('email') or '') and proof.lower()==str(p['email']).lower(): return True
+                ph=self._e164(p.get('phone')); return bool(ph) and self._e164(proof)==ph
+            pid=a.get('p_person') or None
+            p=next((x for x in club.get('members',[]) if x.get('id')==pid),None) if pid else None
+            if fn=='mreg_unlock':
+                if not p: return perr('not on the roster')
+                if not proof_ok(p,a.get('p_proof')): return perr('no match')
+                return json.dumps({'data':{k:p.get(k) for k in ('id','first','last','email','phone','ghin','dob','address1','address2','city','state','zip','memberNo')},'error':None})
+            d=a.get('p_data') or {}
+            if not isinstance(d,dict): return perr('Nothing to send')
+            if not all(str(d.get(k) or '').strip() for k in ('first','last','email','phone')): return perr('Name, e-mail and mobile are needed')
+            if d.get('agree') is not True: return perr('Agree to the dues')
+            if (r['doc'] or {}).get('sms') and d.get('sms') is not True: return perr('Texts are needed')
+            E=self._rows('member_reg_entries')
+            if pid:
+                if not p or not proof_ok(p,a.get('p_proof')): return perr('no match')
+                if any(e['tenant']==tn and e['org']==org and e['status']=='pending' and e.get('person_id')==pid for e in E): return perr('already registered')
+            if any(e['tenant']==tn and e['org']==org and e['status']=='pending' and str((e['data'] or {}).get('email','')).lower()==str(d['email']).lower() for e in E): return perr('already registered')
+            e={'id':str(uuid.uuid4()),'tenant':tn,'org':org,'person_id':pid,'data':copy.deepcopy(d),'status':'pending','note':None,'at':datetime.datetime.utcnow().isoformat()+'Z','decided_at':None,'decided_by':None}
+            E.append(e); return json.dumps({'data':{'ok':True,'id':e['id']},'error':None})
         if fn=='signup_get':
             r=next((r for r in self._rows('signup_share') if r.get('token') and r['token']==a.get('p_token')),None)
             if not r: return json.dumps({'data':None,'error':None})

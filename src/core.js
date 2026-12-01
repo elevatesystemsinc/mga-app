@@ -276,8 +276,10 @@ const SITE_BASE=HTTP?location.origin+'/':location.href.split('#')[0].split('?')[
 /* The organization a bare host opens: app.wcccmga.org → the club; hub.wcccmga.org (the MGA's old address, now the same
    site) → the MGA. On a hub host the club hub lives at /club. */
 const HOST_ORG=HTTP&&/^hub\./i.test(location.hostname)?'mga':'club';
+/* the public new-member registration page: /<org>/register (or ?register=1 for the file:// tests) — memreg.js takes the whole page over in boot */
+const REG_PAGE=(()=>{ const q=new URLSearchParams(location.search); if(q.get('register')) return true; if(!HTTP) return false; const seg=location.pathname.split('/').filter(s=>s&&!/\.html?$/i.test(s)); return seg[0]==='register'||seg[1]==='register'; })();
 let ORG_ID=(()=>{ const q=new URLSearchParams(location.search).get('org');
-  if(HTTP){ const seg=location.pathname.split('/').filter(s=>s&&!/\.html?$/i.test(s)); return (seg[0]||q||HOST_ORG).toLowerCase(); }
+  if(HTTP){ const seg=location.pathname.split('/').filter(s=>s&&!/\.html?$/i.test(s)); if(seg[0]==='register') return HOST_ORG; return (seg[0]||q||HOST_ORG).toLowerCase(); }   // /register on a bare host = the host organization's registration page (memreg.js)
   return q!=null?q:''; })();
 /* Admin links: /<org>#key=TOKEN. The token stays on this device; without a board sign-in the page then reads and
    writes that one organization's row (and reads the directory) through the hub_key_* database functions — nothing
