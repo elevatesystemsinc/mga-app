@@ -867,10 +867,18 @@ calendar year on** (`siteEvents`: the tournaments with `signupLink(t)` while `t.
 the extra dates), the members when that section is on, `join` (`regLink()` + the dues when Member registration is on), `band` (the invite link from
 Member registration). **`siteAfterRender()`** (from `render()`, 1.5 s debounce) republishes a changed copy, so a seat filled on the Board page or a
 tournament dated reaches the page with no Save. **The page** (`orgSitePage` → `spRender`, core.js `SITE_PAGE` / `SITE_HOST`: any `www.` host not under
-BASE_DOMAIN asks `site_by_host(hostname)`, a path asks `site_get(tenant, org)`; no sign-in; `.site` / `.st-*` in head.html, phone first): the navy hero
-(logo, club, name, tagline, Join / calendar / documents buttons), the sticky chip nav, **Next up** (the next four dates as cards with a date badge and
-Register), About + Get in touch, **Your YEAR board** (initials, name, role), **The calendar** by month (past rows dimmed, Register on an open
-tournament), **Documents**, **Members** by letter, **Join** (the registration link, the dues, BAND), the footer. Off → "This website is not published".
+BASE_DOMAIN asks `site_by_host(hostname)`, a path asks `site_get(tenant, org)`; no sign-in; `.site` / `.st-*` in head.html, in the marketing site's
+brand, phone first). **The second cut (the owner, Dec 1, on the first: "half-assed… make it look good… make it have some information about the MGA… make
+the links actually go somewhere… a members only view of the calendar… MGA specific, not the club"):** a navy top bar (logo, name, the section links, Join),
+the hero (kicker, name, the tagline or a default lede, Join / the calendar / Register for the open tournament, a flag watermark), **stat tiles** lifted
+over the hero (tournaments, members, next up, board, dues — each a link), the sticky chip nav, **About** (the welcome text, or `spDefaultAbout` — real copy
+about an MGA with the season's count — plus an At a glance card: home course, the season, dues, the board's e-mail), **Next up** (three cards with a date
+badge: Register, or Details → the calendar row), **the board**, **the calendar** — the organization's own dates only (`siteEvents`: its tournaments and
+the extra dates; the club's public events only on the club hub) by month, every row a `<details>` with when / where / teams / entry and skins / signed up,
+the rounds' formats (`formatSummary`), the schedule (`schedDays` / `schedItems`), the notes and Register — **Documents**, **Members**, **How the MGA reaches
+you** (e-mail · texts · BAND tiles, associations only; Update your details → registration), **Join**, the footer. **Every in-page link carries the full
+path** (`spA(id)` = pathname + search + `#id`, `data-go` → `spGo`: scroll, open the row, `replaceState`) — head.html writes `<base href="/">` on http, so a
+bare `#calendar` sent the reader to the hub. Off → "This website is not published".
 The fake answers `site_get` / `site_by_host` from `org_sites` rows; `tests/test_site.py` runs set-up → row → page (desktop and 390 px) → host lookup →
 members on → off. Not built: photos, a news feed, per-seat portraits, member-only documents.
 

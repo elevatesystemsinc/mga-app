@@ -54,18 +54,23 @@ async def main():
     M=await b.new_context(); await cloud(M,fdb,no_session=True)
     pg=await M.new_page(); errs=[]; pg.on('pageerror',lambda e:errs.append(str(e)))
     await pg.goto(page('index.html')+'?org=mga&tenant=wccc&site=1'); await pg.wait_for_function("()=>!!document.querySelector('.st-hero h1')",timeout=15000); await pg.wait_for_timeout(300)
-    r=await pg.evaluate("""()=>({title:document.title, h1:document.querySelector('.st-hero h1').textContent, k:document.querySelector('.st-k').textContent, tag:document.querySelector('.st-tag').textContent, side:!!document.getElementById('side'),
+    r=await pg.evaluate("""()=>({title:document.title, h1:document.querySelector('.st-hero h1').textContent, k:document.querySelector('.st-k').textContent, tag:document.querySelector('.st-lede').textContent, side:!!document.getElementById('side'),
       chips:[...document.querySelectorAll('.st-chip')].map(x=>x.textContent), cta:[...document.querySelectorAll('.st-hero .st-btn')].map(x=>[x.textContent,x.getAttribute('href')]),
-      next:[...document.querySelectorAll('#next .st-ev')].map(x=>[x.querySelector('b').textContent,x.querySelector('.st-date .m').textContent+' '+x.querySelector('.st-date .d').textContent,(x.querySelector('a')||{}).getAttribute?x.querySelector('a').getAttribute('href'):'']),
+      next:[...document.querySelectorAll('#next .st-ev')].map(x=>[x.querySelector('b').textContent,x.querySelector('.st-date .m').textContent+' '+x.querySelector('.st-date .d').textContent,x.getAttribute('href')]),
       board:[...document.querySelectorAll('#board .st-seat')].map(x=>[x.querySelector('b').textContent,x.querySelector('.st-role').textContent,x.querySelector('.st-av').textContent]),
       months:[...document.querySelectorAll('.st-month h3')].map(x=>x.textContent.replace(/\\s+/g,' ')), rows:[...document.querySelectorAll('.st-row')].map(x=>x.querySelector('.st-row-b b').textContent), regs:[...document.querySelectorAll('.st-row a')].map(x=>x.getAttribute('href')),
       docs:[...document.querySelectorAll('.st-doc')].map(x=>[x.querySelector('b').textContent,x.getAttribute('href')]), members:!!document.getElementById('members'), join:document.querySelector('#join .st-btn.gold').getAttribute('href'), band:document.querySelector('#join .st-btn:not(.gold)').getAttribute('href'), dues:document.querySelector('#join .st-ev-s').textContent,
-      mail:document.querySelector('#about .st-line').getAttribute('href'), foot:document.querySelector('.st-foot').textContent, emails:[...document.querySelectorAll('.st-mail')].length})""")
+      mail:document.querySelector('#about .st-btn.line').getAttribute('href'), chipHrefs:[...document.querySelectorAll('.st-chip')].map(x=>x.getAttribute('href')), foot:document.querySelector('.st-foot').textContent, emails:[...document.querySelectorAll('.st-mail')].length})""")
+    location_path='/home/user/mga-app/index.html?org=mga&tenant=wccc&site=1'
     bad+=check('the page: hero with the club, the organization and the tagline, Join / calendar / documents buttons, the chip nav, Next up (the meeting, the Member-Guest with Register, the Member-Member), the board with initials, the calendar by month, the documents, Join with the registration link and BAND, no hub chrome, no e-mails on the board',
-      r['title'].startswith('Men’s Golf Association') and r['h1']=='Men’s Golf Association' and r['k']=='Walnut Creek Country Club' and r['tag']=='Golf, friends and a full season.' and not r['side'] and r['chips']==['Next up','About','The board','Calendar','Documents','Join']
-      and r['cta'][0][0]=='Join the MGA' and r['cta'][0][1].endswith('?org=mga&register=1') and [x[0] for x in r['next']]==['Spring membership meeting','Spring Member-Guest','Member-Member'] and r['next'][0][1]=='Jan 22' and 'register.html?k=tok-T1' in r['next'][1][2]
+      r['title'].startswith('Men’s Golf Association') and r['h1']=='Men’s Golf Association' and r['k'].startswith('Walnut Creek Country Club') and r['tag']=='Golf, friends and a full season.' and not r['side'] and r['chips']==['About','Next up','The board','Calendar','Documents','Stay in touch','Join'] and all(h.startswith(location_path) and h.endswith('#'+k) for h,k in zip(r['chipHrefs'],['about','next','board','calendar','documents','touch','join']))
+      and r['cta'][0][0]=='Join the MGA' and r['cta'][0][1].endswith('?org=mga&register=1') and [x[0] for x in r['next']]==['Spring membership meeting','Spring Member-Guest','Member-Member'] and r['next'][0][1]=='Jan 22' and 'register.html?k=tok-T1' in r['next'][1][2] and r['next'][0][2].endswith('#calendar')
       and r['board']==[['Pat Prez','President','PP'],['Ann Able','Treasurer','AA'],['Bo Baker','Secretary','BB']] and r['months']==['January '+Y,'April '+Y,'October '+Y] and r['rows']==['Spring membership meeting','Spring Member-Guest','Member-Member'] and len(r['regs'])==1 and 'tok-T1' in r['regs'][0]
       and r['docs'][0][0]=='MGA Bylaws' and '/public/sites/wccc/mga/' in r['docs'][0][1] and not r['members'] and r['join'].endswith('?org=mga&register=1') and r['band']=='https://band.us/n/abc' and '$150' in r['dues'] and r['mail']=='mailto:board@wcccmga.org' and 'Powered by' in r['foot'] and r['emails']==0 and not errs,(r,errs))
+    r=await pg.evaluate("()=>{ document.querySelector('.st-chip[data-go=calendar]').click(); return new Promise(res=>setTimeout(()=>res([location.pathname, location.hash, !!document.querySelector('.st-hero h1'), window.scrollY>100]),400)); }")
+    bad+=check('a chip stays on the page (no trip to the hub through <base href>): the hash is set and the page scrolled',r[0]=='/home/user/mga-app/index.html' and r[1]=='#calendar' and r[2] and r[3],r)
+    r=await pg.evaluate("()=>{ const d=document.getElementById('ev-T1'); d.open=true; return {open:d.open, facts:[...d.querySelectorAll('.st-facts b')].map(x=>x.textContent), reg:(d.querySelector('.st-row-d .st-btn')||{}).textContent}; }")
+    bad+=check('a tournament row opens to its details: when, where, the Register button',r['open'] and r['facts'][0].startswith('April 17–18') and 'Walnut Creek Country Club' in r['facts'] and r['reg']=='Register for Spring Member-Guest',r)
     r=await pg.evaluate("async()=>{ const a=await sb.rpc('site_by_host',{p_host:'www.wcccmga.org'}), b=await sb.rpc('site_by_host',{p_host:'wcccmga.org'}), c=await sb.rpc('site_by_host',{p_host:'www.other.org'}); return [a.data&&a.data.org,b.data&&b.data.org,c.data]; }")
     bad+=check('site_by_host answers the organization for www.wcccmga.org and the bare domain, nothing for a stranger',r==['mga','mga',None],r)
     # phone width: no horizontal overflow
@@ -83,7 +88,7 @@ async def main():
     await p1.evaluate("()=>document.getElementById('stOn').click()"); await p1.wait_for_timeout(700)
     row=next(x for x in fdb._rows('org_sites') if x['org']=='mga')
     await pg.reload(); await pg.wait_for_function("()=>!!document.querySelector('.st-hero h1')",timeout=15000)
-    r=await pg.evaluate("()=>({tag:document.querySelector('.st-tag').textContent, secs:document.querySelectorAll('.st-sec').length})")
+    r=await pg.evaluate("()=>({tag:document.querySelector('.st-lede').textContent, secs:document.querySelectorAll('.st-sec').length})")
     bad+=check('Turn off: the row is off and the page says it is not published',row['status']=='off' and 'not published' in r['tag'] and r['secs']==0,(row['status'],r))
     await b.close()
   print('ALL OK' if not bad else f'{bad} FAILED'); sys.exit(1 if bad else 0)
