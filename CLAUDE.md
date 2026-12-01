@@ -899,7 +899,11 @@ events that show the next 3 events above the calendar… on the home page as wel
 without having to dig into the calendar"):** the Season tab shows the page's year only (no other year's rows); **Upcoming events** = the next three
 from today whatever the year, on Home (always there — an empty state names the year being set) and above the grid on Season; the **Registration is
 open** strip (`.st-regs`: every tournament with `regOpen`, a Register button each) sits under the hero on Home and above the grid on Season.
-**The tab is the organization's on its own domain**: `siteBrandTab(name, logo)` (site.js) swaps the favicon / touch icon for the brand logo and the
+**The secondary logo** (the owner, Dec 1: "a spot to upload an app icon logo for chrome and apple. Call it secondary logo"): Settings → General → **Secondary
+logo** card (`db.brand.icon`, a 512 × 512 PNG — `iconFromFile`: a square upload as given, anything else centred on navy; `brandIconOf()` / `brandIcon()`
+fall back to the club's); it is the website's `doc.icon` (favicon, touch icon, `/site-icon.png`) and the hub's tab icon on a club's own domain; without one
+the main logo is drawn small on a navy square (`siteIcon`). The link-preview picture is separate: `doc.card`, the main logo large on a navy 1200 × 630
+(`siteCard`, og:image → `/site-card.png`). **The tab is the organization's on its own domain**: `siteBrandTab(name, logo)` (site.js) swaps the favicon / touch icon for the brand logo and the
 title for the name on the website, and `render()` does the same for the hub on a club's own host (`ownDomain()`: not under BASE_DOMAIN) — a Flagstick
 host keeps Flagstick. **Link previews** (a text message's card) are read from the HTML before any script runs, so a static site cannot brand them:
 **`server/site-server.js`** (Node built-ins only; `render.yaml` service `flagstick-sites`) serves the same built files and, for a host not under

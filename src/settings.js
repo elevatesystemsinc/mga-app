@@ -27,7 +27,7 @@ function mailHTML(o){ const logo=brandLogo(), name=brandName(), br=brandOf()||{}
     <tr><td style="padding:10px 24px 20px;font:12.5px -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#56626A;border-top:1px solid #E3DCC9">${esc(o.footer||name)}</td></tr></table></td></tr></table></body></html>`; }
 /* ---------- the page ---------- */
 function vSettings(m){
-  if(KEYMODE){ go('dash'); return; } const club=isClub(), b=brandOf(), own=db.brand&&db.brand.logo, mine=MAILS.row;
+  if(KEYMODE){ go('dash'); return; } const club=isClub(), b=brandOf(), own=db.brand&&db.brand.logo, mine=MAILS.row, ic=brandIconOf(), ownIc=db.brand&&db.brand.icon;
   if(!MAILS.loaded){ mailLoad().then(()=>render()); }
   const prov=(mine&&mine.provider)||'resend';
   const tabs=(club&&posOn()?(typeof isNonprofit==='function'&&isNonprofit()?[['general','General'],['shop','Point of sale'],['users','Users']]:[['general','General'],['fnb','Food & beverage'],['shop','Shops']]):[['general','General']]).concat([['comms','Communications']]).concat(typeof regOn==='function'&&regOn()?[['reg','Member registration']]:[]).concat(typeof siteOn==='function'&&siteOn()?[['site','Website']]:[]); if(!tabs.some(([k])=>k===view.stab)) view.stab='general';
@@ -43,6 +43,10 @@ function vSettings(m){
         <div style="padding:0 22px 18px"><div class="brandbox">${b?`<img src="${b.logo}" alt="">`:`<img src="${SITE_BASE}flagstick-crest-light.png" alt="" style="opacity:.6">`}<div class="cell2"><b>${b?(own?'Your logo':club?'Your logo':'The club’s logo'):'No logo yet'}</b><small>${b?`${b.w}×${b.h}${own?'':club?'':' · from the club — add your own to replace it on this organization’s output'}`:'Until you add one, output carries the Flagstick crest.'}</small></div></div>
           <div class="actions" style="margin-top:12px"><label class="btn pri" style="cursor:pointer">${I.plus}${own?'Replace logo':'Upload logo'}<input type="file" id="stLogo" accept="image/png,image/jpeg,image/svg+xml,image/webp" hidden></label>${own?`<button class="btn" id="stLogoX">Remove</button>`:''}</div>
           <p class="hint">PNG or JPG, ideally on a transparent or white background; it is resized to 600 px and stored with ${club?'the club':'this organization'}. The app itself stays Flagstick; what goes out to members carries ${club?'the club':'you'}.</p></div></div>
+      <div class="card"><div class="cardhead"><div><h2 class="h2">Secondary logo</h2><span class="muted">The app icon — the browser tab, a phone’s home screen and the card a texted link shows</span></div></div>
+        <div style="padding:0 22px 18px"><div class="brandbox">${ic?`<img src="${ic.icon}" alt="" style="width:72px;height:72px;border-radius:16px">`:`<div style="width:72px;height:72px;border-radius:16px;background:var(--navy);display:flex;align-items:center;justify-content:center">${b?`<img src="${b.logo}" alt="" style="max-width:52px;max-height:52px">`:''}</div>`}<div class="cell2"><b>${ic?(ownIc?'Your app icon':'The club’s app icon'):'No app icon yet'}</b><small>${ic?`${ic.w}×${ic.h}${ownIc?'':' · from the club — add your own to replace it'}`:b?'Until you add one, the main logo is drawn small on a navy square.':'Until you add one, the Flagstick crest is used.'}</small></div></div>
+          <div class="actions" style="margin-top:12px"><label class="btn pri" style="cursor:pointer">${I.plus}${ownIc?'Replace icon':'Upload icon'}<input type="file" id="stIcon" accept="image/png,image/jpeg,image/webp" hidden></label>${ownIc?`<button class="btn" id="stIconX">Remove</button>`:''}</div>
+          <p class="hint">A square image, 512 × 512 or larger, with its own background — what you upload is exactly what Chrome and Apple show, so put the mark on the colour you want (navy, or anything). A picture that is not square is centred on navy.</p></div></div>
       <div class="card"><div class="cardhead"><div><h2 class="h2">Communications</h2><span class="muted">Outgoing e-mail and text messages moved to their own page</span></div></div>
         <div style="padding:0 22px 18px"><p style="margin:0 0 10px">Where ${esc(db.name)} sends e-mail from (Flagstick, the club’s domain or your own), the texting number, consent, templates and the inbox.</p><div class="actions"><button class="btn pri" id="stComms">${I.edit}Open Communications</button></div></div></div>
     </div>
@@ -59,6 +63,8 @@ function vSettings(m){
   m.querySelectorAll('[data-st]').forEach(x=>x.onclick=()=>{ view.stab=x.dataset.st; render(); });
   const up=$('stLogo'); if(up) up.onchange=()=>{ const f=up.files[0]; if(!f) return; logoFromFile(f).then(br=>{ db.brand=Object.assign(db.brand||{},br); persist(); toast('Logo saved'); render(); }).catch(e=>toast(e.message||'Couldn’t read that image')); };
   const lx=$('stLogoX'); if(lx) lx.onclick=()=>{ if(!confirm('Remove the logo?')) return; delete db.brand.logo; delete db.brand.w; delete db.brand.h; persist(); render(); };
+  const ui=$('stIcon'); if(ui) ui.onchange=()=>{ const f=ui.files[0]; if(!f) return; iconFromFile(f).then(x=>{ db.brand=Object.assign(db.brand||{},{icon:x.icon,iconAt:x.at}); persist(); toast('App icon saved'); render(); }).catch(e=>toast(e.message||'Couldn’t read that image')); };
+  const ix=$('stIconX'); if(ix) ix.onclick=()=>{ if(!confirm('Remove the app icon?')) return; delete db.brand.icon; delete db.brand.iconAt; persist(); render(); };
   const sc=$('stComms'); if(sc) sc.onclick=()=>{ view.stab='comms'; render(); }; const sm=$('stMail'); if(sm) sm.onclick=mailModeDrawer; const st=$('stTest'); if(st) st.onclick=async()=>{ const to=prompt('Send a test e-mail to',(typeof ACCESS!=='undefined'&&ACCESS&&ACCESS.email)||''); if(!to) return; const r=await sendMail({to,subject:`${db.name} — test e-mail`,text:`This is a test from ${db.name}’s hub. If you can read it, outgoing e-mail is working.`,html:mailHTML({title:'Test e-mail',paragraphs:[`This is a test from ${esc(db.name)}’s hub. If you can read it, outgoing e-mail is working.`]})}); toast(r.error?stripeMsgLike(r.error):'Sent — check the inbox'); };
   m.querySelectorAll('[data-stab]').forEach(x=>x.onclick=()=>{ view.stab=x.dataset.stab; render(); });
   m.querySelectorAll('[data-go2]').forEach(x=>x.onclick=()=>go(x.dataset.go2));
@@ -67,5 +73,13 @@ const stripeMsgLike=e=>/not configured|Failed to send a request|404|not found/i.
 /* a logo file → a PNG data URL no larger than 600 px on its long side, with its size */
 function logoFromFile(file){ return new Promise((res,rej)=>{ if(file.size>6e6) return rej(new Error('That file is over 6 MB')); const url=URL.createObjectURL(file), img=new Image();
   img.onload=()=>{ const k=Math.min(1,600/Math.max(img.naturalWidth,img.naturalHeight)); const w=Math.max(1,Math.round(img.naturalWidth*k)), h=Math.max(1,Math.round(img.naturalHeight*k)); const c=document.createElement('canvas'); c.width=w; c.height=h; c.getContext('2d').drawImage(img,0,0,w,h); URL.revokeObjectURL(url); res({logo:c.toDataURL('image/png'),w,h,at:new Date().toISOString()}); };
+  img.onerror=()=>{ URL.revokeObjectURL(url); rej(new Error('Couldn’t read that image')); }; img.src=url; }); }
+/* the secondary logo — the app icon: a 512 × 512 PNG exactly as uploaded when square, else centred on navy (the owner, Dec 1: "a spot to upload an app icon logo for chrome and apple. Call it secondary logo") */
+function brandIconOf(){ if(db&&db.brand&&db.brand.icon) return {icon:db.brand.icon,w:512,h:512}; if(CLUB&&CLUB.brand&&CLUB.brand.icon) return {icon:CLUB.brand.icon,w:512,h:512}; return null; }
+const brandIcon=()=>{ const i=brandIconOf(); return i?i.icon:null; };
+function iconFromFile(file){ return new Promise((res,rej)=>{ if(file.size>6e6) return rej(new Error('That file is over 6 MB')); const url=URL.createObjectURL(file), img=new Image();
+  img.onload=()=>{ const c=document.createElement('canvas'); c.width=c.height=512; const g=c.getContext('2d'), W=img.naturalWidth, H=img.naturalHeight, sq=Math.abs(W-H)<=Math.max(W,H)*0.02;
+    if(sq) g.drawImage(img,0,0,512,512); else { g.fillStyle='#0F2A38'; g.fillRect(0,0,512,512); const k=Math.min(512*0.8/W,512*0.8/H), w=W*k, h=H*k; g.drawImage(img,(512-w)/2,(512-h)/2,w,h); }
+    URL.revokeObjectURL(url); res({icon:c.toDataURL('image/png'),at:new Date().toISOString()}); };
   img.onerror=()=>{ URL.revokeObjectURL(url); rej(new Error('Couldn’t read that image')); }; img.src=url; }); }
 /* the e-mail drawer lives in comms.js (mailModeDrawer) */
