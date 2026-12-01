@@ -878,7 +878,12 @@ the extra dates; the club's public events only on the club hub) by month, every 
 the rounds' formats (`formatSummary`), the schedule (`schedDays` / `schedItems`), the notes and Register — **Documents**, **Members**, **How the MGA reaches
 you** (e-mail · texts · BAND tiles, associations only; Update your details → registration), **Join**, the footer. **Every in-page link carries the full
 path** (`spA(id)` = pathname + search + `#id`, `data-go` → `spGo`: scroll, open the row, `replaceState`) — head.html writes `<base href="/">` on http, so a
-bare `#calendar` sent the reader to the hub. Off → "This website is not published".
+bare `#calendar` sent the reader to the hub. Off → "This website is not published". **A bare domain works too** (the owner pointed wcccmga.org at the `mga-hub` Render site and saw "No club at this
+address"): boot's no-tenant path asks `siteByHostPage()` → `site_by_host(TENANT_HINT)` first and renders the website when a row claims the host (www
+and the bare name match each other in SQL). **The hosting, checked against live DNS on Dec 1, 2026:** `mga-app.onrender.com` serves app.wcccmga.org,
+`mga-hub.onrender.com` serves hub.wcccmga.org and the wildcard `*.flagstickhub.com` (wccc., app., every client), `promotional-site.onrender.com`
+serves www.flagstickhub.com — all three on `main`. A club's own domain is a CNAME to `mga-hub.onrender.com` plus the domain on that service's
+Custom Domains.
 The fake answers `site_get` / `site_by_host` from `org_sites` rows; `tests/test_site.py` runs set-up → row → page (desktop and 390 px) → host lookup →
 members on → off. Not built: photos, a news feed, per-seat portraits, member-only documents.
 

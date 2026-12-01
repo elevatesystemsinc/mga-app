@@ -73,6 +73,9 @@ async def main():
     bad+=check('a tournament row opens to its details: when, where, the Register button',r['open'] and r['facts'][0].startswith('April 17–18') and 'Walnut Creek Country Club' in r['facts'] and r['reg']=='Register for Spring Member-Guest',r)
     r=await pg.evaluate("async()=>{ const a=await sb.rpc('site_by_host',{p_host:'www.wcccmga.org'}), b=await sb.rpc('site_by_host',{p_host:'wcccmga.org'}), c=await sb.rpc('site_by_host',{p_host:'www.other.org'}); return [a.data&&a.data.org,b.data&&b.data.org,c.data]; }")
     bad+=check('site_by_host answers the organization for www.wcccmga.org and the bare domain, nothing for a stranger',r==['mga','mga',None],r)
+    B=await M.new_page(); berr=[]; B.on('pageerror',lambda e:berr.append(str(e))); await B.goto(page('index.html')+'?tenant=wcccmga.org'); await B.wait_for_function("()=>!!document.querySelector('.st-hero h1')||document.body.textContent.includes('No club at this address')",timeout=15000); await B.wait_for_timeout(300)
+    r=await B.evaluate("()=>({h1:(document.querySelector('.st-hero h1')||{}).textContent, noclub:document.body.textContent.includes('No club at this address'), side:!!document.getElementById('side')})")
+    bad+=check('the bare domain (a host tenant_lookup does not know) shows the website, not "No club at this address"',r['h1']=='Men’s Golf Association' and not r['noclub'] and not r['side'] and not berr,(r,berr))
     # phone width: no horizontal overflow
     P=await M.new_page(); await P.set_viewport_size({'width':390,'height':844}); await P.goto(page('index.html')+'?org=mga&tenant=wccc&site=1'); await P.wait_for_function("()=>!!document.querySelector('.st-hero h1')",timeout=15000); await P.wait_for_timeout(300)
     r=await P.evaluate("()=>[document.documentElement.scrollWidth, window.innerWidth, getComputedStyle(document.querySelector('.st-hero-in')).flexDirection]")

@@ -115,6 +115,9 @@ async function orgSitePage(){ document.body.classList.add('pubbody','sitebody');
       if(r.error) throw r.error; SP.status=r.data?r.data.status:'none'; SP.doc=r.data?r.data.doc:null; } }
   catch(e){ SP.status='error'; SP.err=e.message||String(e); }
   spRender(); }
+/* a host tenant_lookup does not know (the bare wcccmga.org, pointed at the app): is it an organization's website? then show that instead of "No club at this address" */
+async function siteByHostPage(){ if(!CLOUD||!TENANT_HINT) return false; let r; try{ r=await sb.rpc('site_by_host',{p_host:TENANT_HINT}); }catch(e){ return false; } if(!r||r.error||!r.data) return false;
+  SP.status=r.data.status; SP.doc=r.data.doc; document.body.classList.add('pubbody','sitebody'); document.body.innerHTML='<div class="site" id="site"></div>'; spRender(); return true; }
 const SP_MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'], SP_DOW=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 const spDay=s=>{ const d=parseD(s); return d?{mon:MONTHS[d.getMonth()],day:d.getDate(),dow:SP_DOW[d.getDay()],y:d.getFullYear()}:null; };
 const spLong=s=>{ const d=parseD(s); return d?`${SP_DOW[d.getDay()]}, ${SP_MONTHS[d.getMonth()]} ${d.getDate()}`:''; };

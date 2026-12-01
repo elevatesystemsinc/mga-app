@@ -1138,7 +1138,7 @@ async function boot(){
   if(seedTenantFromCache()) render();   /* a known client paints right away in its own shape; a first visit waits for the lookup instead of flashing the wrong rail */
   $('loginBtn').onclick=doLogin; $('loginPw').onkeydown=e=>{ if(e.key==='Enter') doLogin(); }; const le=$('loginEmail'); if(le) le.onkeydown=e=>{ if(e.key==='Enter') $('loginPw').focus(); };
   await resolveTenant(); if(!$('main').children.length) render(); paintLogin();
-  if(TENANCY&&!TENANT&&!PORTAL){ setSync('local'); render(); return; }          // no club at this address
+  if(TENANCY&&!TENANT&&!PORTAL){ if(typeof siteByHostPage==='function'&&await siteByHostPage()) return; setSync('local'); render(); return; }          // an organization's website on its own bare domain (wcccmga.org), else no club at this address
   if(AUTH_HASH&&typeof authLanding==='function') await authLanding();          // arrived by a sign-in, invite or reset link
   const {data}=await sb.auth.getSession();
   if(data&&data.session){ const ok=await checkAccess(); if(!ok.ok){ await sb.auth.signOut(); $('login').classList.add('show'); $('loginErr').textContent=ok.msg||''; if(PORTAL) portalBoot(); return; } }
