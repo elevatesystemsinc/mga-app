@@ -1455,6 +1455,12 @@ groups, printed scorecards — the printed cards include a live-scoring QR that 
   (`INTEG.houseMail` from `integrations list`). **Every Edge Function is syntax-checked by `build.sh`** (esbuild → node --check): a
   TypeScript error means the function never boots and every call answers 503 ("Failed to send a request to the Edge Function") — a
   duplicate `const c` in `sms` did exactly that on Dec 1.
+  **Invites go out as our own e-mail, through the house sender** (the owner, Dec 1: "the email sender for team invites should route
+  through the flagstick house account"): `admin-users` `invite` no longer calls `inviteUserByEmail` (Supabase's SMTP); it makes the link
+  with `auth.admin.generateLink({type:'invite'})` and sends a branded message through the `mail` function with the caller's JWT —
+  tenant '' (the house: Microsoft 365) for a Flagstick admin (the Team page and staff logins made in the portal), the club's sender for a
+  club's staff, the organization's sender for a board administrator (`mailOrg`); if `mail` answers an error, Supabase's own invite goes
+  out instead and the answer carries `sent:'supabase'` + `mailErr`, which `loginResult` shows. The fake's invite records the message.
 - **The team's profiles and the house e-mail signature (Nov 30, 2026; the owner: "everyone should use this signature… they should be able to
   enter their profile info and copy the signature from there… a profile section"):** `flagstick_admins` carries `name`, `title`, `phone`, `photo`
   (a 256 px JPEG data URL, `photoFromFile`), `updated_at` (in `flagstick-office-setup.sql`, applied). The portal's rail ends with **My profile**

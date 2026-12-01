@@ -960,6 +960,9 @@ class FakeDB:
                 rows=self._rows('tenant_users'); rows[:]=[r for r in rows if not(r['user_id']==uid and r['tenant']==b['tenant'])]
                 rows.append({'user_id':uid,'tenant':b['tenant'],'role':role,'orgs':orgs,'manage':role=='org' and bool(b.get('manage')),'email':email,'name':b.get('name') or '','invited_at':('2026-10-20T00:00:00Z' if act=='invite' else None),'created_at':'2026-10-20T00:00:00Z'})
             if b.get('admin'): self._rows('flagstick_admins').append({'user_id':uid,'email':email,'created_at':'2026-10-20T00:00:00Z'})
+        if act=='invite':
+            mt='' if (b.get('admin') or not b.get('tenant') or is_admin) else b['tenant']; mo=(orgs[0] if orgs else 'club') if (g and g['role']=='org') else 'club'
+            self._mail({'tenant':mt,'org':mo,'to':email,'subject':('You\'re invited to Flagstick' if b.get('admin') else 'Your login for '+str(b.get('tenant'))+' on Flagstick'),'text':'invite','html':'<a href="https://fake.local/auth/v1/verify?type=invite">Set my password</a>','_invite':True})
         if act in ('create','invite'):
             if any(u['email']==email for u in self.auth_users): return json.dumps({'data':{'error':'A user with this email address has already been registered'},'error':None})
             uid='u-'+email; self.auth_users.append({'id':uid,'email':email,'password':b.get('password'),'created_at':'2026-10-20T00:00:00Z','last_sign_in_at':None,'confirmed':act=='create','name':b.get('name') or '','invited':act=='invite'})

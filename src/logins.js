@@ -54,7 +54,7 @@ async function createLogin(o){
 }
 function loginResult(r,url){
   openDrawer({kicker:'Login',title:r.invited?'Invite sent':'Login created',body:r.invited
-    ?`<p>${esc(r.email)} will receive an e-mail${r.fallback?' to set a password':' with an invitation'}; the link opens ${esc(url)} where they choose their password.</p>`
+    ?`<p>${esc(r.email)} will receive an e-mail${r.fallback?' to set a password':' with an invitation'}${r.sent==='house-m365'?' from Flagstick’s house e-mail':r.sent==='club'?' from the club’s own sender':r.sent==='supabase'?' from Supabase':''}; the link opens ${esc(url)} where they choose their password.</p>${r.sent==='supabase'?`<p class="hint"><span class="neg">The house sender could not send it</span> (${esc(r.mailErr||'')}) — Supabase’s own invite went out instead. Check Communications in the portal.</p>`:''}`
     :`<div class="banner" style="flex-direction:column;align-items:flex-start"><b>${esc(r.email)}</b><span>Password: <code style="font-size:15px">${esc(r.password)}</code></span><small>Copy it now — it is not shown again. They sign in at ${esc(url)}.</small></div>${r.fallback?fnNote():''}`});
 }
 /* ---------- the hub side: staff manage board logins; a board administrator manages their own board's ---------- */
