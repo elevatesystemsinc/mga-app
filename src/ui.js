@@ -1127,6 +1127,7 @@ async function doLogin(){
   startCloud();
 }
 async function boot(){
+  if(typeof BAND_CB!=='undefined'&&BAND_CB){ bandCallbackPage(); return; }   // the BAND sign-in popup landing here hands its code to the hub window and closes
   wireChrome(); restoreView();
   if(!CLOUD){ render(); setSync('local'); return; }
   if(seedTenantFromCache()) render();   /* a known client paints right away in its own shape; a first visit waits for the lookup instead of flashing the wrong rail */

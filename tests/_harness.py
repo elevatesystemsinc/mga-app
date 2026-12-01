@@ -16,7 +16,7 @@ async def local(pg):
 def page(name): return 'file://'+os.path.join(ROOT,name)
 
 class FakeDB:
-    def __init__(self): self.rows={}; self.writes=collections.Counter(); self.reads=0; self.tenancy=False; self.admin=False; self.user_tenants=['wccc']; self.grants=None; self.me='u-board'; self.auth_users=[]; self.fn=True; self.mails=[]; self.payaccts={}; self.paylog=[]; self.payn=0; self.deluxe_decline=False; self.twilio=True; self.smsn=0; self.tfv_ok=False; self.tfv_reject=''; self.domain_ok=False
+    def __init__(self): self.rows={}; self.writes=collections.Counter(); self.reads=0; self.tenancy=False; self.admin=False; self.user_tenants=['wccc']; self.grants=None; self.me='u-board'; self.auth_users=[]; self.fn=True; self.mails=[]; self.payaccts={}; self.paylog=[]; self.payn=0; self.deluxe_decline=False; self.twilio=True; self.smsn=0; self.tfv_ok=False; self.tfv_reject=''; self.domain_ok=False; self.band_posts=[]
     # portal-setup.sql: a login (auth user + tenant_users row). role 'staff' | 'org'; orgs; manage
     def seed_login(self,email,tenant=None,role='staff',orgs=(),manage=False,name='',admin=False):
         uid='u-'+email; self.auth_users.append({'id':uid,'email':email,'password':'pw','created_at':'2026-01-01T00:00:00Z','last_sign_in_at':None,'confirmed':True,'name':name})
@@ -576,8 +576,9 @@ class FakeDB:
             hm=(next((x for x in self._rows('fs_settings') if x['key']=='mail'),None) or {}).get('value') or {}
             hmail=('Microsoft 365 · '+hm['mailbox'] if hm.get('mailbox') else 'Microsoft 365') if hm.get('provider')=='m365' else ('Resend · '+hm['from_email'] if hm.get('from_email') else '')
             return ok({'ok':True,'rows':rows,'house':house,'houseMail':hmail if tn else ''})
-        if prov not in ('resend','twilio','m365'): return er('Unknown provider')
+        if prov not in ('resend','twilio','m365','band'): return er('Unknown provider')
         if prov=='twilio' and org!='club': return er('A Twilio account belongs to the club')
+        if prov=='band' and tn: return er('An organization connects BAND under Settings → Communications; the app itself is Flagstick\'s')
         if not can_org(org): return er("Your login may not change this organization's keys")
         R=self._rows('integrations'); cur=next(iter(self._integ_rows(scope,org,prov)),None)
         if act=='clear':
@@ -591,6 +592,9 @@ class FakeDB:
         okk=False; msg=''
         if prov=='resend':
             key=str(d.get('api_key','')); okk=key.startswith('re_') and 'bad' not in key and len(key)>=11; msg='Connected · 1 domain on the account' if okk else ('That does not look like a Resend API key (re_…)' if not key.startswith('re_') or len(key)<11 else 'Resend refused the key: API key is invalid'); label='re_…'+key[-4:]
+        elif prov=='band':
+            cid=str(d.get('client_id','')); sec=str(d.get('client_secret','')); okk=bool(re.match(r'^\d{3,}$',cid)) and len(sec)>=8
+            msg='Saved · proven the first time an organization connects a BAND account' if okk else ('The client ID is the number on developers.band.us → My Apps' if not re.match(r'^\d{3,}$',cid) else 'The client secret is missing'); label='app '+cid
         elif prov=='twilio':
             sid=str(d.get('account_sid','')); tok=str(d.get('auth_token','')); okk=bool(re.match(r'^AC[0-9a-f]{32}$',sid)) and len(tok)>=16 and 'bad' not in tok
             msg='Connected · Flagstick Golf' if okk else ('The Account SID starts with AC and is 34 characters' if not re.match(r'^AC[0-9a-f]{32}$',sid) else 'The auth token is missing' if len(tok)<16 else 'Twilio refused the credentials: Authenticate'); label='AC…'+sid[-4:]
@@ -610,6 +614,54 @@ class FakeDB:
         if cur: cur.update(row)
         else: R.append(row)
         return ok({'ok':True,'row':mask(row),'connected':okk,'message':msg})
+    # ---- supabase/functions/band, in miniature: the house app (integrations flagstick/band), a code 'code-ok' or a token 'tok-…' connects,
+    #      the account has two bands (writing allowed in the first), a post lands in self.band_posts
+    def _band(self,b):
+        ok=lambda d:json.dumps({'data':d,'error':None}); er=lambda m:json.dumps({'data':{'error':m},'error':None})
+        act=b.get('action'); tn=b.get('tenant') or ''; org=b.get('org') or 'club'; now=datetime.datetime.utcnow().isoformat()+'Z'
+        if not tn: return er('No club')
+        g=self._my_grant(tn); staff=self.admin or bool(g and g['role']=='staff'); can_org=staff or bool(g and g['role']=='org' and org in g['orgs'])
+        if not can_org: return er("Your login may not change this organization's BAND connection")
+        me=next((u for u in self.auth_users if u['id']==self.me),None); em=(me or {}).get('email','').lower()
+        app=self._integ_data('flagstick','club','band') or {}; R=self._rows('integrations'); row=next(iter(self._integ_rows(tn,org,'band')),None); d=dict((row or {}).get('data') or {})
+        BANDS=[{'name':'Golf Club','band_key':'AzIEz54gxWeSAB_nwygZ84','cover':'http://img.band.us/111.jpg','member_count':100},{'name':'Baseball team','band_key':'AzIEz54gxWeSAB_nwygZ95','cover':'http://img.band.us/222.jpg','member_count':32}]
+        def save(data,status,message):
+            nonlocal row
+            rec={'id':(row or {}).get('id') or str(uuid.uuid4()),'scope':tn,'org':org,'provider':'band','data':data,'label':data.get('band_name') or ('as '+data['name'] if data.get('name') else 'connected'),'status':status,'message':message,'checked_at':now,'updated_at':now,'updated_by':em}
+            if row: row.update(rec)
+            else: R.append(rec); row=rec
+        state=lambda extra={}:ok(dict({'ok':True,'connected':bool(d.get('access_token')),'name':d.get('name',''),'band_key':d.get('band_key',''),'band_name':d.get('band_name',''),'client_id':str(app.get('client_id','')),'app':bool(app.get('client_id') and app.get('client_secret')),'status':(row or {}).get('status',''),'message':(row or {}).get('message','')},**extra))
+        if act=='status': return state()
+        if act=='disconnect':
+            R[:]=[x for x in R if x is not row]; return ok({'ok':True,'connected':False})
+        if act in ('connect','token'):
+            if act=='connect':
+                if not (app.get('client_id') and app.get('client_secret')): return er("Flagstick's BAND app is not set up yet (the portal's API keys)")
+                if b.get('code')!='code-ok': return er('BAND refused the sign-in: invalid_grant')
+                tok='tok-'+str(uuid.uuid4())[:8]
+            else:
+                tok=str(b.get('access_token') or '').strip()
+                if not tok.startswith('tok-'): return er('BAND did not accept that token: Unauthorized')
+            data={'access_token':tok,'refresh_token':'rt','user_key':'1egy84j58_testkey','expires_at':'2036-12-01T00:00:00Z','name':'Jordan Lee','band_key':'','band_name':'','connected_at':now,'connected_by':em}
+            save(data,'ok','Connected as Jordan Lee — pick the band to post to'); d=data
+            return ok({'ok':True,'connected':True,'name':'Jordan Lee','bands':BANDS,'band_key':'','band_name':'','client_id':str(app.get('client_id','')),'app':True})
+        if not d.get('access_token'): return er('BAND is not connected for this organization yet')
+        if act=='bands': return ok({'ok':True,'bands':BANDS})
+        if act=='choose':
+            key=str(b.get('band_key') or ''); name=str(b.get('band_name') or '')
+            if not key: return er('Pick a band')
+            can=key==BANDS[0]['band_key']
+            d.update(band_key=key,band_name=name); save(d,'ok' if can else 'failed',('Posting to %s as Jordan Lee'%name) if can else ('Jordan Lee may not post in %s — a leader must allow it in the band\'s settings'%name))
+            return ok({'ok':True,'connected':True,'band_key':key,'band_name':name,'posting':can,'message':'' if can else 'That account may not post in %s (the band\'s settings decide who writes)'%name})
+        if act=='post':
+            if not d.get('band_key'): return er('Pick the band to post to first (Settings → Communications)')
+            content=str(b.get('content') or '').strip()
+            if not content: return er('Nothing to post')
+            if len(content)>10000: return er('BAND: Exceeded chareacter limit')
+            if d['band_key']!=BANDS[0]['band_key']: return er('BAND: Only designated member(s) can write post')
+            self.band_posts.append({'tenant':tn,'org':org,'band_key':d['band_key'],'content':content,'do_push':bool(b.get('do_push')),'by':em,'at':now})
+            return ok({'ok':True,'post_key':str(34512+len(self.band_posts)),'band_key':d['band_key'],'band_name':d['band_name']})
+        return er('Unknown action')
     # ---- supabase/functions/mail: the domain actions (Resend, in miniature) and where an organization sends from (comms-setup.sql)
     def _mail(self,b):
         ok=lambda d:json.dumps({'data':d,'error':None}); er=lambda m:json.dumps({'data':{'error':m},'error':None})
@@ -977,6 +1029,7 @@ class FakeDB:
         if name=='mail' and self.fn: return self._mail(b)
         if name=='sms' and self.fn: return self._sms(b)
         if name=='integrations' and self.fn: return self._integ(b)
+        if name=='band' and self.fn: return self._band(b)
         if name=='stripe' and self.fn: return json.dumps({'data':{'error':'not configured: set STRIPE_SECRET_KEY'},'error':None})
         if name=='payments' and self.fn: return self._payments(b)
         if name!='admin-users' or not self.fn: return json.dumps({'data':None,'error':{'name':'FunctionsFetchError','message':'Failed to send a request to the Edge Function'}})

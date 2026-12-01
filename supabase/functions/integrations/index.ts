@@ -6,6 +6,7 @@
 //   POST {action, tenant?, org?, provider, …}
 //   list   {tenant?}                        the rows the caller may see, masked (no tenant = Flagstick's house keys, admins only)
 //   set    {tenant?, org?, provider, data}  store + check: resend {api_key} · twilio {account_sid, auth_token} · m365 {secret, tenant_id?, client_id?}
+//                                           · band {client_id, client_secret} (Flagstick's BAND app, house only; an organization's own band row is written by the `band` function)
 //                                           (an m365 row also writes the ids onto mail_settings and clears the legacy m365_secret column)
 //   test   {tenant?, org?, provider}        re-run the check on what is stored
 //   clear  {tenant?, org?, provider}        delete the row
@@ -16,9 +17,9 @@ import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...cors, "Content-Type": "application/json" } });
-const PROVIDERS = new Set(["resend", "twilio", "m365"]);
+const PROVIDERS = new Set(["resend", "twilio", "m365", "band"]);
 const tail = (s: string, n = 4) => s.length > n ? s.slice(-n) : s;
-const labelOf = (provider: string, d: any) => provider === "resend" ? "re_…" + tail(String(d.api_key || "")) : provider === "twilio" ? "AC…" + tail(String(d.account_sid || "")) : "secret ending " + tail(String(d.secret || ""));
+const labelOf = (provider: string, d: any) => provider === "resend" ? "re_…" + tail(String(d.api_key || "")) : provider === "twilio" ? "AC…" + tail(String(d.account_sid || "")) : provider === "band" ? "app " + String(d.client_id || "") : "secret ending " + tail(String(d.secret || ""));
 const mask = (r: any) => r ? ({ id: r.id, scope: r.scope, org: r.org, provider: r.provider, label: r.label, status: r.status, message: r.message, checked_at: r.checked_at, updated_at: r.updated_at, updated_by: r.updated_by, has: true }) : null;
 
 // the live checks — a key that cannot reach the provider is kept but marked failed, so the page says what is wrong
@@ -39,6 +40,12 @@ async function check(provider: string, d: any, ctx: { m365_tenant?: string; m365
       const out = await r.json().catch(() => ({}));
       if (!r.ok) return { ok: false, message: "Twilio refused the credentials: " + (out?.message || r.status) };
       return { ok: true, message: "Connected · " + (out.friendly_name || sid) + (out.status && out.status !== "active" ? " (" + out.status + ")" : "") };
+    }
+    if (provider === "band") {
+      // BAND has no call that checks an app without a user signing in; the shape is checked here, the first Connect proves it
+      if (!/^\d{3,}$/.test(String(d.client_id || ""))) return { ok: false, message: "The client ID is the number on developers.band.us → My Apps" };
+      if (String(d.client_secret || "").length < 8) return { ok: false, message: "The client secret is missing" };
+      return { ok: true, message: "Saved · proven the first time an organization connects a BAND account" };
     }
     if (provider === "m365") {
       const t = String(ctx.m365_tenant || ""), c = String(ctx.m365_client || ""), s = String(d.secret || "");
@@ -88,6 +95,7 @@ Deno.serve(async (req) => {
 
     if (!PROVIDERS.has(provider)) return json({ error: "Unknown provider" });
     if (provider === "twilio" && org !== "club") return json({ error: "A Twilio account belongs to the club" });
+    if (provider === "band" && tenant) return json({ error: "An organization connects BAND under Settings → Communications; the app itself is Flagstick's" });
     if (!canOrg(org)) return json({ error: "Your login may not change this organization's keys" }, 403);
     const { data: existing } = await admin.from("integrations").select("*").eq("scope", scope).eq("org", org).eq("provider", provider).maybeSingle();
     const msRow = async () => tenant ? (await admin.from("mail_settings").select("*").eq("tenant", tenant).eq("org", org).maybeSingle()).data : null;
@@ -103,6 +111,7 @@ Deno.serve(async (req) => {
       let data: any = {};
       if (provider === "resend") data = { api_key: String(d.api_key || "").trim() };
       else if (provider === "twilio") data = { account_sid: String(d.account_sid || "").trim(), auth_token: String(d.auth_token || "").trim() };
+      else if (provider === "band") data = { client_id: String(d.client_id || "").trim(), client_secret: String(d.client_secret || "").trim() };
       else data = { secret: String(d.secret || "").trim() };
       // a blank box keeps the stored secret
       if (action === "set" && existing) { for (const k of Object.keys(data)) if (!data[k] && existing.data?.[k]) data[k] = existing.data[k]; }

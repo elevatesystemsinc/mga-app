@@ -1459,6 +1459,32 @@ groups, printed scorecards — the printed cards include a live-scoring QR that 
   raw body) and `o.signature` (`signatureHTML` block above the footer), so a notice goes out in the same template as statements, with the
   logo in the band. **New text** → `smsSendDrawer({onSent})` logs the blast as a notice too. The fake: `broadcast` in `_mail` (an address
   containing "bounce" fails), `getPublicUrl` on the storage client, `my_access` answers the signed-in e-mail. `tests/test_notices.py`.
+- **One notice, the channels ticked — and BAND (Dec 1, 2026; the owner: "send new notice… a page that has checkboxes for whether it should be
+  email, text message, or both. If it's both, the text message obviously is going to have to be shorter, so it should have a separate field…
+  build a band integration as an extra communications option. They have an open API"):** the Communications hub has one button, **Send new
+  notice** → `ntComposer`: a row of channel boxes on top (`d.ch` email / sms / band; `.chrow` / `.chbox`; a channel that cannot send is greyed
+  with the reason — no verified number, BAND not connected), one audience (Everyone · Active members · The board · a tournament's field ·
+  picked people; `ntPeople` → `ntRecipients` = those with an address, `ntTextRecipients` = mobiles that said yes, the rest counted "3 have not
+  said yes · 1 without a mobile"), then a box per channel: the rich e-mail as before; a **separate short text** (a template, or *From the
+  e-mail* = subject + first lines cut to 150, the prefix preview and the segment count; `smsFn send`); a plain-text **BAND post** (empty = the
+  subject + the e-mail's text + the signature; a push to the band's members). Send runs each channel and writes ONE row: `channels`,
+  `results` {email:{sent,failed,errors}, sms:{sent,skipped,failed}, band:{post_key,band_name|error}}, `sms_text`, `band_text`
+  (`notices-channels.sql`, applied; `kind` keeps them joined with +); the log shows a chip per channel and what each did; read-again shows all
+  three and Send again restores them. **BAND** (`supabase/functions/band`, deployed; comms.js from `const BAND=` down): Flagstick registers ONE
+  app on developers.band.us (redirect domain `app.flagstickhub.com`) — its client id and secret are the house `band` row in `integrations`
+  (the portal's API keys card; `integrations` takes provider 'band' for the house only). An organization connects **its own** BAND account on
+  Settings → Communications (the BAND card): **Connect BAND** opens `auth.band.us/oauth2/authorize` in a popup with `redirect_uri` =
+  `https://app.<domain>/?bandcb=1` (`bandRedirectURI`; the hub's own origin in local / file mode), the landing page (`BAND_CB` → `bandCallbackPage`
+  from boot) posts the code to the hub window (`postMessage {bandcb, code}`) and closes, the hub calls `connect` → the function swaps the code
+  for the token (`GET auth.band.us/oauth2/token`, Basic client_id:client_secret; the token lives ≈10 years, no refresh call documented), reads
+  the profile and the account's bands (`openapi.band.us/v2.1/bands`) → `bandPickDrawer` → `choose` checks `v2/band/permissions` for `posting`
+  (a band's leader decides who writes) and stores band_key / band_name on the organization's `band` row (scope tenant, org; `label` = the
+  band). **Paste a token** takes the token My Apps → "Connect BAND account" gives the app's owner. `post` = `POST v2.2/band/post/create`
+  {access_token, band_key, content, do_push}; a 10401 marks the row failed ("connect again"). `BAND.st` (`bandLoad`, `bandOn()` = connected
+  with a band) gates the composer's box. The fake: `_band` (code 'code-ok' / a 'tok-…' token connect as Jordan Lee with two bands, writing
+  allowed in Golf Club only; posts in `fdb.band_posts`), provider 'band' in `_integ`. `tests/test_notices.py` runs the connect through the
+  popup message, the pick, and a notice on all three channels. Not built: BAND's photo upload (the post is text; pictures stay in the e-mail),
+  a refresh of the token (BAND documents none), reading replies from the band.
 - **API keys entered in the software (Dec 1, 2026; the owner: "all the email integrations for Flagstick and for each MGA hub or club itself
   needs the ability to throw API keys into the software itself… I also don't want to set up render variables for every single club whenever
   they onboard"):** `integrations-setup.sql` (applied) — table **`integrations`** (scope `'flagstick'` | a tenant slug, org, provider
