@@ -117,10 +117,18 @@ Deno.serve(async (req) => {
       if (!(isAdmin || (tenant && isStaff))) return json({ error: "Not allowed" }, 403);
       const { data: rows } = await admin.from("sms_numbers").select("*").filter("tenant", tenant ? "eq" : "is", tenant).limit(1); const n = rows?.[0];
       if (!n) return json({ ok: true, number: null });
-      const c = await credsForNumber(n); if (!n.verification_sid || !c) return json({ ok: true, number: n });
-      let out: any; try { out = await twilio(c, "https://messaging.twilio.com/v1/Tollfree/Verifications/" + n.verification_sid); } catch (e) { return json({ error: String((e as Error).message || e) }); }
+      const c = await credsForNumber(n); if (!c) return json({ ok: true, number: n });
+      let out: any;
+      try {
+        if (n.verification_sid) out = await twilio(c, "https://messaging.twilio.com/v1/Tollfree/Verifications/" + n.verification_sid);
+        else {   // submitted in Twilio's console rather than here: find the verification by the number
+          const list = await twilio(c, "https://messaging.twilio.com/v1/Tollfree/Verifications?TollfreePhoneNumberSid=" + encodeURIComponent(n.sid || "") + "&PageSize=20");
+          const vs = (list?.verifications || []).slice().sort((a: any, b: any) => String(b.date_created || "").localeCompare(String(a.date_created || "")));
+          out = vs[0]; if (!out) return json({ ok: true, number: n, note: "No verification submitted for this number yet" });
+        }
+      } catch (e) { return json({ error: String((e as Error).message || e) }); }
       const status = STATUS_MAP[String(out.status || "")] || n.status;
-      const patch = { status, verification: { ...(n.verification || {}), twilio: { sid: out.sid, status: out.status, rejection_reason: out.rejection_reason || null, edit_expiration: out.edit_expiration || null }, checked: now }, updated_at: now };
+      const patch = { status, verification_sid: out.sid || n.verification_sid || null, verification: { ...(n.verification || {}), twilio: { sid: out.sid, status: out.status, rejection_reason: out.rejection_reason || null, edit_expiration: out.edit_expiration || null }, checked: now }, updated_at: now };
       await admin.from("sms_numbers").update(patch).eq("id", n.id);
       return json({ ok: true, number: { ...n, ...patch } });
     }
