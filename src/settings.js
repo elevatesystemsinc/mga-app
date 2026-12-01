@@ -18,7 +18,7 @@ async function mailSave(row){ row=Object.assign({org:ORG_ID,updated_at:new Date(
   const {error}=await sb.from('mail_settings').upsert(trow(row),{onConflict:'tenant,org'}); if(error){ toast('Couldn’t save: '+error.message); return false; } MAILS.row=Object.assign({},MAILS.row||{},row); return true; }
 /* one way out for every e-mail the hub sends: the organization's sender settings travel with the message */
 async function sendMail(msg){ if(!acctCloud()||!sb.functions) return {error:'E-mail goes out from the live site'};
-  try{ const {data,error}=await sb.functions.invoke('mail',{body:Object.assign({tenant:TENANT,org:ORG_ID},msg)}); if(error) return {error:error.message||'failed'}; return data||{error:'no reply'}; }catch(e){ return {error:e.message||'failed'}; } }
+  return fnCall('mail',Object.assign({tenant:TENANT,org:ORG_ID},msg)); }
 /* a branded HTML e-mail: the logo, the organization's name, the paragraphs, a quiet footer — no Flagstick mark */
 function mailHTML(o){ const logo=brandLogo(), name=brandName(), paras=(o.paragraphs||[]).map(p=>`<p style="margin:0 0 12px;font:15px/1.5 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#14222B">${p}</p>`).join('');
   return `<!doctype html><html><body style="margin:0;background:#F4F0E6;padding:24px 12px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center"><table role="presentation" width="560" style="max-width:560px;background:#fff;border:1px solid #E3DCC9;border-radius:12px" cellspacing="0" cellpadding="0">

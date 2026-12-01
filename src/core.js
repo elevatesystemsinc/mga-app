@@ -589,6 +589,11 @@ const CACHE_RESETS=[];
    will fire; a second .then(render) on an immediately-resolved promise would re-render, call the loader again, and so on
    in a microtask loop that starves the fetch */
 const PENDING=new Promise(()=>{});
+/* supabase-js reports a non-2xx answer from an Edge Function as "Edge Function returned a non-2xx status code" and keeps the Response
+   in error.context — the function's own {error} is in that body. Every caller goes through this so the provider's words reach the toast. */
+async function fnErrMsg(error){ try{ if(error&&error.context&&typeof error.context.json==='function'){ const b=await error.context.clone().json(); if(b&&b.error) return String(b.error); } }catch(_){} try{ if(error&&error.context&&typeof error.context.text==='function'){ const t=await error.context.clone().text(); if(t&&t.length<300) return t; } }catch(_){} return (error&&error.message)||'failed'; }
+/* invoke an Edge Function and answer {…} or {error}; never throws */
+async function fnCall(name,body){ if(!acctCloud()||!sb.functions) return {error:'Works from the live site'}; try{ const {data,error}=await sb.functions.invoke(name,{body}); if(error) return {error:await fnErrMsg(error)}; return data||{error:'no reply'}; }catch(e){ return {error:e.message||String(e)}; } }
 /* open one row: server copy wins over the device's; the row is created when `create` is set */
 async function loadDoc(id,meta,opt){
   const D=docState(id,meta);

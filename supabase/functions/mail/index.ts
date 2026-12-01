@@ -124,5 +124,5 @@ Deno.serve(async (req) => {
     const out = await r.json().catch(() => ({}));
     if (!r.ok) return json({ error: out?.message || ("Mail failed (" + r.status + ")") });
     return json({ ok: true, id: out?.id, via: "resend", from, viaClub });
-  } catch (e) { return json({ error: String((e as Error)?.message || e) }, 500); }
+  } catch (e) { console.error("mail:", String((e as Error)?.message || e)); return json({ error: String((e as Error)?.message || e) }, 500); }
 });
