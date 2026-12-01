@@ -1531,7 +1531,7 @@ groups, printed scorecards — the printed cards include a live-scoring QR that 
   (`vProfile`: photo, name, title, mobile, the login e-mail read-only, Save → the admin's own row) and the rail's footer is the person
   (`paintWho`: avatar or initials, name, title; a tap opens the profile). **The signature** (`fsSignatureHTML({name,title,email,phone})`): the
   name in Cormorant, the crest at the right (`app.flagstickhub.com/flagstick-crest.png`), a gold rule, the wordmark as text and the contact
-  line (e-mail · mobile · flagstickhub.com) — one table with inline styles so Gmail, Apple Mail and Outlook keep it; `signatureCard` on the
+  line (mobile · flagstickhub.com — no e-mail, the owner, Dec 1) — one table with inline styles so Gmail, Apple Mail and Outlook keep it; `signatureCard` on the
   profile and `signatureDrawer` from a Team row (Copy signature = rich clipboard through `ClipboardItem`, falling back to a selection copy;
   Copy HTML = the source) with the install notes per client (`SIG_HOW`). The Team page shows the avatar and title per person; your own row
   reads **My profile**. The static `site/signatures.html` was retired for this. `tests/test_tenants.py` covers the profile, the signature's

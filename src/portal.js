@@ -384,7 +384,7 @@ function sigPerson(a){ const x=PS.auth[a&&a.user_id]||{}; return {name:adminName
 function fsSignatureHTML(p){
   const F="'Public Sans',-apple-system,'Segoe UI',Helvetica,Arial,sans-serif", SERIF="'Cormorant Garamond',Georgia,'Times New Roman',serif", URL='https://flagstickhub.com';
   const link=(href,t)=>`<a href="${href}" style="color:#0F2A38;text-decoration:none;">${esc(t)}</a>`, dot='<span style="color:#C7A13A;">&nbsp;·&nbsp;</span>';
-  const contact=[p.email?link('mailto:'+p.email,p.email):'',p.phone?'<span style="white-space:nowrap;">'+link('tel:'+p.phone.replace(/[^\d+]/g,''),p.phone)+'</span>':'',link(URL,'flagstickhub.com')].filter(Boolean).join(dot);
+  const contact=[p.phone?'<span style="white-space:nowrap;">'+link('tel:'+p.phone.replace(/[^\d+]/g,''),p.phone)+'</span>':'',link(URL,'flagstickhub.com')].filter(Boolean).join(dot);
   return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;font-family:${F};color:#14222B;">
   <tr>
     <td style="vertical-align:bottom;padding:0 0 8px;" valign="bottom">

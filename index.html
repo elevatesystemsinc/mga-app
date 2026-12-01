@@ -2880,7 +2880,7 @@ function sigPerson(a){ const x=PS.auth[a&&a.user_id]||{}; return {name:adminName
 function fsSignatureHTML(p){
   const F="'Public Sans',-apple-system,'Segoe UI',Helvetica,Arial,sans-serif", SERIF="'Cormorant Garamond',Georgia,'Times New Roman',serif", URL='https://flagstickhub.com';
   const link=(href,t)=>`<a href="${href}" style="color:#0F2A38;text-decoration:none;">${esc(t)}</a>`, dot='<span style="color:#C7A13A;">&nbsp;·&nbsp;</span>';
-  const contact=[p.email?link('mailto:'+p.email,p.email):'',p.phone?'<span style="white-space:nowrap;">'+link('tel:'+p.phone.replace(/[^\d+]/g,''),p.phone)+'</span>':'',link(URL,'flagstickhub.com')].filter(Boolean).join(dot);
+  const contact=[p.phone?'<span style="white-space:nowrap;">'+link('tel:'+p.phone.replace(/[^\d+]/g,''),p.phone)+'</span>':'',link(URL,'flagstickhub.com')].filter(Boolean).join(dot);
   return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;font-family:${F};color:#14222B;">
   <tr>
     <td style="vertical-align:bottom;padding:0 0 8px;" valign="bottom">
@@ -11646,7 +11646,7 @@ if(tourWanted()) setInterval(tourAuto,500);
    page counts, and a reload is tried once per build — if the page that comes back is still the old one, the CDN
    hasn't caught up; wait a while before trying that build again. */
 (function(){
-  const ME='20261201193438', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
+  const ME='20261201195735', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
   const typing=()=>{ const a=document.activeElement; return a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value&&a.type!=='search'; };
   const safe=()=>!typing()&&(typeof window.__canReload!=='function'||window.__canReload());
   const tried=()=>{ try{ const [b,t]=(sessionStorage.getItem(KEY)||'').split('|'); return b?{build:b,at:+t||0}:null; }catch(_){ return null; } };
