@@ -6,7 +6,13 @@
 // domain once verified there) or 'm365' (the organization's Microsoft 365: an Azure app registration with the Graph
 // application permission Mail.Send, client credentials stored on the row; the mail goes out of `mailbox`).
 //
-//   POST {tenant, org?, to, subject, text, html?, attachments?: [{filename, content (base64)}]} → {ok, id} | {error}
+//   POST {tenant, org?, to, subject, text, html?, attachments?: [{filename, content (base64)}]} → {ok, id, from} | {error}
+//
+// Where an organization sends from (comms-setup.sql, mail_settings.mode): 'flagstick' = the house address (fs_settings 'mail',
+// else MAIL_FROM), 'club' = the club's own sender — allowed only while the club's row says share_domain —, 'own' = its own
+// domain through Flagstick's mailer (a Resend domain it verified: `domain` / `domain_status`) or its own Microsoft 365.
+// Domain actions (Resend): {action:'domain_add', tenant, org, domain} → the DNS records to add; 'domain_status' / 'domain_verify';
+// 'house_domain' / 'house_status' (Flagstick admins; the house domain lives in fs_settings 'mail').
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
@@ -22,22 +28,63 @@ Deno.serve(async (req) => {
     const { data: me, error: e0 } = await admin.auth.getUser(jwt);
     if (e0 || !me?.user) return json({ error: "Not signed in" }, 401);
     const b = await req.json();
-    const tenant = String(b.tenant || ""), org = String(b.org || "club");
+    const tenant = String(b.tenant || ""), org = String(b.org || "club"), action = String(b.action || "");
     const { data: isAdmin } = await admin.from("flagstick_admins").select("user_id").eq("user_id", me.user.id).maybeSingle();
     if (!isAdmin) {
       const { data: g } = await admin.from("tenant_users").select("role, orgs").eq("user_id", me.user.id).eq("tenant", tenant).maybeSingle();
       const ok = g?.role === "staff" || (g?.role === "org" && Array.isArray(g.orgs) && g.orgs.includes(org));
       if (!ok) return json({ error: "Your login may not send e-mail for this organization" }, 403);
     }
+    const key = Deno.env.get("RESEND_API_KEY");
+    const resend = async (path: string, method = "GET", body?: unknown) => { if (!key) throw new Error("not configured: set RESEND_API_KEY"); const r = await fetch("https://api.resend.com" + path, { method, headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined }); const out = await r.json().catch(() => ({})); if (!r.ok) throw new Error(out?.message || ("Resend " + r.status)); return out; };
+    const dnsOf = (d: any) => (d?.records || []).map((r: any) => ({ type: r.type, name: r.name, value: r.value, ttl: r.ttl, status: r.status, record: r.record }));
+    const house = async () => (await admin.from("fs_settings").select("value").eq("key", "mail").maybeSingle()).data?.value || {};
+    // ---- the domain actions (Resend): a club's or an organization's own domain, or Flagstick's house domain
+    if (action) {
+      const now = new Date().toISOString();
+      if (action === "house_domain" || action === "house_status") {
+        if (!isAdmin) return json({ error: "Flagstick administrators only" }, 403);
+        const h = await house(); let d: any;
+        try { if (action === "house_domain") { const name = String(b.domain || "").trim().toLowerCase(); if (!name) return json({ error: "A domain is needed" }); d = await resend("/domains", "POST", { name }); }
+          else { if (!h.domain_id) return json({ ok: true, house: h }); if (b.verify) await resend("/domains/" + h.domain_id + "/verify", "POST"); d = await resend("/domains/" + h.domain_id); } }
+        catch (e) { return json({ error: String((e as Error).message || e) }); }
+        const v = { ...h, domain: d.name || h.domain, domain_id: d.id || h.domain_id, domain_status: d.status === "verified" ? "verified" : (d.status || "pending"), dns: dnsOf(d), checked: now };
+        await admin.from("fs_settings").upsert({ key: "mail", value: v, updated_at: now }, { onConflict: "key" });
+        return json({ ok: true, house: v });
+      }
+      if (!tenant) return json({ error: "No club" });
+      const { data: row } = await admin.from("mail_settings").select("*").eq("tenant", tenant).eq("org", org).maybeSingle();
+      if (action === "domain_add") {
+        const name = String(b.domain || "").trim().toLowerCase(); if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(name)) return json({ error: "That is not a domain" });
+        let d: any; try { d = await resend("/domains", "POST", { name }); } catch (e) { return json({ error: String((e as Error).message || e) }); }
+        const patch = { tenant, org, mode: "own", provider: "resend", domain: d.name || name, domain_id: d.id, domain_status: d.status === "verified" ? "verified" : "pending", dns: dnsOf(d), updated_at: now };
+        const { error } = await admin.from("mail_settings").upsert({ ...(row || {}), ...patch }, { onConflict: "tenant,org" }); if (error) return json({ error: error.message });
+        return json({ ok: true, row: { ...(row || {}), ...patch } });
+      }
+      if (action === "domain_status" || action === "domain_verify") {
+        if (!row?.domain_id) return json({ error: "No domain on this organization yet" });
+        let d: any; try { if (action === "domain_verify") await resend("/domains/" + row.domain_id + "/verify", "POST"); d = await resend("/domains/" + row.domain_id); } catch (e) { return json({ error: String((e as Error).message || e) }); }
+        const patch = { domain_status: d.status === "verified" ? "verified" : (d.status || "pending"), dns: dnsOf(d), updated_at: now };
+        await admin.from("mail_settings").update(patch).eq("tenant", tenant).eq("org", org);
+        return json({ ok: true, row: { ...row, ...patch } });
+      }
+      return json({ error: "Unknown action" });
+    }
     const { data: t } = await admin.from("tenants").select("name, login_email").eq("slug", tenant).maybeSingle();
     const to = String(b.to || "").trim();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) return json({ error: "Bad address" });
-    // the sender: the organization's settings, else the club's, else Flagstick
-    let { data: ms } = await admin.from("mail_settings").select("*").eq("tenant", tenant).eq("org", org).maybeSingle();
-    if (!ms && org !== "club") ({ data: ms } = await admin.from("mail_settings").select("*").eq("tenant", tenant).eq("org", "club").maybeSingle());
+    // the sender: the organization's own (mode 'own'), the club's when the club shares its domain (mode 'club'), else Flagstick's house address
+    const { data: own } = tenant ? await admin.from("mail_settings").select("*").eq("tenant", tenant).eq("org", org).maybeSingle() : { data: null };
+    const { data: clubRow } = tenant && org !== "club" ? await admin.from("mail_settings").select("*").eq("tenant", tenant).eq("org", "club").maybeSingle() : { data: own };
+    const modeOf = (r: any) => r ? (r.mode || ((r.from_email || r.provider === "m365") ? "own" : "flagstick")) : "flagstick";
+    const ready = (r: any) => !!r && (r.provider === "m365" ? !!(r.m365_tenant && r.m365_client && r.m365_secret && r.mailbox) : !!(r.from_email && (!r.domain || r.domain_status === "verified")));
+    let ms: any = null, viaClub = false;
+    if (modeOf(own) === "own" && ready(own)) ms = own;
+    else if (modeOf(own) === "club" && org !== "club" && clubRow && clubRow.share_domain && modeOf(clubRow) === "own" && ready(clubRow)) { ms = { ...clubRow, from_name: own?.from_name || clubRow.from_name, reply_to: own?.reply_to || clubRow.reply_to, from_email: own?.from_email && own.from_email.split("@")[1] === (clubRow.from_email || "").split("@")[1] ? own.from_email : clubRow.from_email, mailbox: own?.mailbox || clubRow.mailbox }; viaClub = true; }
+    const H = ms ? null : await house();
     const subject = String(b.subject || (t?.name || "Flagstick")).slice(0, 200), text = String(b.text || ""), html = b.html ? String(b.html) : undefined;
     const atts: Att[] = Array.isArray(b.attachments) ? b.attachments.slice(0, 5).map((a: Att) => ({ filename: String(a.filename || "file.pdf"), content: String(a.content || "") })) : [];
-    const fromName = ms?.from_name || t?.name || "Flagstick", replyTo = ms?.reply_to || t?.login_email || undefined;
+    const fromName = ms?.from_name || (H && H.from_name) || t?.name || "Flagstick", replyTo = ms?.reply_to || own?.reply_to || (H && H.reply_to) || t?.login_email || undefined;
 
     if (ms?.provider === "m365") {
       if (!ms.m365_tenant || !ms.m365_client || !ms.m365_secret || !ms.mailbox) return json({ error: "Microsoft 365 is not fully set up: tenant id, client id, secret and the sending mailbox are needed" });
@@ -50,15 +97,15 @@ Deno.serve(async (req) => {
         attachments: atts.map((a) => ({ "@odata.type": "#microsoft.graph.fileAttachment", name: a.filename, contentType: a.filename.endsWith(".pdf") ? "application/pdf" : "application/octet-stream", contentBytes: a.content })) };
       const r = await fetch(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(ms.mailbox)}/sendMail`, { method: "POST", headers: { Authorization: "Bearer " + tj.access_token, "Content-Type": "application/json" }, body: JSON.stringify({ message, saveToSentItems: true }) });
       if (!r.ok) { const e = await r.json().catch(() => ({})); return json({ error: "Microsoft 365 refused the message: " + (e?.error?.message || r.status) }); }
-      return json({ ok: true, id: "m365", via: "m365" });
+      return json({ ok: true, id: "m365", via: "m365", from: ms.from_email || ms.mailbox, viaClub });
     }
-    const key = Deno.env.get("RESEND_API_KEY");
     if (!key) return json({ error: "not configured: set RESEND_API_KEY" });
-    const from = ms?.from_email ? `${fromName.replace(/[<>"]/g, "")} <${ms.from_email}>` : (Deno.env.get("MAIL_FROM") || "Flagstick <statements@flagstickhub.com>");
+    const houseFrom = H && H.from_email && (!H.domain || H.domain_status === "verified") ? `${String(H.from_name || "Flagstick").replace(/[<>"]/g, "")} <${H.from_email}>` : (Deno.env.get("MAIL_FROM") || "Flagstick <statements@flagstickhub.com>");
+    const from = ms?.from_email ? `${fromName.replace(/[<>"]/g, "")} <${ms.from_email}>` : houseFrom;
     const payload: Record<string, unknown> = { from, to: [to], subject, text, html, reply_to: replyTo, attachments: atts.length ? atts : undefined };
     const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify(payload) });
     const out = await r.json().catch(() => ({}));
     if (!r.ok) return json({ error: out?.message || ("Mail failed (" + r.status + ")") });
-    return json({ ok: true, id: out?.id, via: "resend" });
+    return json({ ok: true, id: out?.id, via: "resend", from, viaClub });
   } catch (e) { return json({ error: String((e as Error)?.message || e) }, 500); }
 });

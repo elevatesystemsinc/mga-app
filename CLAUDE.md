@@ -73,7 +73,9 @@ src/
   bookings.js          Bookings (module 'club'): the tee sheet, courts, cabanas, pool, lessons — the sheet, check-in, fees, blocked times, the printed sheet
   staff.js             Staff across departments: the club's staff list with PINs and departments, the schedule builder, the time clock, timesheets
   calendar.js          The club calendar (every sheet, closure, event and shift, by department) and club events
-  settings.js          Settings: white-label branding (the logo on every output), outgoing e-mail per organization (Resend / Microsoft 365), module setup (General · Food & beverage · Shops)
+  settings.js          Settings: white-label branding (the logo on every output), module setup (General · Food & beverage · Shops); the e-mail card points at Communications
+  comms.js             Communications: where an organization e-mails from (Flagstick · the club's domain, with the club's consent · its own), text messaging through Twilio
+                       (the house number or the club's own, consent, templates, the inbox and threads) — comms-setup.sql, the `sms` / `sms-inbound` functions
   poscore.js           checkTotals: the money on a check (service charge, tax, tip), shared by the hub and the station page   [shared]
   autoupdate.js        version.json polling + safe reload (__BUILD__ placeholder)                     [shared]
   cashier_src.html     cashier page   (markers /*CALCCORE*/ /*AUTOUPDATE*/)
@@ -120,6 +122,7 @@ python3 tests/test_schedule.py # a tournament's schedule across the days before 
 python3 tests/test_payments.py # online payments through Deluxe against the fake: credentials → connected, the portal's hosted form → a payment posted once, a declined card, autopay, refund, charge card on file, the hub register and a station's card sheet, the wallet, the staff view, the invitations
 python3 tests/test_tour.py    # the guided demo: every step on three hubs, the chapter picker, resume / restart / end, no tour without ?demo
 python3 tests/test_crm.py     # companies & contacts: a company and its people, a sponsor picked from the list (its contact onto the directory), the record, the MGA's link-by-name, one write, a scoped login reads only; a nonprofit's Contacts (household, individual sponsor, billing contact, named seats → golfers, tags, person record, vendor)
+python3 tests/test_comms.py   # Communications against the fake: e-mail modes (own domain → DNS → verified, the club's consent for its organizations, the fall-back), texting (own number → verification → approved, consent from the editor and the portal, a send with the prefix, a reply routed to the organization that texted, STOP, the house number, the unknown and ambiguous phones, the portal inbox)
 python3 tests/test_office.py  # Flagstick's back office in the portal against the fake: a club through the pipeline, a proposal from its modules (PDF, sent, accepted, subscribed → the hub's modules switched on), the contract's billing cycle (idempotent), a payment, a void, the hub paused for non-payment, review mode
 python3 tests/test_allow.py   # a game at 90% with its skins at 85%: the day's allowance and a competition's exception on the hub and a phone; a game that sets neither reads 100%
 git add -A && git commit && git push origin main  # Render deploys main to app.wcccmga.org
@@ -638,7 +641,8 @@ the app (`docs/tenancy.md`): `flagstickhub.com` and `www` point at wherever this
 | `member_users`, `tenants.stripe_account/stripe_status` + RPC `member_me(p_tenant)`, `member_autopay_off(p_tenant)` | the member portal and online payments (`member-setup.sql`); Edge Functions `mail`, `stripe`, `stripe-webhook`. |
 | `pos_tickets` | point of sale tickets (`pos-setup.sql`), staff only. |
 | `payment_accounts` (tenant, env, client_id, client_secret, partner_token, hpf_token, webhook_secret, status), `payments` (the log), `member_users.pay_*`, `tenants.pay_status` + RPC `pay_online(p_tenant)` | online payments through Deluxe (`payments-setup.sql`): the credentials table has no policies (service role only); the log is readable by staff; Edge Functions `payments` and `payments-webhook`. |
-| `mail_settings` (tenant, org) | each organization's outgoing e-mail sender and provider (`mail-setup.sql`); RLS `can_org`. |
+| `mail_settings` (tenant, org) + `mode`, `share_domain`, `domain*`, `dns` | each organization's outgoing e-mail sender and provider (`mail-setup.sql`, `comms-setup.sql`); RLS `can_org`. |
+| `sms_numbers`, `sms_consent`, `sms_messages` + RPC `sms_phone_lookup(p_digits)` | text messaging (`comms-setup.sql`): the house number (tenant null) and the clubs' own, consent per phone, every text in or out; the Edge Functions `sms` (JWT) and `sms-inbound` (Twilio's webhook, signature-checked) write them. |
 | `pos_stations`, `pos_fires`, `pos_tickets` (+ station, table_no, server…) + RPC `pos_boot/pin/members/checks/check_put/fire/close/void/expo/bump` | registers and kitchen screens on the floor (`pos-stations-setup.sql`): token-keyed security-definer functions, like admin links. |
 | `bookings` + RPC `member_id_of`, `member_slots`, `member_book`, `member_cancel` | bookings (`booking-setup.sql`): staff on the sheet, members through the security-definer functions that enforce the facility's rules. |
 | `booking_blocks` | closed times on a sheet (`blocks-setup.sql`, which also teaches `member_slots` / `member_book` about them and `member_me` about events). |
@@ -1394,6 +1398,37 @@ groups, printed scorecards — the printed cards include a live-scoring QR that 
   proposal terms) and the remit-to block (`fs_settings` 'company': on every PDF and e-mail). Not built: a public accept link for proposals, online
   payment of a Flagstick invoice, a scheduled run outside the portal (`ofRunBilling` is idempotent, so a cron calling the same logic is the next
   step if needed). `tests/test_office.py` runs it against the fake.
+- **Communications — e-mail per club and organization, text messaging per club with a house number (Dec 1, 2026; the owner: "integrating
+  email for Office 365 for the Walnut Creek MGA… a dashboard built for each organization to have the ability to integrate email independently…
+  integrated text messaging… build it per club now… as well as have the house number… a setup tool in app.flagstickhub.com so we can set up our
+  house domain no reply address, as well as customization on a per organization and per club basis… the club might not want its MGA to use its
+  email… some kind of consent on the club level"):** `src/comms.js` + `comms-setup.sql` (applied) + the Edge Functions `sms`, `sms-inbound` and
+  the updated `mail` (all deployed). Every hub has **Communications** on the rail (never an admin link); Settings' e-mail card points there.
+  **E-mail — where an organization sends from** (`mail_settings.mode`, `mailModeDrawer`): **Flagstick** (the house address, nothing to set up),
+  **the club's domain** (an organization only; works while the club's own row says **`share_domain`** — the club's consent, a checkbox on the
+  club's own-domain settings: "Let our organizations send from this domain"; the organization sets its own from name, an address on that domain
+  and a reply-to; when the club turns it off the organization falls back to Flagstick and its page says why), **our own domain** (through
+  Flagstick's mailer: `domain_add` registers the domain in Flagstick's Resend account and shows the DNS records, `domain_verify` checks them —
+  `domain` / `domain_id` / `domain_status` / `dns` on the row; or the organization's own Microsoft 365 as before). The `mail` function resolves
+  the sender on every send (`modeOf` / `ready`: own and ready → own; club and shared and the club ready → the club's sender with the
+  organization's name; else the house address from `fs_settings` 'mail', else `MAIL_FROM`) and answers `from` / `viaClub`. The portal's
+  **Communications** page (`vCommsAdmin`) sets the house address and domain (`house_domain` / `house_status`). **Text messaging** (Twilio,
+  `sms` function; secrets `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN`): `sms_numbers` holds **the house number** (tenant null; the portal buys and
+  verifies it in Flagstick's name) and **a club's own** toll-free number (Communications → Get our own number → `buy` → **Submit verification**,
+  `tfvDrawer`: the legal name, EIN, address, contact, use case, a sample message, how members opt in → Twilio's Tollfree Verifications →
+  pending → `status` → verified / rejected with the reason); a club texts from its own verified number, else from the house number
+  (`smsNumberInUse`), and **every text opens with the organization's name** ("MGA: …"). **Consent per club per phone** (`sms_consent`, in |
+  out, source portal | staff | keyword): the member portal's Home card "Text messages" (`my_consent` / `consent` by the directory e-mail), the
+  directory editor's **Texts OK** (`smsConsentStaff`), STOP / START by keyword; a send skips anyone without an 'in' row and says so; a reply to
+  someone who texted us needs no consent unless they opted out. **Send a text** (`smsSendDrawer`: everyone who said yes, a tournament's field,
+  or picked people; templates in `db.smsTemplates`, `SMS_TEMPLATES_DEFAULT`; the preview with the prefix and the segment count). **Inbox &
+  log** (`sms_messages`, per organization: direction, the person, status; a tap opens the thread — `smsThreadDrawer`, reply from the same
+  number, read marks). **Routing of a reply** (`sms-inbound`, Twilio's signature checked): the number it came to names the club when it is a
+  club's own; on the house number the phone is matched to the last text we sent it within 14 days (its club, organization and person), else
+  to the one club directory that knows it (`sms_phone_lookup`); a phone two clubs know gets "Reply 1 for X, 2 for Y" and waits in
+  **Flagstick's inbox** (tenant null; the portal's Communications page routes it by hand — `route`) until a digit arrives. The fake emulates the
+  `sms` actions, the inbound routing (`fdb.sms_inbound`) and the mail modes (`_mail` answers the resolved sender); `tests/test_comms.py`.
+  Not built: notifications to the board when a reply arrives (the inbox shows it), quiet hours, a registration-page consent box.
 - **The team's profiles and the house e-mail signature (Nov 30, 2026; the owner: "everyone should use this signature… they should be able to
   enter their profile info and copy the signature from there… a profile section"):** `flagstick_admins` carries `name`, `title`, `phone`, `photo`
   (a 256 px JPEG data URL, `photoFromFile`), `updated_at` (in `flagstick-office-setup.sql`, applied). The portal's rail ends with **My profile**

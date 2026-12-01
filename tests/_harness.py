@@ -16,7 +16,7 @@ async def local(pg):
 def page(name): return 'file://'+os.path.join(ROOT,name)
 
 class FakeDB:
-    def __init__(self): self.rows={}; self.writes=collections.Counter(); self.reads=0; self.tenancy=False; self.admin=False; self.user_tenants=['wccc']; self.grants=None; self.me='u-board'; self.auth_users=[]; self.fn=True; self.mails=[]; self.payaccts={}; self.paylog=[]; self.payn=0; self.deluxe_decline=False
+    def __init__(self): self.rows={}; self.writes=collections.Counter(); self.reads=0; self.tenancy=False; self.admin=False; self.user_tenants=['wccc']; self.grants=None; self.me='u-board'; self.auth_users=[]; self.fn=True; self.mails=[]; self.payaccts={}; self.paylog=[]; self.payn=0; self.deluxe_decline=False; self.twilio=True; self.smsn=0; self.tfv_ok=False; self.tfv_reject=''; self.domain_ok=False
     # portal-setup.sql: a login (auth user + tenant_users row). role 'staff' | 'org'; orgs; manage
     def seed_login(self,email,tenant=None,role='staff',orgs=(),manage=False,name='',admin=False):
         uid='u-'+email; self.auth_users.append({'id':uid,'email':email,'password':'pw','created_at':'2026-01-01T00:00:00Z','last_sign_in_at':None,'confirmed':True,'name':name})
@@ -549,6 +549,181 @@ class FakeDB:
             return json.dumps({'data':True,'error':None})
         if fn in('hub_key_golf_event','hub_key_golf_delete','hub_key_score','hub_key_share'): return json.dumps({'data':True,'error':None})
         return err('unknown function '+fn)
+    # ---- supabase/functions/mail: the domain actions (Resend, in miniature) and where an organization sends from (comms-setup.sql)
+    def _mail(self,b):
+        ok=lambda d:json.dumps({'data':d,'error':None}); er=lambda m:json.dumps({'data':{'error':m},'error':None})
+        act=b.get('action'); tn=b.get('tenant') or ''; org=b.get('org') or 'club'; now=datetime.datetime.utcnow().isoformat()+'Z'
+        M=self._rows('mail_settings'); S=self._rows('fs_settings')
+        def house():
+            r=next((x for x in S if x['key']=='mail'),None); return (r or {}).get('value') or {}
+        dns=lambda d:[{'type':'TXT','name':'resend._domainkey.'+d,'value':'p=MIGf…','status':'verified' if self.domain_ok else 'not_started','record':'DKIM'},{'type':'MX','name':'send.'+d,'value':'feedback-smtp.us-east-1.amazonses.com','status':'verified' if self.domain_ok else 'not_started','record':'SPF'}]
+        if act in ('house_domain','house_status'):
+            if not self.admin: return er('Flagstick administrators only')
+            h=house()
+            if act=='house_domain': h=dict(h,domain=b['domain'],domain_id='dom_house',domain_status='pending',dns=dns(b['domain']))
+            elif h.get('domain_id'): h=dict(h,domain_status='verified' if self.domain_ok else 'pending',dns=dns(h['domain']))
+            S[:]=[x for x in S if x['key']!='mail']; S.append({'key':'mail','value':h,'updated_at':now}); return ok({'ok':True,'house':h})
+        if act:
+            row=next((x for x in M if x['tenant']==tn and x['org']==org),None)
+            if act=='domain_add':
+                d=b['domain'].lower(); patch={'tenant':tn,'org':org,'mode':'own','provider':'resend','domain':d,'domain_id':'dom_'+d,'domain_status':'pending','dns':dns(d),'updated_at':now}
+                if row: row.update(patch)
+                else: row=dict(patch); M.append(row)
+                return ok({'ok':True,'row':row})
+            if act in ('domain_status','domain_verify'):
+                if not row or not row.get('domain_id'): return er('No domain on this organization yet')
+                row.update({'domain_status':'verified' if self.domain_ok else 'pending','dns':dns(row['domain']),'updated_at':now}); return ok({'ok':True,'row':row})
+            return er('Unknown action')
+        own=next((x for x in M if x['tenant']==tn and x['org']==org),None); club=own if org=='club' else next((x for x in M if x['tenant']==tn and x['org']=='club'),None)
+        mode=lambda r:(r.get('mode') or ('own' if (r.get('from_email') or r.get('provider')=='m365') else 'flagstick')) if r else 'flagstick'
+        ready=lambda r:bool(r) and ((r.get('provider')=='m365' and r.get('m365_tenant') and r.get('m365_client') and r.get('m365_secret') and r.get('mailbox')) or (r.get('provider')!='m365' and r.get('from_email') and (not r.get('domain') or r.get('domain_status')=='verified')))
+        ms=None; via_club=False
+        if mode(own)=='own' and ready(own): ms=own
+        elif mode(own)=='club' and org!='club' and club and club.get('share_domain') and mode(club)=='own' and ready(club):
+            fe=(own or {}).get('from_email'); ms=dict(club,from_name=(own or {}).get('from_name') or club.get('from_name'),reply_to=(own or {}).get('reply_to') or club.get('reply_to'),from_email=fe if fe and fe.split('@')[1]==(club.get('from_email') or '').split('@')[1] else club.get('from_email')); via_club=True
+        H=house() if not ms else {}
+        frm=(ms['from_email'] if ms else ((H.get('from_email') if H.get('from_email') and (not H.get('domain') or H.get('domain_status')=='verified') else 'statements@flagstickhub.com')))
+        self.mails.append(dict(b,resolved_from=frm,via=('m365' if ms and ms.get('provider')=='m365' else 'resend'),via_club=via_club)); return ok({'ok':True,'id':'m-'+str(len(self.mails)),'via':'m365' if ms and ms.get('provider')=='m365' else 'resend','from':frm,'viaClub':via_club})
+    # ---- supabase/functions/sms and sms-inbound, in miniature: numbers, verification, consent, sending with the prefix, the routing
+    @staticmethod
+    def _e164(v):
+        d=''.join(ch for ch in str(v or '') if ch.isdigit())
+        if len(d)==10: return '+1'+d
+        if len(d)==11 and d[0]=='1': return '+'+d
+        return ''
+    def _org_name(self,tn,org):
+        doc=self.get('mga_hub','club',tn) or {}
+        if org in (None,'','club'): return doc.get('short') or doc.get('name') or 'Club'
+        o=next((x for x in doc.get('orgs',[]) if x.get('id')==org),None); return (o.get('short') or o.get('name')) if o else org
+    def _phone_lookup(self,digits):
+        out=[]
+        for key,r in list(self.rows.items()):
+            if r['table']!='mga_hub' or r['id']!='club': continue
+            for p in r['data'].get('members',[]):
+                pd=''.join(ch for ch in str(p.get('phone') or '') if ch.isdigit())
+                if len(pd)>=10 and pd[-10:]==digits[-10:]: out.append({'tenant':r.get('tenant','wccc'),'person_id':p.get('id'),'name':(p.get('first','')+' '+p.get('last','')).strip(),'club':r['data'].get('name')})
+        return out
+    def _number_for(self,tn):
+        N=self._rows('sms_numbers'); own=next((x for x in N if x.get('tenant')==tn and x['status']=='verified'),None) if tn else None
+        return own or next((x for x in N if x.get('tenant') is None and x['status']=='verified'),None)
+    def _sms(self,b):
+        ok=lambda d:json.dumps({'data':d,'error':None}); er=lambda m:json.dumps({'data':{'error':m},'error':None})
+        act=b.get('action'); tn=b.get('tenant'); org=b.get('org') or 'club'; now=datetime.datetime.utcnow().isoformat()+'Z'
+        g=self._my_grant(tn) if tn else None; staff=self.admin or bool(g and g['role']=='staff'); can_org=lambda o:staff or bool(g and g['role']=='org' and o in g['orgs'])
+        me=next((u for u in self.auth_users if u['id']==self.me),None); em=(me or {}).get('email','').lower()
+        N=self._rows('sms_numbers'); C=self._rows('sms_consent'); MS=self._rows('sms_messages')
+        if act=='house':
+            if not self.admin: return er('Flagstick administrators only')
+            return ok({'ok':True,'configured':self.twilio,'number':next((x for x in N if x.get('tenant') is None),None)})
+        if act=='buy':
+            if not (self.admin or (tn and staff)): return er('Not allowed')
+            if not self.twilio: return er('not configured: set TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN')
+            if any(x.get('tenant')==tn for x in N): return er('There is already a number here')
+            self.smsn+=1; row={'id':str(uuid.uuid4()),'tenant':tn,'number':'+1833555%04d'%self.smsn,'sid':'PN%d'%self.smsn,'kind':'tollfree','status':'unverified','verification_sid':None,'verification':None,'note':'','created_at':now,'updated_at':now}; N.append(row); return ok({'ok':True,'number':row})
+        if act=='verify':
+            if not (self.admin or (tn and staff)): return er('Not allowed')
+            n=next((x for x in N if x.get('tenant')==tn),None)
+            if not n: return er('Buy a number first')
+            f=b.get('form') or {}
+            if not f.get('business_name') or not f.get('sample'): return er('Twilio: BusinessName and ProductionMessageSample are required')
+            n.update({'status':'pending','verification_sid':'HH'+n['sid'],'verification':{'submitted':f,'at':now,'twilio':{'sid':'HH'+n['sid'],'status':'PENDING_REVIEW','rejection_reason':None}},'updated_at':now}); return ok({'ok':True,'number':n})
+        if act=='status':
+            if not (self.admin or (tn and staff)): return er('Not allowed')
+            n=next((x for x in N if x.get('tenant')==tn),None)
+            if n and n.get('verification_sid'):
+                n['status']='verified' if self.tfv_ok else ('rejected' if self.tfv_reject else 'pending'); n.setdefault('verification',{})['twilio']={'status':'TWILIO_APPROVED' if self.tfv_ok else ('TWILIO_REJECTED' if self.tfv_reject else 'IN_REVIEW'),'rejection_reason':self.tfv_reject or None}
+            return ok({'ok':True,'number':n})
+        if act=='send':
+            if not tn: return er('No club')
+            if not can_org(org): return er('Your login may not text for this organization')
+            n=self._number_for(tn)
+            if not n: return er('No verified number yet — the house number or the club\'s own must be verified first')
+            text=(b.get('body') or '').strip()
+            if not text: return er('Nothing to send')
+            prefix=self._org_name(tn,org)+': '; sent=skipped=0; res=[]
+            for r in (b.get('to') or [])[:500]:
+                ph=self._e164(r.get('phone'))
+                if not ph: continue
+                c=next((x for x in C if x['tenant']==tn and x['phone']==ph),None)
+                if not b.get('test') and not (c and c['status']=='in'): skipped+=1; continue
+                row={'id':str(uuid.uuid4()),'tenant':tn,'org':org,'person_id':r.get('person_id'),'dir':'out','from_n':n['number'],'to_n':ph,'body':prefix+text,'status':'sent','provider_sid':'SM%d'%len(MS),'template':b.get('template'),'by':em,'read_at':None,'raw':None,'created_at':now}
+                MS.append(row); res.append({'id':row['id'],'status':'sent'}); sent+=1
+            return ok({'ok':True,'sent':sent,'skipped':skipped,'failed':0,'from':n['number'],'prefix':prefix,'results':res})
+        if act=='reply':
+            m=next((x for x in MS if x['id']==b.get('message_id')),None)
+            if not m: return er('No such message')
+            t=m.get('tenant') or tn
+            if not t: return er('Route the message to a club first')
+            g2=self._my_grant(t); ok2=self.admin or bool(g2 and (g2['role']=='staff' or (m.get('org') or 'club') in g2['orgs']))
+            if not ok2: return er('Not allowed')
+            c=next((x for x in C if x['tenant']==t and x['phone']==m['from_n']),None)
+            if c and c['status']=='out': return er('They have opted out — no texts to this number until they text START')
+            text=(b.get('body') or '').strip(); prefix=self._org_name(t,m.get('org') or 'club')+': '
+            frm,to=(m['to_n'],m['from_n']) if m['dir']=='in' else (m['from_n'],m['to_n'])
+            row={'id':str(uuid.uuid4()),'tenant':t,'org':m.get('org') or 'club','person_id':m.get('person_id'),'dir':'out','from_n':frm,'to_n':to,'body':prefix+text,'status':'sent','provider_sid':'SM%d'%len(MS),'reply_to':m['id'],'by':em,'read_at':None,'raw':None,'created_at':now}
+            MS.append(row); m['read_at']=now; return ok({'ok':True,'message':row})
+        if act=='mark_read':
+            n=0
+            for m in MS:
+                if m['id'] in (b.get('ids') or []) and (self.admin or (m.get('tenant')==tn and can_org(m.get('org') or 'club'))): m['read_at']=now; n+=1
+            return ok({'ok':True,'n':n})
+        if act=='route':
+            if not self.admin: return er('Flagstick administrators only')
+            m=next((x for x in MS if x['id']==b.get('message_id')),None)
+            if not m: return er('No such message')
+            hit=next((h for h in self._phone_lookup(''.join(ch for ch in m['from_n'] if ch.isdigit())) if h['tenant']==b.get('tenant')),None)
+            m.update({'tenant':b.get('tenant'),'org':b.get('org') or 'club','person_id':(hit or {}).get('person_id')}); return ok({'ok':True})
+        if act=='my_consent' or (act=='consent' and not staff and not b.get('person_id')):
+            if not tn: return er('No club')
+            club=self.get('mga_hub','club',tn) or {}; m=next((x for x in club.get('members',[]) if str(x.get('email','')).lower()==em and em),None)
+            if not m: return er('Not a member of this club')
+            ph=self._e164(b.get('phone') or m.get('phone'))
+            if act=='my_consent':
+                c=next((x for x in C if x['tenant']==tn and x['phone']==ph),None) if ph else None; return ok({'ok':True,'phone':ph,'status':(c or {}).get('status'),'name':club.get('short') or club.get('name')})
+            if not ph: return er('Add a mobile number to your record first — ask the office')
+            C[:]=[x for x in C if not(x['tenant']==tn and x['phone']==ph)]; row={'id':str(uuid.uuid4()),'tenant':tn,'phone':ph,'person_id':m['id'],'status':'in' if b.get('ok') else 'out','source':'portal','org':'club','at':now}; C.append(row); return ok({'ok':True,'phone':ph,'status':row['status']})
+        if act=='consent':
+            if not tn or not can_org(org): return er('Not allowed')
+            ph=self._e164(b.get('phone'))
+            if not ph: return er('A ten-digit mobile number is needed')
+            C[:]=[x for x in C if not(x['tenant']==tn and x['phone']==ph)]; row={'id':str(uuid.uuid4()),'tenant':tn,'phone':ph,'person_id':b.get('person_id'),'status':'in' if b.get('ok') else 'out','source':b.get('source') or 'staff','org':org,'at':now}; C.append(row); return ok({'ok':True,'phone':ph,'status':row['status']})
+        return er('Unknown action')
+    def sms_inbound(self,frm,to,body):
+        """Twilio's webhook (sms-inbound), in miniature: keywords, then the routing. Returns the TwiML reply text ('' for none)."""
+        now=datetime.datetime.utcnow().isoformat()+'Z'; N=self._rows('sms_numbers'); C=self._rows('sms_consent'); MS=self._rows('sms_messages')
+        num=next((x for x in N if x['number']==to),None); house=not num or not num.get('tenant'); digits=''.join(ch for ch in frm if ch.isdigit())
+        word=''.join(ch for ch in body.upper() if ch.isalpha())
+        kw='STOP' if word in ('STOP','STOPALL','UNSUBSCRIBE','CANCEL','END','QUIT') else 'START' if word in ('START','UNSTOP','YES') else 'HELP' if word in ('HELP','INFO') else ''
+        if kw in ('STOP','START'):
+            tenants=[num['tenant']] if not house else sorted({x['tenant'] for x in C if x['phone']==frm}) or sorted({h['tenant'] for h in self._phone_lookup(digits)})
+            for t in tenants:
+                hit=next((h for h in self._phone_lookup(digits) if h['tenant']==t),None); C[:]=[x for x in C if not(x['tenant']==t and x['phone']==frm)]
+                C.append({'id':str(uuid.uuid4()),'tenant':t,'phone':frm,'person_id':(hit or {}).get('person_id'),'status':'out' if kw=='STOP' else 'in','source':'keyword','org':'club','at':now})
+            MS.append({'id':str(uuid.uuid4()),'tenant':tenants[0] if tenants else None,'org':'club','dir':'in','from_n':frm,'to_n':to,'body':body,'status':'received','read_at':now,'raw':{'keyword':kw,'tenants':tenants},'created_at':now}); return ''
+        if kw=='HELP':
+            MS.append({'id':str(uuid.uuid4()),'tenant':None if house else num['tenant'],'org':'club','dir':'in','from_n':frm,'to_n':to,'body':body,'status':'received','read_at':now,'raw':{'keyword':kw},'created_at':now}); return ''
+        if body.strip() in '123456789' and len(body.strip())==1:
+            pend=[m for m in MS if m.get('tenant') is None and m['from_n']==frm and m['dir']=='in' and (m.get('raw') or {}).get('candidates')]
+            if pend:
+                m=pend[-1]; c=m['raw']['candidates'][int(body.strip())-1]
+                m.update({'tenant':c['tenant'],'org':'club','person_id':c.get('person_id')}); m['raw']['routed']='prompt'
+                MS.append({'id':str(uuid.uuid4()),'tenant':c['tenant'],'org':'club','person_id':c.get('person_id'),'dir':'in','from_n':frm,'to_n':to,'body':body,'status':'received','read_at':now,'raw':{'prompt_answer':True},'created_at':now}); return 'Thanks — your message went to '+c['club']+'.'
+        tenant=None; org='club'; person=None; reply_to=None; extra={}
+        last=[m for m in MS if m['dir']=='out' and m['to_n']==frm and (house or m.get('tenant')==num['tenant'])]
+        if last:
+            l=last[-1]; tenant=l['tenant']; org=l.get('org') or 'club'; person=l.get('person_id'); reply_to=l['id']; extra['routed']='thread'
+        else:
+            H=self._phone_lookup(digits)
+            if not house:
+                tenant=num['tenant']; h=next((x for x in H if x['tenant']==tenant),None); person=(h or {}).get('person_id'); extra['routed']='number'
+            else:
+                byT={}
+                for h in H: byT.setdefault(h['tenant'],h)
+                if len(byT)==1: h=list(byT.values())[0]; tenant=h['tenant']; person=h['person_id']; extra['routed']='directory'
+                elif len(byT)>1: extra['candidates']=[{'tenant':h['tenant'],'person_id':h['person_id'],'club':h['club']} for h in byT.values()]
+        MS.append({'id':str(uuid.uuid4()),'tenant':tenant,'org':org,'person_id':person,'dir':'in','from_n':frm,'to_n':to,'body':body,'status':'received','reply_to':reply_to,'read_at':None,'raw':extra,'created_at':now})
+        if extra.get('candidates'): return 'Flagstick: which club is this for? '+', '.join('Reply %d for %s'%(i+1,c['club']) for i,c in enumerate(extra['candidates']))+'.'
+        return ''
     def _payments(self,b):   # supabase/functions/payments, in miniature (the Deluxe adapter answers as the sandbox would)
         ok=lambda d:json.dumps({'data':d,'error':None}); er=lambda m:json.dumps({'data':{'error':m},'error':None})
         tn=b.get('tenant'); act=b.get('action'); t=next((t for t in self._rows('tenants') if t['slug']==tn),None)
@@ -694,8 +869,8 @@ class FakeDB:
         except ValueError as e: return er(str(e))
         return er('Unknown action')
     def _fn(self,name,b):   # supabase/functions/admin-users, in miniature; mail records what was sent; stripe is never configured here
-        if name=='mail' and self.fn:
-            self.mails.append(b); return json.dumps({'data':{'ok':True,'id':'m-'+str(len(self.mails))},'error':None})
+        if name=='mail' and self.fn: return self._mail(b)
+        if name=='sms' and self.fn: return self._sms(b)
         if name=='stripe' and self.fn: return json.dumps({'data':{'error':'not configured: set STRIPE_SECRET_KEY'},'error':None})
         if name=='payments' and self.fn: return self._payments(b)
         if name!='admin-users' or not self.fn: return json.dumps({'data':None,'error':{'name':'FunctionsFetchError','message':'Failed to send a request to the Edge Function'}})
