@@ -1461,6 +1461,16 @@ groups, printed scorecards — the printed cards include a live-scoring QR that 
   account** line (Flagstick's, nothing to set up · Use our own Twilio account); the e-mail settings drawer's own-domain branch has
   **Mailer** (Flagstick's mailer · Use our own Resend account) and the M365 secret is checked on Save. `INTEG` state, `integLoad` rides
   `mailLoadAll`. The fake emulates the function (`_integ`: a key saying "bad" fails) and the resolution; `tests/test_comms.py` §7.
+  **The house e-mail is Flagstick's Microsoft 365, and every club picks O365 / Resend / the house** (the owner, the same day: "house email
+  needs to be office 365 not resend. All clubs can chose either O365/Resend/Or Flagstick House email"): `fs_settings` 'mail' carries
+  `provider` ('m365' | 'resend'), `mailbox`, `m365_tenant`, `m365_client`; the secret is the integrations row scope 'flagstick' / m365
+  (the portal's House e-mail drawer saves the ids and the secret through `integrations set`, which writes the ids onto the setting when
+  there is no tenant and checks the sign-in). `mail` sends a house message through Graph (`viaM365(H, true)`) when the house provider is
+  m365, else Resend as before; the hub's e-mail settings seg reads **Flagstick house e-mail · (The club's domain) · Our Microsoft 365 ·
+  Resend — our own domain** (stored as before: mode 'own' + provider), and the Communications page names the house mailer
+  (`INTEG.houseMail` from `integrations list`). **Every Edge Function is syntax-checked by `build.sh`** (esbuild → node --check): a
+  TypeScript error means the function never boots and every call answers 503 ("Failed to send a request to the Edge Function") — a
+  duplicate `const c` in `sms` did exactly that on Dec 1.
 - **The team's profiles and the house e-mail signature (Nov 30, 2026; the owner: "everyone should use this signature… they should be able to
   enter their profile info and copy the signature from there… a profile section"):** `flagstick_admins` carries `name`, `title`, `phone`, `photo`
   (a 256 px JPEG data URL, `photoFromFile`), `updated_at` (in `flagstick-office-setup.sql`, applied). The portal's rail ends with **My profile**

@@ -81,7 +81,9 @@ Deno.serve(async (req) => {
       const house: Record<string, string> = {}; (houseRows || []).forEach((r: any) => { house[r.provider] = r.status; });
       if (!house.resend && Deno.env.get("RESEND_API_KEY")) house.resend = "env";
       if (!house.twilio && Deno.env.get("TWILIO_ACCOUNT_SID") && Deno.env.get("TWILIO_AUTH_TOKEN")) house.twilio = "env";
-      return json({ ok: true, rows, house });
+      const hm = tenant ? (await admin.from("fs_settings").select("value").eq("key", "mail").maybeSingle()).data?.value || {} : {};
+      const houseMail = hm.provider === "m365" ? (hm.mailbox ? "Microsoft 365 · " + hm.mailbox : "Microsoft 365") : (hm.from_email ? "Resend · " + hm.from_email : "");
+      return json({ ok: true, rows, house, houseMail });
     }
 
     if (!PROVIDERS.has(provider)) return json({ error: "Unknown provider" });
@@ -106,11 +108,15 @@ Deno.serve(async (req) => {
       if (action === "set" && existing) { for (const k of Object.keys(data)) if (!data[k] && existing.data?.[k]) data[k] = existing.data[k]; }
       let ctx: any = {};
       if (provider === "m365") {
-        const ms = await msRow();
+        // the ids ride on the organization's mail_settings row, or on fs_settings 'mail' for Flagstick's own house mailbox
+        const ms = tenant ? await msRow() : (await admin.from("fs_settings").select("value").eq("key", "mail").maybeSingle()).data?.value || {};
         ctx = { m365_tenant: String(d.tenant_id || ms?.m365_tenant || ""), m365_client: String(d.client_id || ms?.m365_client || "") };
         if (action === "set" && tenant) {
           const patch: any = { tenant, org, provider: "m365", m365_tenant: ctx.m365_tenant || null, m365_client: ctx.m365_client || null, m365_secret: null, updated_at: now, updated_by: who };
           await admin.from("mail_settings").upsert({ ...(ms || {}), ...patch }, { onConflict: "tenant,org" });
+        } else if (action === "set") {
+          const v = { ...(ms || {}), provider: "m365", m365_tenant: ctx.m365_tenant || null, m365_client: ctx.m365_client || null, ...(d.mailbox ? { mailbox: String(d.mailbox) } : {}) };
+          await admin.from("fs_settings").upsert({ key: "mail", value: v, updated_at: now }, { onConflict: "key" });
         }
       }
       const res = await check(provider, data, ctx);

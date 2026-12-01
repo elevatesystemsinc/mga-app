@@ -46,7 +46,7 @@ async def main():
     r=await p1.evaluate("()=>{ go('comms'); return new Promise(res=>setTimeout(()=>res({h1:document.querySelector('#main h1').textContent, nav:[...document.querySelectorAll('#nav [data-go]')].map(b=>b.dataset.go).includes('comms'), kv:[...document.querySelectorAll('.kv')].map(k=>k.textContent.replace(/\\s+/g,' ').trim())}),900)); }")
     bad+=check('the club hub has Communications: e-mail from Flagstick, texting from the house number, consent counted',r['h1']=='Communications' and r['nav'] and any(x.startswith('Sending fromFlagstick') for x in r['kv']) and any('Flagstick’s house number' in x for x in r['kv']) and any(x.startswith('Consent0 of 4') for x in r['kv']) and not e1,r,e1)
     # the club's own domain through Flagstick's mailer: add → DNS records → verify → share with the organizations
-    await p1.evaluate("""()=>{ document.getElementById('cmMail').click(); document.querySelector('#mlMode [data-v=own]').click(); mlDom.value='walnutcreekcc.com'; document.getElementById('mlDomAdd').click(); }"""); await p1.wait_for_timeout(500)
+    await p1.evaluate("""()=>{ document.getElementById('cmMail').click(); document.querySelector('#mlMode [data-v=resend]').click(); mlDom.value='walnutcreekcc.com'; document.getElementById('mlDomAdd').click(); }"""); await p1.wait_for_timeout(500)
     r=await p1.evaluate("()=>({rows:document.querySelectorAll('#mlDns .mr').length-1, from:mlF.value, status:MAILS.row.domain_status})")
     bad+=check('Add domain: Resend’s DNS records appear, the from address is suggested',r['rows']==2 and r['from']=='noreply@walnutcreekcc.com' and r['status']=='pending',r)
     fdb.domain_ok=True
@@ -179,7 +179,7 @@ async def main():
     c7=await b.new_context(); await cloud(c7,fdb)
     p7,e7=await open_page(c7,'?org=mga&tenant=wccc')
     await p7.evaluate("()=>go('comms')"); await p7.wait_for_function("()=>MAILS.allLoaded&&INTEG.loaded&&!INTEG.loading",timeout=8000); await p7.wait_for_timeout(200)
-    await p7.evaluate("""()=>{ document.getElementById('cmMail').click(); document.querySelector('#mlMode [data-v=own]').click(); mlP.value='m365'; mlP.onchange(); mlBox.value='board@wcccmga.org'; mlT.value='tenant-guid'; mlC.value='client-guid'; mlS.value='bad-secret-9f3Q'; mlN.value='WCCC MGA'; mlF.value='board@wcccmga.org'; document.getElementById('dSave').click(); }"""); await p7.wait_for_timeout(600)
+    await p7.evaluate("""()=>{ document.getElementById('cmMail').click(); document.querySelector('#mlMode [data-v=m365]').click(); mlBox.value='board@wcccmga.org'; mlT.value='tenant-guid'; mlC.value='client-guid'; mlS.value='bad-secret-9f3Q'; mlN.value='WCCC MGA'; mlF.value='board@wcccmga.org'; document.getElementById('dSave').click(); }"""); await p7.wait_for_timeout(600)
     ms=next(x for x in fdb._rows('mail_settings') if x['tenant']=='wccc' and x['org']=='mga'); k=next((x for x in fdb._rows('integrations') if x['scope']=='wccc' and x['org']=='mga' and x['provider']=='m365'),None)
     bad+=check('the secret is on the server, not on the mail row; the ids are; Microsoft refused this one',k and k['data']['secret']=='bad-secret-9f3Q' and k['status']=='failed' and 'Invalid client secret' in k['message'] and ms['m365_secret'] is None and ms['m365_tenant']=='tenant-guid' and ms['provider']=='m365' and ms['mode']=='own',(k and k['status'],ms))
     r=await p7.evaluate("()=>[...document.querySelectorAll('.kv')].map(k=>k.textContent.replace(/\\s+/g,' ').trim())")
@@ -199,6 +199,23 @@ async def main():
     bad+=check('the club’s own Twilio account is in and connected',k and k['status']=='ok' and k['org']=='club' and any('Twilio accountOur own · AC…3210 Connected' in x for x in r),(k and k['status'],[x for x in r if 'Twilio' in x]))
     wn=next(x for x in fdb._rows('sms_numbers') if x['tenant']=='wccc')
     bad+=check('the number bought earlier stays on the account that bought it (Flagstick’s)',wn.get('account_sid')=='ACenv',wn.get('account_sid'))
+    r=await p1.evaluate("()=>[...document.querySelectorAll('#mlMode button')].map(b=>b.dataset.v)") if False else await p1.evaluate("()=>{ document.getElementById('cmMail').click(); const v=[...document.querySelectorAll('#mlMode button')].map(b=>b.dataset.v); document.getElementById('dCancel').click(); return v; }")
+    bad+=check('a club chooses Flagstick house · Microsoft 365 · Resend',r==['flagstick','m365','resend'],r)
+    # ---- 8. the house e-mail is Flagstick's Microsoft 365: every club on the house setting sends through it
+    fdb.me='u-zach@flagstick.test'; fdb.admin=True
+    await pp.evaluate("()=>{ PS.cm.house=null; document.querySelector('[data-pv=comms]').click(); }"); await pp.wait_for_function("()=>PS.cm.house&&PS.cm.keys",timeout=8000); await pp.wait_for_timeout(300)
+    r=await pp.evaluate("()=>[...document.querySelectorAll('.kv')].map(k=>k.textContent.replace(/\\s+/g,' ').trim())")
+    bad+=check('the portal’s House e-mail card says Microsoft 365 is the house mailer and nothing is set up',any(x.startswith('Sent throughNot set up') and 'Microsoft 365 is the house mailer' in x for x in r),r)
+    await pp.evaluate("""()=>{ document.getElementById('cmMailEdit').click(); hmBox.value='noreply@flagstickhub.com'; hmT.value='fs-tenant-guid'; hmC.value='fs-client-guid'; hmS.value='house-secret-Q7pL'; hmN.value='Flagstick'; hmR.value='hello@flagstickhub.com'; document.getElementById('dSave').click(); }"""); await pp.wait_for_timeout(700)
+    hm=next(x for x in fdb._rows('fs_settings') if x['key']=='mail')['value']; k=next((x for x in fdb._rows('integrations') if x['scope']=='flagstick' and x['provider']=='m365'),None)
+    r=await pp.evaluate("()=>[...document.querySelectorAll('.kv')].map(k=>k.textContent.replace(/\\s+/g,' ').trim())")
+    bad+=check('the house mailbox, the Azure ids and the secret (server-side, checked) are in',hm['provider']=='m365' and hm['mailbox']=='noreply@flagstickhub.com' and hm['m365_tenant']=='fs-tenant-guid' and k and k['status']=='ok' and k['data']['secret']=='house-secret-Q7pL' and any('Sent throughFlagstick’s Microsoft 365' in x for x in r) and any('Mailboxnoreply@flagstickhub.com' in x for x in r) and any('Azure appids on file · secret secret ending Q7pL Connected' in x for x in r),(hm,k and k['status'],r))
+    # The Pines never set e-mail up: its mail now goes out of Flagstick's Microsoft 365 mailbox
+    fdb.me='u-gm@pines.org'; fdb.admin=False
+    c8=await b.new_context(); await cloud(c8,fdb)
+    p8,e8=await open_page(c8,'?org=club&tenant=pines')
+    r=await p8.evaluate("async()=>{ go('comms'); await new Promise(r=>setTimeout(r,600)); const m=await sendMail({to:'ed@x.org',subject:'Hi',text:'t'}); return {m, kv:[...document.querySelectorAll('.kv')].map(k=>k.textContent.replace(/\\s+/g,' ').trim())}; }")
+    bad+=check('a club on the house setting sends through Flagstick’s Microsoft 365 from the house mailbox, and its page says so',r['m'].get('via')=='m365' and r['m'].get('house') and r['m'].get('from')=='noreply@flagstickhub.com' and fdb.mails[-1]['via']=='m365' and any('Flagstick’s house e-mail (Microsoft 365 · noreply@flagstickhub.com)' in x for x in r['kv']) and not e8,(r['m'],[x for x in r['kv'] if 'Sender' in x],e8))
     await b.close()
   print('ALL OK' if not bad else '%d FAILED'%bad); sys.exit(1 if bad else 0)
 asyncio.run(main())
