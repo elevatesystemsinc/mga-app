@@ -65,7 +65,9 @@ Deno.serve(async (req) => {
         const { data, error } = await admin.auth.admin.generateLink({ type: "invite", email, options: { redirectTo: b.redirect || undefined, data: { name: b.name || "" } } });
         if (error) return json({ error: error.message }, 400);
         await link(data.user.id);
-        const actionLink = data.properties?.action_link || "";
+        // the link opens OUR page with the token (#invite=<hash>; the hub verifies it there) — never GoTrue's redirect, which falls back
+        // to the project's Site URL (localhost:3000 out of the box) whenever the address is not on the allow-list
+        const actionLink = b.redirect ? String(b.redirect).replace(/#.*$/, "") + "#invite=" + encodeURIComponent(String(data.properties?.hashed_token || "")) : (data.properties?.action_link || "");
         // whose sender: Flagstick's house for the team and for logins the portal makes; a club's own for its staff; a board administrator's organization for its board
         const mailTenant = b.admin || !b.tenant || isAdmin ? "" : String(b.tenant), mailOrg = callerRole === "org" ? (orgs[0] || "club") : "club";
         const tn = b.tenant ? (await admin.from("tenants").select("name").eq("slug", String(b.tenant)).maybeSingle()).data : null;

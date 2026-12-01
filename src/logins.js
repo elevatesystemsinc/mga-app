@@ -158,6 +158,10 @@ async function authLanding(){
   const m=AUTH_HASH.match(/[#&]sso=([A-Za-z0-9_.-]+)/);
   if(m){ try{ history.replaceState(null,'',location.href.split('#')[0]); }catch(_){}
     const {error}=await sb.auth.verifyOtp({token_hash:decodeURIComponent(m[1]),type:'magiclink'}); if(error) $('loginErr').textContent='That sign-in link is no longer valid — sign in below.'; return; }
+  const inv=AUTH_HASH.match(/[#&]invite=([A-Za-z0-9_.-]+)/);   // our own invite e-mail (admin-users): the token rides the hash, the page verifies it here
+  if(inv){ try{ history.replaceState(null,'',location.href.split('#')[0]); }catch(_){}
+    const {error}=await sb.auth.verifyOtp({token_hash:decodeURIComponent(inv[1]),type:'invite'}); if(error){ $('loginErr').textContent='That invitation has expired or was already used — ask for a new one.'; $('login').classList.add('show'); return; }
+    await setPasswordScreen(); return; }
   if(/type=(invite|recovery|signup|magiclink)/.test(AUTH_HASH)||/[#&]access_token=/.test(AUTH_HASH)){
     // supabase-js consumes the hash itself; wait for the session it creates, then ask for a password
     let s=null; for(let i=0;i<24&&!s;i++){ s=(await sb.auth.getSession()).data.session; if(!s) await new Promise(r=>setTimeout(r,250)); }

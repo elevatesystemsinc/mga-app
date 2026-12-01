@@ -1460,7 +1460,9 @@ groups, printed scorecards — the printed cards include a live-scoring QR that 
   with `auth.admin.generateLink({type:'invite'})` and sends a branded message through the `mail` function with the caller's JWT —
   tenant '' (the house: Microsoft 365) for a Flagstick admin (the Team page and staff logins made in the portal), the club's sender for a
   club's staff, the organization's sender for a board administrator (`mailOrg`); if `mail` answers an error, Supabase's own invite goes
-  out instead and the answer carries `sent:'supabase'` + `mailErr`, which `loginResult` shows. The fake's invite records the message.
+  out instead and the answer carries `sent:'supabase'` + `mailErr`, which `loginResult` shows. The fake's invite records the message. **The link is ours too**: `<redirect>#invite=<hashed_token>` — the hub's `authLanding` verifies it with `verifyOtp({type:'invite'})`
+  and shows the password screen. GoTrue's own `action_link` redirect was tried first and landed on `localhost:3000`: an address not on the
+  project's redirect allow-list falls back to the Site URL, which the project never had set.
 - **The team's profiles and the house e-mail signature (Nov 30, 2026; the owner: "everyone should use this signature… they should be able to
   enter their profile info and copy the signature from there… a profile section"):** `flagstick_admins` carries `name`, `title`, `phone`, `photo`
   (a 256 px JPEG data URL, `photoFromFile`), `updated_at` (in `flagstick-office-setup.sql`, applied). The portal's rail ends with **My profile**
