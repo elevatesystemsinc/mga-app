@@ -158,8 +158,8 @@ Deno.serve(async (req) => {
       const text = String(b.body || "").trim(); if (!text) return json({ error: "Nothing to send" });
       const from = m.dir === "in" ? m.to_n : m.from_n, toN = m.dir === "in" ? m.from_n : m.to_n;
       const row: any = { tenant: t, org: m.org || "club", person_id: m.person_id, dir: "out", from_n: from, to_n: toN, body: prefix + text, status: "queued", reply_to: m.id, by: who, created_at: now };
-      const { data: nr } = await admin.from("sms_numbers").select("*").eq("number", from).limit(1); const c = await credsForNumber(nr?.[0] || { tenant: t });
-      if (c) { try { const out = await twilio(c, "/Messages.json", { From: from, To: toN, Body: prefix + text }); row.provider_sid = out.sid; row.status = "sent"; row.raw = { sid: out.sid, status: out.status }; } catch (e) { row.status = "failed"; row.raw = { error: String((e as Error).message || e) }; } }
+      const { data: nr } = await admin.from("sms_numbers").select("*").eq("number", from).limit(1); const cr = await credsForNumber(nr?.[0] || { tenant: t });
+      if (cr) { try { const out = await twilio(cr, "/Messages.json", { From: from, To: toN, Body: prefix + text }); row.provider_sid = out.sid; row.status = "sent"; row.raw = { sid: out.sid, status: out.status }; } catch (e) { row.status = "failed"; row.raw = { error: String((e as Error).message || e) }; } }
       else row.status = "sent";
       const { data } = await admin.from("sms_messages").insert(row).select("*");
       await admin.from("sms_messages").update({ read_at: now }).eq("id", m.id);

@@ -16,6 +16,8 @@
 // Keys (integrations-setup.sql, entered in the software): a Resend key is the organization's own row in `integrations` → the
 // club's → Flagstick's house row → the RESEND_API_KEY secret; a Microsoft 365 client secret is the organization's m365 row,
 // else the legacy mail_settings.m365_secret column. Nothing need be set on the function once the house key is in the portal.
+// The house e-mail (fs_settings 'mail') goes out through Flagstick's own Microsoft 365 when `provider` is 'm365' (mailbox, the
+// Azure ids on the row, the secret in the integrations row scope 'flagstick' / m365), else through Resend as before.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
@@ -97,19 +99,22 @@ Deno.serve(async (req) => {
     const atts: Att[] = Array.isArray(b.attachments) ? b.attachments.slice(0, 5).map((a: Att) => ({ filename: String(a.filename || "file.pdf"), content: String(a.content || "") })) : [];
     const fromName = ms?.from_name || (H && H.from_name) || t?.name || "Flagstick", replyTo = ms?.reply_to || own?.reply_to || (H && H.reply_to) || t?.login_email || undefined;
 
-    if (ms?.provider === "m365") {
-      if (!ms.m365_tenant || !ms.m365_client || !ms.m365_secret || !ms.mailbox) return json({ error: "Microsoft 365 is not fully set up: tenant id, client id, secret and the sending mailbox are needed" });
-      const tok = await fetch(`https://login.microsoftonline.com/${encodeURIComponent(ms.m365_tenant)}/oauth2/v2.0/token`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({ client_id: ms.m365_client, client_secret: ms.m365_secret, scope: "https://graph.microsoft.com/.default", grant_type: "client_credentials" }) });
+    // Microsoft 365 (Graph, client credentials): an organization's own, or Flagstick's house mailbox
+    const viaM365 = async (c: any, house: boolean) => {
+      if (!c.m365_tenant || !c.m365_client || !c.m365_secret || !c.mailbox) return json({ error: (house ? "Flagstick's Microsoft 365" : "Microsoft 365") + " is not fully set up: tenant id, client id, secret and the sending mailbox are needed" });
+      const tok = await fetch(`https://login.microsoftonline.com/${encodeURIComponent(c.m365_tenant)}/oauth2/v2.0/token`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ client_id: c.m365_client, client_secret: c.m365_secret, scope: "https://graph.microsoft.com/.default", grant_type: "client_credentials" }) });
       const tj = await tok.json().catch(() => ({}));
       if (!tok.ok || !tj.access_token) return json({ error: "Microsoft 365 sign-in failed: " + (tj.error_description || tj.error || tok.status) });
       const message = { subject, body: { contentType: html ? "HTML" : "Text", content: html || text }, toRecipients: [{ emailAddress: { address: to } }],
-        from: { emailAddress: { address: ms.from_email || ms.mailbox, name: fromName } }, replyTo: replyTo ? [{ emailAddress: { address: replyTo } }] : undefined,
+        from: { emailAddress: { address: c.from_email || c.mailbox, name: fromName } }, replyTo: replyTo ? [{ emailAddress: { address: replyTo } }] : undefined,
         attachments: atts.map((a) => ({ "@odata.type": "#microsoft.graph.fileAttachment", name: a.filename, contentType: a.filename.endsWith(".pdf") ? "application/pdf" : "application/octet-stream", contentBytes: a.content })) };
-      const r = await fetch(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(ms.mailbox)}/sendMail`, { method: "POST", headers: { Authorization: "Bearer " + tj.access_token, "Content-Type": "application/json" }, body: JSON.stringify({ message, saveToSentItems: true }) });
+      const r = await fetch(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(c.mailbox)}/sendMail`, { method: "POST", headers: { Authorization: "Bearer " + tj.access_token, "Content-Type": "application/json" }, body: JSON.stringify({ message, saveToSentItems: true }) });
       if (!r.ok) { const e = await r.json().catch(() => ({})); return json({ error: "Microsoft 365 refused the message: " + (e?.error?.message || r.status) }); }
-      return json({ ok: true, id: "m365", via: "m365", from: ms.from_email || ms.mailbox, viaClub });
-    }
+      return json({ ok: true, id: "m365", via: "m365", from: c.from_email || c.mailbox, viaClub, house });
+    };
+    if (ms?.provider === "m365") return viaM365(ms, false);
+    if (H && H.provider === "m365") { const secret = (await integ("flagstick", "club", "m365"))?.data?.secret || ""; return viaM365({ ...H, m365_secret: secret }, true); }
     const key = ms ? await keyFor(tenant, viaClub ? "club" : org) : await houseKey();
     if (!key) return json({ error: "not configured: add Flagstick's Resend API key under Communications in the portal" });
     const houseFrom = H && H.from_email && (!H.domain || H.domain_status === "verified") ? `${String(H.from_name || "Flagstick").replace(/[<>"]/g, "")} <${H.from_email}>` : (Deno.env.get("MAIL_FROM") || "Flagstick <statements@flagstickhub.com>");

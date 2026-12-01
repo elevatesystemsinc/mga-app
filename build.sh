@@ -24,3 +24,12 @@ for f in index cashier checkin score gamecast survey register auction member pos
 done
 printf '{"build":"%s"}' "$BUILD" > version.json
 echo "BUILD_OK $BUILD"
+
+# the Edge Functions: a TypeScript syntax error means the function fails to BOOT and every call answers 503 (Dec 1, 2026: a
+# duplicate `const c` in sms took the whole function down). esbuild strips the types, node --check parses the result.
+if npx --no-install esbuild --version >/dev/null 2>&1 || npx -y esbuild --version >/dev/null 2>&1; then
+  for d in supabase/functions/*/; do f=$(basename "$d"); [ -f "$d/index.ts" ] || continue
+    npx -y esbuild "$d/index.ts" --bundle --platform=neutral --format=esm --external:npm:* --external:jsr:* --external:https:* --log-level=error --outfile="/tmp/_fn_$f.js" >/dev/null && node --check "/tmp/_fn_$f.js" || { echo "FUNCTION SYNTAX ERROR: $f"; exit 1; }
+  done
+  echo "FUNCTIONS_OK"
+else echo "(esbuild not available: Edge Functions not syntax-checked)"; fi
