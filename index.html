@@ -115,6 +115,8 @@ body{font-variant-numeric:lining-nums}
 .chip.ok{background:#E3F0E8;border-color:#BCD9C7;color:var(--pos)}
 .chip.inact{height:20px;font-size:11px;background:#EDEAE2;border-color:#CFC6AE;color:#5A4E36;margin-left:6px;vertical-align:1px}
 .chip.warn{background:#F8E6DF;border-color:#EBC2B3;color:var(--neg)}
+.edtb{display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:6px;border:1px solid var(--line);border-bottom:none;border-radius:10px 10px 0 0;background:var(--ivory)} .edtb .sep{width:1px;height:20px;background:var(--line);margin:0 4px} .edtb .btn.sm{min-height:30px;padding:0 10px}
+.ed{min-height:320px;max-height:60vh;overflow:auto;border:1px solid var(--line);border-radius:0 0 10px 10px;padding:16px 18px;background:#fff;font:15px/1.55 var(--sans);color:#14222B;outline:none} .ed:focus{border-color:var(--gold)} .ed h2{font-family:var(--serif);font-size:21px;margin:14px 0 6px;color:var(--navy)} .ed p{margin:0 0 12px} .ed img{max-width:100%;height:auto;border-radius:8px} .ed ul,.ed ol{margin:0 0 12px;padding-left:22px} .ed a{color:var(--navy)} .ed blockquote{margin:0 0 12px;padding:6px 14px;border-left:3px solid var(--gold);color:#3C4A52} .ed:empty:before{content:'Dear members…';color:var(--muted)}
 .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);overflow-x:auto}
 .tab{padding:12px 16px;font-weight:600;color:var(--muted);background:none;border:none;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
 .tab.on{color:var(--navy);border-color:var(--gold)}
@@ -1183,20 +1185,20 @@ I.survey=svg('<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6
 I.lib=svg('<path d="M4 5h5a3 3 0 013 3v12a2 2 0 00-2-2H4z"/><path d="M20 5h-5a3 3 0 00-3 3v12a2 2 0 012-2h6z"/>');
 I.chat=svg('<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>');
 I.coins=svg('<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6"/><path d="M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/>');
-const NAV=[['dash','Dashboard',I.home],['tournaments','Tournaments',I.flag],['members','Members',I.users],['collections','Dues collection',I.coins],['accounts','Member accounts',I.ledger],['billsetup','Billing setup',I.shield],['pos','Register',I.cart],['postickets','Tickets',I.ledger],['closeout','Daily close-out',I.ledger],['fund','Fundraising',I.coins],['posmenu','Menus & products',I.lib],['proshop','Pro shop',I.cart],['teesheet','Tee sheet',I.flag],['golfstaff','Staff & schedule',I.users],['racketbook','Bookings',I.cal],['racketshop','Pro shop',I.cart],['racketstaff','Staff & schedule',I.users],['aquabook','Bookings',I.cal],['aquastaff','Staff & schedule',I.users],['fnbstaff','Staff & schedule',I.users],['calendar','Calendar',I.cal],['events','Events',I.flag],['bookings','Bookings',I.cal],['staff','Staff',I.users],['reports','Reports',I.ledger],['settings','Settings',I.gear],['board','Board',I.shield],['budget','Season budget',I.ledger],['orgs','Organizations',I.org],['library','Game library',I.lib],['logins','Logins',I.shield],['surveys','Surveys',I.survey],['comms','Communications',I.chat]];
+const NAV=[['dash','Dashboard',I.home],['tournaments','Tournaments',I.flag],['members','Members',I.users],['collections','Dues collection',I.coins],['accounts','Member accounts',I.ledger],['billsetup','Billing setup',I.shield],['pos','Register',I.cart],['postickets','Tickets',I.ledger],['closeout','Daily close-out',I.ledger],['fund','Fundraising',I.coins],['posmenu','Menus & products',I.lib],['proshop','Pro shop',I.cart],['teesheet','Tee sheet',I.flag],['golfstaff','Staff & schedule',I.users],['racketbook','Bookings',I.cal],['racketshop','Pro shop',I.cart],['racketstaff','Staff & schedule',I.users],['aquabook','Bookings',I.cal],['aquastaff','Staff & schedule',I.users],['fnbstaff','Staff & schedule',I.users],['calendar','Calendar',I.cal],['events','Events',I.flag],['bookings','Bookings',I.cal],['staff','Staff',I.users],['reports','Reports',I.ledger],['settings','Settings',I.gear],['board','Board',I.shield],['budget','Season budget',I.ledger],['orgs','Organizations',I.org],['library','Game library',I.lib],['logins','Logins',I.shield],['surveys','Surveys',I.survey],['comms','Communications',I.chat],['notices','Communications hub',I.chat]];
 /* which pages each kind of organization gets (associations get everything) */
-const ORG_NAV={club:['dash','fund','tournaments','golf','teesheet','library','proshop','golfstaff','racketbook','racketshop','racketstaff','aquabook','aquastaff','pos','postickets','closeout','posmenu','fnbstaff','members','accounts','collections','billsetup','logins','calendar','events','bookings','staff','reports','orgs','library','budget','treasury','surveys','logins','comms','settings'],association:['dash','tournaments','golf','members','board','treasury','budget','surveys','comms','settings'],group:['dash','tournaments','golf','members','surveys','comms','settings']};
+const ORG_NAV={club:['dash','fund','tournaments','golf','teesheet','library','proshop','golfstaff','racketbook','racketshop','racketstaff','aquabook','aquastaff','pos','postickets','closeout','posmenu','fnbstaff','members','notices','accounts','collections','billsetup','logins','calendar','events','bookings','staff','reports','orgs','library','budget','treasury','surveys','logins','settings'],association:['dash','tournaments','golf','members','notices','board','treasury','budget','surveys','settings'],group:['dash','tournaments','golf','members','notices','surveys','settings']};
 /* the rail: which entries show for this organization, gated by module and role. Keys that are views of another page
    (teesheet → bookings, proshop → pos, posmenu → possetup) are listed in NAV_PAGE; NAV_OWNS says which pages light an entry up. */
 const NAV_PAGE={teesheet:'bookings',racketbook:'bookings',aquabook:'bookings',proshop:'pos',racketshop:'pos',posmenu:'possetup',golfstaff:'staff',racketstaff:'staff',aquastaff:'staff',fnbstaff:'staff'};
 /* which department a rail entry drives (bookings by facility department, registers by outlet department, staff by theirs) */
 const NAV_DEPT={teesheet:'golf',racketbook:'racket',aquabook:'aquatics',bookings:'',proshop:'golf',racketshop:'racket',pos:'fnb',golfstaff:'golf',racketstaff:'racket',aquastaff:'aquatics',fnbstaff:'fnb',staff:''};
-const NAV_OWNS={fund:['fund','fundev'],tournaments:['tournaments','tournament'],accounts:['accounts','account'],bookings:['bookings','booksetup'],teesheet:['bookings'],racketbook:['bookings'],aquabook:['bookings'],pos:['pos'],proshop:['pos'],racketshop:['pos'],posmenu:['possetup'],golfstaff:['staff'],racketstaff:['staff'],aquastaff:['staff'],fnbstaff:['staff'],calendar:['calendar'],events:['events']};
-const NAV_SECTIONS={nonprofit:[['',['dash']],['Fundraising',['fund']],['Golf',['tournaments','golf','library']],['Point of sale',['pos','postickets','closeout','posmenu']],['Donors & guests',['members']],['Organization',['treasury','budget','surveys','comms']],['',['settings']]],
-  club:[['',['dash']],['Fundraising',['fund']],['Golf',['tournaments','golf','teesheet','library','proshop','golfstaff']],['Racket sports',['racketbook','racketshop','racketstaff']],['Aquatics',['aquabook','aquastaff']],['Food & beverage',['pos','postickets','closeout','posmenu','fnbstaff']],['Membership',['members','accounts','collections','billsetup','logins']],['Club',['calendar','events','bookings','staff','reports','orgs','treasury','budget','surveys','comms']],['',['settings']]],
-  association:[['',['dash']],['Golf',['tournaments','golf']],['Membership',['members','board']],['Money',['treasury','budget']],['',['surveys','comms','settings']]],
-  group:[['',['dash']],['Golf',['games','ledger','tournaments','golf']],['',['members','surveys','comms','settings']]]};
-const NAV_GATE={settings:()=>!KEYMODE,comms:()=>!KEYMODE,fund:()=>typeof fundOn==='function'&&fundOn(),logins:()=>canManageLogins(),accounts:()=>typeof acctOn==='function'&&acctOn(),billsetup:()=>typeof acctOn==='function'&&acctOn(),pos:()=>typeof posOn==='function'&&posOn(),postickets:()=>typeof posOn==='function'&&posOn(),closeout:()=>typeof posOn==='function'&&posOn(),posmenu:()=>typeof posOn==='function'&&posOn(),
+const NAV_OWNS={settings:['settings','comms'],fund:['fund','fundev'],tournaments:['tournaments','tournament'],accounts:['accounts','account'],bookings:['bookings','booksetup'],teesheet:['bookings'],racketbook:['bookings'],aquabook:['bookings'],pos:['pos'],proshop:['pos'],racketshop:['pos'],posmenu:['possetup'],golfstaff:['staff'],racketstaff:['staff'],aquastaff:['staff'],fnbstaff:['staff'],calendar:['calendar'],events:['events']};
+const NAV_SECTIONS={nonprofit:[['',['dash']],['Fundraising',['fund']],['Golf',['tournaments','golf','library']],['Point of sale',['pos','postickets','closeout','posmenu']],['Donors & guests',['members','notices']],['Organization',['treasury','budget','surveys']],['',['settings']]],
+  club:[['',['dash']],['Fundraising',['fund']],['Golf',['tournaments','golf','teesheet','library','proshop','golfstaff']],['Racket sports',['racketbook','racketshop','racketstaff']],['Aquatics',['aquabook','aquastaff']],['Food & beverage',['pos','postickets','closeout','posmenu','fnbstaff']],['Membership',['members','notices','accounts','collections','billsetup','logins']],['Club',['calendar','events','bookings','staff','reports','orgs','treasury','budget','surveys']],['',['settings']]],
+  association:[['',['dash']],['Golf',['tournaments','golf']],['Membership',['members','notices','board']],['Money',['treasury','budget']],['',['surveys','settings']]],
+  group:[['',['dash']],['Golf',['games','ledger','tournaments','golf']],['',['members','notices','surveys','settings']]]};
+const NAV_GATE={settings:()=>!KEYMODE,comms:()=>!KEYMODE,notices:()=>!KEYMODE,fund:()=>typeof fundOn==='function'&&fundOn(),logins:()=>canManageLogins(),accounts:()=>typeof acctOn==='function'&&acctOn(),billsetup:()=>typeof acctOn==='function'&&acctOn(),pos:()=>typeof posOn==='function'&&posOn(),postickets:()=>typeof posOn==='function'&&posOn(),closeout:()=>typeof posOn==='function'&&posOn(),posmenu:()=>typeof posOn==='function'&&posOn(),
   proshop:()=>typeof posOn==='function'&&posOn()&&posSettings().outlets.some(o=>o.kind==='proshop'&&outletDept(o)==='golf'),racketshop:()=>typeof posOn==='function'&&posOn()&&posSettings().outlets.some(o=>o.kind==='proshop'&&outletDept(o)==='racket'),
   bookings:()=>typeof bookOn==='function'&&bookOn(),teesheet:()=>typeof bookOn==='function'&&bookOn()&&bookSettings().facilities.some(f=>facDept(f)==='golf'),racketbook:()=>typeof bookOn==='function'&&bookOn()&&bookSettings().facilities.some(f=>facDept(f)==='racket'),aquabook:()=>typeof bookOn==='function'&&bookOn()&&bookSettings().facilities.some(f=>facDept(f)==='aquatics'),reports:()=>typeof acctOn==='function'&&acctOn(),
   staff:()=>typeof staffOn==='function'&&staffOn(),golfstaff:()=>typeof staffOn==='function'&&staffOn(),racketstaff:()=>typeof staffOn==='function'&&staffOn(),aquastaff:()=>typeof staffOn==='function'&&staffOn(),fnbstaff:()=>typeof staffOn==='function'&&staffOn()&&posOn(),calendar:()=>typeof bookOn==='function'&&bookOn(),events:()=>typeof bookOn==='function'&&bookOn()};
@@ -1331,7 +1333,7 @@ function renderInner(){
   $('nav').innerHTML=navHTML(items,live);
   $('nav').querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>navGo(b.dataset.go)); $('nav').querySelectorAll('[data-sec]').forEach(b=>b.onclick=()=>toggleNavSec(b.dataset.sec));
   const m=$('main');
-  ({dash:vDash,tournaments:vTournaments,tournament:vTournament,members:typeof contactsOn==='function'&&contactsOn()?vContacts:vMembers,board:vBoard,budget:vBudget,treasury:vTreasury,golf:vGolf,orgs:vOrgs,pick:vPicker,collections:vCollections,games:vGames,ledger:vLedger,library:vLibrary,logins:vLogins,surveys:vSurveys,accounts:vAccounts,account:vAccount,billsetup:vBillSetup,pos:vPos,postickets:vPosTickets,closeout:vCloseout,fund:vFund,fundev:vFundEvent,possetup:vPosSetup,bookings:vBookings,booksetup:vBookSetup,settings:vSettings,comms:vComms,reports:vReports,staff:vStaff,calendar:vCalendar,events:vEvents,companies:vCompanies,company:vCompany,contacts:vContacts,contact:vContact}[view.page]||vDash)(m);
+  ({dash:vDash,tournaments:vTournaments,tournament:vTournament,members:typeof contactsOn==='function'&&contactsOn()?vContacts:vMembers,board:vBoard,budget:vBudget,treasury:vTreasury,golf:vGolf,orgs:vOrgs,pick:vPicker,collections:vCollections,games:vGames,ledger:vLedger,library:vLibrary,logins:vLogins,surveys:vSurveys,accounts:vAccounts,account:vAccount,billsetup:vBillSetup,pos:vPos,postickets:vPosTickets,closeout:vCloseout,fund:vFund,fundev:vFundEvent,possetup:vPosSetup,bookings:vBookings,booksetup:vBookSetup,settings:vSettings,comms:vComms,notices:vNotices,reports:vReports,staff:vStaff,calendar:vCalendar,events:vEvents,companies:vCompanies,company:vCompany,contacts:vContacts,contact:vContact}[view.page]||vDash)(m);
   if(isClub()) wireYearBar(m);
   if(view.page==='board'&&!isClub()&&typeof loginsCard==='function') loginsCard(m,ORG_ID);
   if(!isClub()&&((db.kind==='group'&&view.page==='members')||(db.kind!=='group'&&view.page==='board'))) adminLinksCard(m,curOrg());
@@ -9994,17 +9996,18 @@ async function mailSave(row){ row=Object.assign({org:ORG_ID,updated_at:new Date(
 async function sendMail(msg){ if(!acctCloud()||!sb.functions) return {error:'E-mail goes out from the live site'};
   return fnCall('mail',Object.assign({tenant:TENANT,org:ORG_ID},msg)); }
 /* a branded HTML e-mail: the logo, the organization's name, the paragraphs, a quiet footer — no Flagstick mark */
-function mailHTML(o){ const logo=brandLogo(), name=brandName(), br=brandOf()||{}, wide=br.w&&br.h?br.w/br.h>1.6:false, lh=wide?84:112, paras=(o.paragraphs||[]).map(p=>`<p style="margin:0 0 12px;font:15px/1.5 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#14222B">${p}</p>`).join('');
+function mailHTML(o){ const logo=brandLogo(), name=brandName(), br=brandOf()||{}, wide=br.w&&br.h?br.w/br.h>1.6:false, lh=wide?84:112, paras=o.html!=null?o.html:(o.paragraphs||[]).map(p=>`<p style="margin:0 0 12px;font:15px/1.5 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#14222B">${p}</p>`).join(''), sig=o.signature&&typeof signatureHTML==='function'?signatureHTML(o.signature):'';
   return `<!doctype html><html><body style="margin:0;background:#F4F0E6;padding:24px 12px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center"><table role="presentation" width="560" style="max-width:560px;background:#fff;border:1px solid #E3DCC9;border-radius:12px" cellspacing="0" cellpadding="0">
     <tr><td style="background:#0F2A38;border-radius:12px 12px 0 0;padding:22px 24px 18px;border-bottom:4px solid #C7A13A">${logo?`<img src="${logo}" alt="${esc(name)}" height="${lh}" style="height:${lh}px;max-width:340px;width:auto;object-fit:contain;display:block">`:`<div style="font:700 18px Georgia,serif;color:#fff">${esc(name)}</div>`}</td></tr>
-    <tr><td style="padding:22px 24px 8px"><h1 style="margin:0 0 14px;font:700 24px Georgia,serif;color:#0F2A38">${esc(o.title||'')}</h1>${paras}${o.cta?`<p style="margin:18px 0 6px"><a href="${esc(o.cta.href)}" style="display:inline-block;background:#0F2A38;color:#fff;text-decoration:none;font:700 14px -apple-system,Segoe UI,Helvetica,Arial,sans-serif;padding:12px 20px;border-radius:10px">${esc(o.cta.label)}</a></p>`:''}</td></tr>
+    <tr><td style="padding:22px 24px 8px"><h1 style="margin:0 0 14px;font:700 24px Georgia,serif;color:#0F2A38">${esc(o.title||'')}</h1>${paras}${o.cta?`<p style="margin:18px 0 6px"><a href="${esc(o.cta.href)}" style="display:inline-block;background:#0F2A38;color:#fff;text-decoration:none;font:700 14px -apple-system,Segoe UI,Helvetica,Arial,sans-serif;padding:12px 20px;border-radius:10px">${esc(o.cta.label)}</a></p>`:''}${sig}</td></tr>
     <tr><td style="padding:10px 24px 20px;font:12.5px -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#56626A;border-top:1px solid #E3DCC9">${esc(o.footer||name)}</td></tr></table></td></tr></table></body></html>`; }
 /* ---------- the page ---------- */
 function vSettings(m){
   if(KEYMODE){ go('dash'); return; } const club=isClub(), b=brandOf(), own=db.brand&&db.brand.logo, mine=MAILS.row;
   if(!MAILS.loaded){ mailLoad().then(()=>render()); }
   const prov=(mine&&mine.provider)||'resend';
-  const tabs=club&&posOn()?(typeof isNonprofit==='function'&&isNonprofit()?[['general','General'],['shop','Point of sale'],['users','Users']]:[['general','General'],['fnb','Food & beverage'],['shop','Shops']]):[['general','General']]; if(!tabs.some(([k])=>k===view.stab)) view.stab='general';
+  const tabs=(club&&posOn()?(typeof isNonprofit==='function'&&isNonprofit()?[['general','General'],['shop','Point of sale'],['users','Users']]:[['general','General'],['fnb','Food & beverage'],['shop','Shops']]):[['general','General']]).concat([['comms','Communications']]); if(!tabs.some(([k])=>k===view.stab)) view.stab='general';
+  if(view.stab==='comms'&&typeof vComms==='function'){ vComms(m,{head:head('Settings',`${esc(db.name)} — where e-mail goes out from, the texting number, consent and the inbox.`)+`<div class="tabs">${tabs.map(([k,l])=>`<button class="tab${view.stab===k?' on':''}" data-st="${k}">${l}</button>`).join('')}</div>`}); m.querySelectorAll('[data-st]').forEach(x=>x.onclick=()=>{ view.stab=x.dataset.st; render(); }); return; }
   if(view.stab==='users'){ m.innerHTML=head('Settings',`${esc(db.name)} — the board, committees, staff and volunteers, and who signs in.`)+`<div class="tabs">${tabs.map(([k,l])=>`<button class="tab${view.stab===k?' on':''}" data-st="${k}">${l}</button>`).join('')}</div>`; m.querySelectorAll('[data-st]').forEach(x=>x.onclick=()=>{ view.stab=x.dataset.st; render(); }); usersCards(m); return; }
   if(view.stab!=='general'){ if(STN.rows==null){ stnLoad().then(()=>render()); } m.innerHTML=head('Settings',`${esc(db.name)} — ${view.stab==='fnb'?'restaurants, their stations, tables and menus, and who works the floor':(typeof isNonprofit==='function'&&isNonprofit()?'the register for event sales, merchandise and raffle tickets, and who runs it':'the golf shop, the tennis shop and their registers')}.`)+`<div class="tabs">${tabs.map(([k,l])=>`<button class="tab${view.stab===k?' on':''}" data-st="${k}">${l}</button>`).join('')}</div>`+fnbSetupHTML(view.stab==='fnb'?'fnb':'proshop');
     m.querySelectorAll('[data-st]').forEach(x=>x.onclick=()=>{ view.stab=x.dataset.st; render(); }); wireFnbSetup(m,view.stab==='fnb'?'fnb':'proshop'); return; }
@@ -10030,7 +10033,7 @@ function vSettings(m){
   m.querySelectorAll('[data-st]').forEach(x=>x.onclick=()=>{ view.stab=x.dataset.st; render(); });
   const up=$('stLogo'); if(up) up.onchange=()=>{ const f=up.files[0]; if(!f) return; logoFromFile(f).then(br=>{ db.brand=Object.assign(db.brand||{},br); persist(); toast('Logo saved'); render(); }).catch(e=>toast(e.message||'Couldn’t read that image')); };
   const lx=$('stLogoX'); if(lx) lx.onclick=()=>{ if(!confirm('Remove the logo?')) return; delete db.brand.logo; delete db.brand.w; delete db.brand.h; persist(); render(); };
-  const sc=$('stComms'); if(sc) sc.onclick=()=>go('comms'); const sm=$('stMail'); if(sm) sm.onclick=mailModeDrawer; const st=$('stTest'); if(st) st.onclick=async()=>{ const to=prompt('Send a test e-mail to',(typeof ACCESS!=='undefined'&&ACCESS&&ACCESS.email)||''); if(!to) return; const r=await sendMail({to,subject:`${db.name} — test e-mail`,text:`This is a test from ${db.name}’s hub. If you can read it, outgoing e-mail is working.`,html:mailHTML({title:'Test e-mail',paragraphs:[`This is a test from ${esc(db.name)}’s hub. If you can read it, outgoing e-mail is working.`]})}); toast(r.error?stripeMsgLike(r.error):'Sent — check the inbox'); };
+  const sc=$('stComms'); if(sc) sc.onclick=()=>{ view.stab='comms'; render(); }; const sm=$('stMail'); if(sm) sm.onclick=mailModeDrawer; const st=$('stTest'); if(st) st.onclick=async()=>{ const to=prompt('Send a test e-mail to',(typeof ACCESS!=='undefined'&&ACCESS&&ACCESS.email)||''); if(!to) return; const r=await sendMail({to,subject:`${db.name} — test e-mail`,text:`This is a test from ${db.name}’s hub. If you can read it, outgoing e-mail is working.`,html:mailHTML({title:'Test e-mail',paragraphs:[`This is a test from ${esc(db.name)}’s hub. If you can read it, outgoing e-mail is working.`]})}); toast(r.error?stripeMsgLike(r.error):'Sent — check the inbox'); };
   m.querySelectorAll('[data-stab]').forEach(x=>x.onclick=()=>{ view.stab=x.dataset.stab; render(); });
   m.querySelectorAll('[data-go2]').forEach(x=>x.onclick=()=>go(x.dataset.go2));
 }
@@ -10107,8 +10110,9 @@ async function mailLoadAll(force){ if(MAILS.loadingAll) return PENDING; if(MAILS
   try{ if(!acctCloud()){ await mailLoad(force); MAILS.club=isClub()?MAILS.row:null; try{ MAILS.club=JSON.parse(localStorage.getItem('fs_mail_'+((typeof TENANT!=='undefined'&&TENANT)||'local')+'_club')||'null'); }catch(_){} MAILS.allLoaded=true; return; }
     const [r]=await Promise.all([tq(sb.from('mail_settings').select('*')),integLoad()]); const rows=r.error?[]:(r.data||[]); MAILS.row=rows.find(x=>x.org===ORG_ID)||null; MAILS.club=rows.find(x=>x.org==='club')||null; MAILS.loaded=true; MAILS.allLoaded=true; } finally{ MAILS.loadingAll=false; } }
 /* ---------- the page ---------- */
-function vComms(m){
+function vComms(m,opt){ opt=opt||{};
   if(KEYMODE){ go('dash'); return; }
+  if(opt.head==null){ view.page='settings'; view.stab='comms'; render(); return; }   // the page is a Settings tab now; an old link lands there
   const club=isClub(); if(!MAILS.allLoaded){ mailLoadAll().then(()=>render()); } if(!SMS.loaded){ smsLoad().then(()=>render()); }
   const mine=MAILS.row, crow=MAILS.club, mode=mailModeOf(mine), clubShares=!!(crow&&crow.share_domain&&mailModeOf(crow)==='own'&&mailReady(crow));
   const senderText=()=>{ if(mode==='own') return mailReady(mine)?`<b>${esc(mine.from_name||db.name)}</b> &lt;${esc(mine.from_email||mine.mailbox||'')}&gt; · ${mine.provider==='m365'?'Microsoft 365':integOf('resend')?'our own Resend account':'our domain through Flagstick’s mailer'}`:`<span class="neg">Own domain not ready</span> — ${mine&&mine.domain&&mine.domain_status!=='verified'?'DNS records not verified yet':'finish the settings'}; mail goes out as Flagstick until it is`;
@@ -10119,7 +10123,7 @@ function vComms(m){
   const whoOf=x=>{ const p=x.person_id?personById(x.person_id):null; return p?memberName(p):smsPretty(x.dir==='in'?x.from_n:x.to_n); };
   const row=x=>`<div class="tr click" data-th="${esc(x.id)}" style="grid-template-columns:26px minmax(0,1.2fr) minmax(0,2.4fr) 120px 90px;${x.dir==='in'&&!x.read_at?'background:#FFF7DF':''}"><span class="muted" title="${x.dir==='in'?'Received':'Sent'}">${x.dir==='in'?'↙':'↗'}</span><div class="cell2"><b>${esc(whoOf(x))}</b><small>${esc(smsPretty(x.dir==='in'?x.from_n:x.to_n))}</small></div><span style="font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(x.body)}</span><span class="muted" style="font-size:12.5px">${fwhen(x.created_at)}</span><span>${x.dir==='in'?(x.read_at?'<span class="chip">Read</span>':'<span class="chip gold">New</span>'):`<span class="chip ${x.status==='failed'?'warn':x.status==='delivered'||x.status==='sent'?'ok':''}">${esc(x.status)}</span>`}</span></div>`;
   const vstat=n=>n?`<span class="chip ${n.status==='verified'?'ok':n.status==='pending'?'gold':n.status==='rejected'?'warn':''}">${esc({unverified:'Not verified',pending:'Verification pending',verified:'Verified',rejected:'Rejected'}[n.status]||n.status)}</span>`:'';
-  m.innerHTML=head('Communications',`How ${esc(db.name)} reaches its members — e-mail and text messages.`)+
+  m.innerHTML=(opt.head!=null?opt.head:head('Communications',`How ${esc(db.name)} reaches its members — e-mail and text messages.`))+
     `<div class="grid g2" style="align-items:start">
       <div class="card"><div class="cardhead"><div><h2 class="h2">E-mail</h2><span class="muted">Statements, receipts, registration, notices</span></div><div class="actions">${btn('E-mail settings','cmMail','pri',I.edit)}${btn('Send a test','cmTest','')}</div></div>
         <div style="padding:0 22px 18px">${!MAILS.allLoaded?'<p class="muted">Loading…</p>':`
@@ -10227,7 +10231,7 @@ function smsSendDrawer(o={}){
       paint(); },
     save:()=>{ const body=fv('smB'); if(!body){ toast('Write the message'); return false; } const to=$('dBody')._recipients(); if(!to.length){ toast('No one to send to'); return false; }
       if(!confirm(`Send to ${to.length} ${to.length===1?'person':'people'}?`)) return false;
-      (async()=>{ const r=await smsFn({action:'send',to:to.map(a=>({person_id:a.person_id,phone:a.phone,name:a.name})),body,template:fv('smTpl')||null}); if(r.error){ toast(r.error); return; } toast(`Sent to ${r.sent}${r.skipped?' · '+r.skipped+' skipped (no consent)':''}${r.failed?' · '+r.failed+' failed':''}`); await smsLoad(true); render(); })(); }});
+      (async()=>{ const r=await smsFn({action:'send',to:to.map(a=>({person_id:a.person_id,phone:a.phone,name:a.name})),body,template:fv('smTpl')||null}); if(r.error){ toast(r.error); return; } toast(`Sent to ${r.sent}${r.skipped?' · '+r.skipped+' skipped (no consent)':''}${r.failed?' · '+r.failed+' failed':''}`); if(o.onSent){ try{ await o.onSent(r,to,body); }catch(_){} } await smsLoad(true); render(); })(); }});
 }
 function smsTemplatesDrawer(){
   const T=smsTemplates();
@@ -10249,6 +10253,144 @@ function smsThreadDrawer(msg){
       const unread=th.filter(x=>x.dir==='in'&&!x.read_at).map(x=>x.id); if(unread.length) smsFn({action:'mark_read',ids:unread}).then(()=>{ unread.forEach(id=>{ const x=(SMS.msgs||[]).find(y=>y.id===id); if(x) x.read_at=new Date().toISOString(); }); render(); }); },
     save:()=>{}});
 }
+/* ============ Communications hub (notices.js) ============
+   The owner, Dec 1, 2026: "a communications hub under membership… allow any board member to send out notifications, whether it be
+   via text message or email to the membership. The email formatter should be a rich HTML email, just like Outlook… style and add
+   images… go out using the notification template… branded… sign off using a signature of the board member that sent it out."
+   The page (rail: Membership → Communications hub, key 'notices') lists what went out and composes the next one:
+     • an E-MAIL: subject, the audience (everyone with an e-mail · active members · the board · a tournament's field · picked people),
+       a rich editor (bold / italic / underline, headings, lists, links, pictures, alignment) whose HTML is cleaned and given inline
+       styles (`mailBody`: e-mail clients drop stylesheets), the sender's SIGNATURE (`mySignature`: the signed-in e-mail → the
+       directory person → their board seat → "Zach Walls · President, Men's Golf Association · (806) 500-5222"; every line editable),
+       a preview of the whole branded message (mailHTML with the organization's logo in the band) and Send → the `mail` function's
+       `broadcast` action in chunks, one message per recipient, through whatever sender Communications is set to.
+     • a TEXT: the existing smsSendDrawer (consent, templates, the prefix), logged here too.
+   Pictures go to the public bucket `notices` (<tenant>/<org>/<id>.jpg, downscaled to 1200 px) and ride as URLs; local mode embeds them.
+   A row per blast in `notices` (notices-setup.sql): kind, subject, the body as sent, the audience, counts, the signature, who sent it. */
+const NT={rows:null,loaded:false,loading:false,draft:null}; CACHE_RESETS.push(()=>{ NT.rows=null; NT.loaded=false; });
+const ntKey=()=>'fs_notices_'+((typeof TENANT!=='undefined'&&TENANT)||'local')+'_'+ORG_ID;
+async function ntLoad(force){ if(NT.loading) return PENDING; if(NT.loaded&&!force) return NT.rows; NT.loaded=true; NT.loading=true;
+  try{ if(!acctCloud()){ try{ NT.rows=JSON.parse(localStorage.getItem(ntKey())||'[]'); }catch(_){ NT.rows=[]; } return NT.rows; }
+    const r=await tq(sb.from('notices').select('*').eq('org',ORG_ID).order('created_at',{ascending:false}).limit(200)); NT.rows=r.error?[]:(r.data||[]); return NT.rows; } finally{ NT.loading=false; } }
+async function ntSaveRow(row){ row=Object.assign({id:uid(),org:ORG_ID,created_at:new Date().toISOString()},row);
+  if(!acctCloud()){ NT.rows=[row].concat(NT.rows||[]); try{ localStorage.setItem(ntKey(),JSON.stringify(NT.rows.slice(0,200))); }catch(_){} return row; }
+  const {data,error}=await sb.from('notices').insert(trow(row)).select('*'); if(error){ toast('The notice went out but could not be logged: '+error.message); return row; } NT.rows=[data&&data[0]||row].concat(NT.rows||[]); return data&&data[0]||row; }
+/* ---------- who is sending: the signed-in login → the directory → the board seat ---------- */
+function mySignature(){ const email=(typeof whoAmI==='function'?whoAmI():'')||''; const p=persons().find(x=>String(x.email||'').toLowerCase()===email.toLowerCase())||null;
+  const seats=(db.board||[]).filter(b=>p&&b.memberId===p.id).map(b=>b.role).filter(Boolean);
+  const g=(typeof ACCESS!=='undefined'&&ACCESS&&(ACCESS.grants||[]).find(x=>x.tenant===TENANT))||null;
+  return {name:p?memberName(p):(g&&g.name)||'',title:seats.join(', ')||(iAmStaffHere()?'Staff':''),org:db.name,phone:p&&p.phone?smsPretty(p.phone):'',email};
+}
+const iAmStaffHere=()=>typeof iAmStaff==='function'&&iAmStaff();
+/* ---------- the audiences ---------- */
+function ntAudiences(){ const all=members().filter(m=>m.status!=='Inactive'), withMail=all.filter(m=>/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(m.email||''));
+  const board=(db.board||[]).map(b=>memberById(b.memberId)).filter(m=>m&&m.email);
+  const T=(db.tournaments||[]).slice().sort((a,b)=>(b.startDate||'').localeCompare(a.startDate||''));
+  return {all:withMail,active:withMail.filter(m=>m.status==='Active'),board,tournaments:T,people:withMail};
+}
+function ntRecipients(kind,opt){ const A=ntAudiences(); const rec=m=>({id:m.id,email:String(m.email).trim(),name:memberName(m)});
+  if(kind==='all') return A.all.map(rec); if(kind==='active') return A.active.map(rec); if(kind==='board') return A.board.map(rec);
+  if(kind==='field'){ const t=A.tournaments.find(x=>x.id===opt.tid); const ids=new Set(((t&&t.field)||[]).map(f=>f.memberId).filter(Boolean)); return A.all.filter(m=>ids.has(m.id)).map(rec); }
+  if(kind==='pick') return (opt.picked||[]).map(rec); return [];
+}
+const ntAudienceLabel=(kind,opt)=>({all:'Everyone with an e-mail',active:'Active members',board:'The board',field:'The field of '+(((db.tournaments||[]).find(x=>x.id===opt.tid)||{}).name||'a tournament'),pick:(opt.picked||[]).length+' picked'})[kind]||kind;
+/* ---------- the e-mail body: the editor's HTML cleaned and given inline styles (clients strip <style>) ---------- */
+const NT_STYLE={p:'margin:0 0 12px;font:15px/1.55 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#14222B',h2:'margin:18px 0 8px;font:700 21px Georgia,serif;color:#0F2A38',h3:'margin:16px 0 6px;font:700 17px Georgia,serif;color:#0F2A38',ul:'margin:0 0 12px;padding-left:22px',ol:'margin:0 0 12px;padding-left:22px',li:'margin:0 0 4px;font:15px/1.55 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#14222B',a:'color:#0F2A38;text-decoration:underline',img:'max-width:100%;height:auto;border-radius:8px;display:block;margin:6px 0 12px',blockquote:'margin:0 0 12px;padding:8px 14px;border-left:3px solid #C7A13A;color:#3C4A52;font:15px/1.55 -apple-system,Segoe UI,Helvetica,Arial,sans-serif',hr:'border:none;border-top:1px solid #E3DCC9;margin:16px 0',div:'font:15px/1.55 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#14222B',table:'border-collapse:collapse',td:'padding:4px 8px;font:14px -apple-system,Segoe UI,Helvetica,Arial,sans-serif'};
+function mailBody(html){ const doc=new DOMParser().parseFromString('<div id="r">'+(html||'')+'</div>','text/html'); const root=doc.getElementById('r');
+  root.querySelectorAll('script,style,iframe,object,embed,form,input,button,meta,link').forEach(x=>x.remove());
+  root.querySelectorAll('*').forEach(el=>{ [...el.attributes].forEach(a=>{ const n=a.name.toLowerCase(); if(n.startsWith('on')||n==='class'||n==='id'||(n==='href'&&/^\s*javascript:/i.test(a.value))) el.removeAttribute(a.name); });
+    const t=el.tagName.toLowerCase(); const keepAlign=/text-align:\s*(center|right)/.exec(el.getAttribute('style')||''); const base=NT_STYLE[t]; if(base) el.setAttribute('style',base+(keepAlign?';text-align:'+keepAlign[1]:'')); else if(t!=='b'&&t!=='strong'&&t!=='i'&&t!=='em'&&t!=='u'&&t!=='br'&&t!=='span') el.removeAttribute('style');
+    if(t==='a'){ el.setAttribute('target','_blank'); el.setAttribute('rel','noopener'); } if(t==='img'&&!el.getAttribute('alt')) el.setAttribute('alt',''); });
+  return root.innerHTML; }
+const mailText=html=>{ const d=document.createElement('div'); d.innerHTML=(html||'').replace(/<\/(p|div|h[1-6]|li|br)>/gi,'\n').replace(/<br\s*\/?>/gi,'\n'); return d.textContent.replace(/\n{3,}/g,'\n\n').trim(); };
+function signatureHTML(s){ if(!s||!(s.name||s.title)) return ''; const line=[s.title,s.org].filter(Boolean).join(', '), c=[s.phone,s.email].filter(Boolean).join(' · ');
+  return `<table role="presentation" cellspacing="0" cellpadding="0" style="margin:22px 0 4px;border-top:1px solid #E3DCC9;padding-top:12px;width:100%"><tr><td style="padding-top:12px"><div style="font:700 15px Georgia,serif;color:#0F2A38">${esc(s.name||'')}</div>${line?`<div style="font:13px -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#3C4A52;margin-top:2px">${esc(line)}</div>`:''}${c?`<div style="font:12.5px -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#56626A;margin-top:2px">${esc(c)}</div>`:''}</td></tr></table>`; }
+const signatureText=s=>s&&(s.name||s.title)?'\n\n— '+[s.name,[s.title,s.org].filter(Boolean).join(', '),[s.phone,s.email].filter(Boolean).join(' · ')].filter(Boolean).join('\n'):'';
+/* a picture into the e-mail: downscaled, uploaded to the public bucket (local mode: embedded) */
+function ntImageFromFile(file){ return new Promise((res,rej)=>{ if(file.size>12e6) return rej(new Error('That picture is over 12 MB')); const url=URL.createObjectURL(file), img=new Image();
+  img.onload=()=>{ const k=Math.min(1,1200/Math.max(img.naturalWidth,img.naturalHeight)); const w=Math.max(1,Math.round(img.naturalWidth*k)), h=Math.max(1,Math.round(img.naturalHeight*k)); const c=document.createElement('canvas'); c.width=w; c.height=h; const g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,w,h); g.drawImage(img,0,0,w,h); URL.revokeObjectURL(url);
+    c.toBlob(b=>b?res({blob:b,w,h,dataUrl:c.toDataURL('image/jpeg',.86)}):rej(new Error('Couldn’t read that picture')),'image/jpeg',.86); };
+  img.onerror=()=>{ URL.revokeObjectURL(url); rej(new Error('Couldn’t read that picture')); }; img.src=url; }); }
+async function ntUploadImage(file){ const im=await ntImageFromFile(file); if(!acctCloud()||!sb.storage) return im.dataUrl;
+  const path=`${TENANT||'local'}/${ORG_ID}/${uid()}.jpg`; const up=await sb.storage.from('notices').upload(path,im.blob,{contentType:'image/jpeg',upsert:false}); if(up.error) throw new Error(up.error.message);
+  const pub=sb.storage.from('notices').getPublicUrl?sb.storage.from('notices').getPublicUrl(path):null; const u=pub&&pub.data&&pub.data.publicUrl; if(u) return u;
+  const s=await sb.storage.from('notices').createSignedUrl(path,60*60*24*365*5); return (s&&s.data&&s.data.signedUrl)||im.dataUrl; }
+/* ---------- the page ---------- */
+function vNotices(m){
+  if(KEYMODE){ go('dash'); return; }
+  if(!NT.loaded){ ntLoad().then(()=>render()); }
+  if(NT.draft) return ntComposer(m);
+  const rows=NT.rows||[], A=ntAudiences(), {n:num}=typeof smsNumberInUse==='function'?smsNumberInUse():{n:null};
+  const row=x=>`<div class="tr click" data-nt="${esc(x.id)}" style="grid-template-columns:90px minmax(0,2fr) minmax(0,1.3fr) 110px minmax(0,1fr)"><span>${x.kind==='sms'?'<span class="chip">Text</span>':'<span class="chip navy">E-mail</span>'}</span><div class="cell2"><b>${esc(x.subject||(x.text||'').slice(0,60)||'(no subject)')}</b><small>${esc(mailText(x.html||x.text||'').slice(0,90))}</small></div><span style="font-size:13px">${esc((x.audience&&x.audience.label)||'')}</span><span style="font-size:13px"><b>${x.sent||0}</b> sent${x.failed?` · <span class="neg">${x.failed} failed</span>`:''}</span><div class="cell2"><small>${esc(x.sent_name||x.sent_by||'')}</small><small>${fwhen(x.created_at)}</small></div></div>`;
+  m.innerHTML=head('Communications hub',`Notices to the membership of ${esc(db.name)} — e-mail with the organization’s look, texts from its number.`,btn('New e-mail','ntMail','pri',I.plus)+btn('New text','ntSms','',I.chat))+
+    `<div class="grid g3" style="margin-bottom:16px">${kpi('Reachable by e-mail',String(A.all.length),'members with an address')}${kpi('Texts',num?smsPretty(num.number):'—',num?'the number in use':'no verified number yet')}${kpi('Sent',String(rows.length),'notices on record')}</div>
+    <div class="card" style="overflow:hidden"><div class="cardhead"><div><h2 class="h2">Sent</h2><span class="muted">Every notice, newest first — tap one to read it again or send it to someone else</span></div></div>
+      <div class="t fit">${rows.length?rows.map(row).join(''):'<div class="tr"><span class="muted">Nothing sent yet. New e-mail opens the composer; New text sends from the organization’s number to everyone who said yes.</span></div>'}</div></div>`;
+  $('ntMail').onclick=()=>{ NT.draft={kind:'email',subject:'',html:'',aud:'all',tid:(A.tournaments[0]||{}).id||'',picked:[],sig:mySignature(),withSig:true}; render(); };
+  $('ntSms').onclick=()=>{ if(typeof smsSendDrawer!=='function') return; if(!num){ toast('No verified number to text from yet — see Settings → Communications'); return; } smsSendDrawer({onSent:async(r,to,body)=>{ await ntSaveRow({kind:'sms',subject:body.slice(0,80),text:body,audience:{kind:'sms',label:to.length+' who said yes'},to_count:to.length,sent:r.sent||0,failed:r.failed||0,sent_by:whoAmI(),sent_name:mySignature().name}); render(); }}); };
+  m.querySelectorAll('[data-nt]').forEach(x=>x.onclick=()=>ntView(rows.find(y=>y.id===x.dataset.nt)));
+}
+/* a sent notice, read again; Send again opens the composer with its content */
+function ntView(x){ if(!x) return;
+  openDrawer({kicker:x.kind==='sms'?'Text':'E-mail',title:x.subject||'(no subject)',wide:true,saveLabel:'Send again',
+    body:`<p class="hint" style="margin:0 0 10px">${esc((x.audience&&x.audience.label)||'')} · ${x.sent||0} sent${x.failed?' · '+x.failed+' failed':''} · by ${esc(x.sent_name||x.sent_by||'')} · ${fwhen(x.created_at)}</p>${x.kind==='sms'?`<div class="card pad" style="background:var(--ivory)">${esc(x.text||'')}</div>`:`<iframe style="width:100%;height:60vh;border:1px solid var(--line);border-radius:10px;background:#F4F0E6" srcdoc="${esc(mailHTML({title:x.subject,html:x.html,signature:x.signature}))}"></iframe>`}${x.errors&&x.errors.length?`<p class="hint neg">Failed: ${x.errors.map(e=>esc(e.to+' — '+e.error)).join('; ')}</p>`:''}`,
+    save:()=>{ if(x.kind==='sms'){ closeDrawer(); smsSendDrawer({body:x.text||''}); return false; } NT.draft={kind:'email',subject:x.subject||'',html:x.html||'',aud:'all',tid:'',picked:[],sig:mySignature(),withSig:!!x.signature}; render(); }}); }
+/* ---------- the composer: a full page, the draft survives every render (NT.draft) ---------- */
+function ntComposer(m){ const d=NT.draft, A=ntAudiences(); const recips=()=>ntRecipients(d.aud,{tid:d.tid,picked:d.picked});
+  const tb=(cmd,label,title,arg)=>`<button type="button" class="btn sm" data-cmd="${cmd}"${arg?` data-arg="${esc(arg)}"`:''} title="${esc(title)}">${label}</button>`;
+  m.innerHTML=head('New e-mail',`From ${esc(db.name)} — the organization’s logo on top, your signature at the end.`,btn('Back','ntBack','')+btn('Preview','ntPrev','')+btn('Send to me','ntMe','')+btn('Send','ntSend','pri'))+
+    `<div class="grid g2" style="align-items:start;grid-template-columns:minmax(0,2fr) minmax(0,1fr)">
+      <div class="card" style="padding:18px 22px">
+        ${field('Subject','ntSub',d.subject,{ph:'Member-Member pairings are posted'})}
+        <div class="fld"><span class="lbl">Message</span>
+          <div class="edtb" id="ntTb">${tb('bold','<b>B</b>','Bold')}${tb('italic','<i>I</i>','Italic')}${tb('underline','<u>U</u>','Underline')}<span class="sep"></span>${tb('formatBlock','Heading','Heading','h2')}${tb('formatBlock','Text','Normal text','p')}<span class="sep"></span>${tb('insertUnorderedList','• List','Bulleted list')}${tb('insertOrderedList','1. List','Numbered list')}<span class="sep"></span>${tb('justifyLeft','Left','Align left')}${tb('justifyCenter','Center','Centre')}<span class="sep"></span>${tb('link','Link','Insert a link')}<label class="btn sm" style="cursor:pointer" title="Insert a picture">Picture<input type="file" id="ntImg" accept="image/*" hidden></label>${tb('hr','—','A rule')}<span class="sep"></span>${tb('removeFormat','Clear','Clear formatting')}${tb('undo','Undo','Undo')}</div>
+          <div class="ed" id="ntEd" contenteditable="true" spellcheck="true">${d.html||''}</div>
+          <p class="hint">Write it as you would in Outlook. Pictures are uploaded and sized for e-mail; the message goes out in the organization’s template with the logo on top.</p></div>
+      </div>
+      <div class="stack">
+        <div class="card" style="padding:18px 22px"><span class="lbl">To</span>
+          ${field('','ntAud',d.aud,{type:'select',options:[['all','Everyone with an e-mail ('+A.all.length+')'],['active','Active members ('+A.active.length+')'],['board','The board ('+A.board.length+')'],['field','A tournament’s field'],['pick','Pick people']]})}
+          <div id="ntFieldBox"${d.aud==='field'?'':' hidden'}>${field('Tournament','ntTid',d.tid,{type:'select',options:A.tournaments.map(t=>[t.id,t.name+(t.season?' ('+t.season+')':'')])})}</div>
+          <div id="ntPickBox"${d.aud==='pick'?'':' hidden'}><input class="inp" id="ntQ" placeholder="Type a name" autocomplete="off"><div class="mini" style="max-height:200px;overflow:auto;margin-top:6px" id="ntL"></div><div class="chips" id="ntChosen" style="margin-top:6px"></div></div>
+          <p class="hint" id="ntCount"></p></div>
+        <div class="card" style="padding:18px 22px"><label class="check" style="margin:0 0 8px"><input type="checkbox" id="ntWithSig"${d.withSig?' checked':''}>Sign off with my signature</label>
+          <div id="ntSigBox"${d.withSig?'':' hidden'}>${field('Name','ntSN',d.sig.name)}${field('Title','ntST',d.sig.title,{ph:'President'})}${field('Phone','ntSP',d.sig.phone,{ph:'(806) 500-5222'})}${field('E-mail','ntSE',d.sig.email)}<p class="hint">Taken from your record on the directory and your seat on the Board page; change it here for this message.</p></div></div>
+      </div>
+    </div>`;
+  const ed=$('ntEd'); const save=()=>{ d.subject=fv('ntSub'); d.html=ed.innerHTML; d.aud=fv('ntAud'); d.tid=fv('ntTid')||d.tid; d.withSig=$('ntWithSig').checked; d.sig={name:fv('ntSN'),title:fv('ntST'),phone:fv('ntSP'),email:fv('ntSE'),org:db.name}; };
+  const paintCount=()=>{ save(); const n=recips().length; $('ntCount').textContent=n?`${n} ${n===1?'person':'people'} will receive it.`:'Nobody yet.'; };
+  ['ntSub','ntSN','ntST','ntSP','ntSE'].forEach(id=>{ const el=$(id); if(el) el.oninput=save; }); ed.oninput=save;
+  $('ntAud').onchange=()=>{ save(); $('ntFieldBox').hidden=d.aud!=='field'; $('ntPickBox').hidden=d.aud!=='pick'; paintCount(); }; $('ntTid').onchange=paintCount; $('ntWithSig').onchange=()=>{ save(); $('ntSigBox').hidden=!d.withSig; };
+  const L=$('ntL'), Q=$('ntQ'), CH=$('ntChosen'); const paintChosen=()=>{ CH.innerHTML=d.picked.map(p=>`<span class="chip">${esc(memberName(p))} <button class="ib" data-rm="${esc(p.id)}" style="width:18px;height:18px">×</button></span>`).join(''); CH.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{ d.picked=d.picked.filter(p=>p.id!==b.dataset.rm); paintChosen(); paintCount(); }); };
+  Q.oninput=()=>{ const q=Q.value.trim().toLowerCase(); L.innerHTML=q?A.people.filter(p=>memberName(p).toLowerCase().includes(q)&&!d.picked.some(x=>x.id===p.id)).slice(0,8).map(p=>`<div class="mr" style="grid-template-columns:1fr auto;cursor:pointer" data-add="${esc(p.id)}"><span>${esc(memberName(p))}</span><span class="muted" style="font-size:12px">${esc(p.email)}</span></div>`).join('')||'<div class="mr muted">No one by that name with an e-mail</div>':''; L.querySelectorAll('[data-add]').forEach(x=>x.onclick=()=>{ const p=A.people.find(y=>y.id===x.dataset.add); if(p) d.picked.push(p); Q.value=''; L.innerHTML=''; paintChosen(); paintCount(); }); };
+  paintChosen(); paintCount();
+  // the toolbar: execCommand is what every browser still runs contenteditable on
+  $('ntTb').querySelectorAll('[data-cmd]').forEach(b=>b.onmousedown=e=>{ e.preventDefault(); const c=b.dataset.cmd; ed.focus();
+    if(c==='link'){ const u=prompt('Link address','https://'); if(u&&u!=='https://') document.execCommand('createLink',false,u); }
+    else if(c==='hr') document.execCommand('insertHorizontalRule');
+    else if(c==='formatBlock') document.execCommand('formatBlock',false,'<'+b.dataset.arg+'>');
+    else document.execCommand(c,false,null); save(); });
+  $('ntImg').onchange=async()=>{ const f=$('ntImg').files[0]; if(!f) return; try{ const url=await ntUploadImage(f); ed.focus(); document.execCommand('insertHTML',false,`<img src="${esc(url)}" alt="" style="max-width:100%;height:auto"><p><br></p>`); save(); }catch(e){ toast(e.message||'Couldn’t add that picture'); } $('ntImg').value=''; };
+  ed.addEventListener('paste',e=>{ const t=e.clipboardData&&e.clipboardData.getData('text/html'); if(t){ e.preventDefault(); document.execCommand('insertHTML',false,mailBody(t)); save(); } });
+  $('ntBack').onclick=()=>{ save(); if((d.html&&mailText(d.html))||d.subject){ if(!confirm('Leave this e-mail? The draft is kept until you leave the page.')) return; } NT.draft=null; render(); };
+  const built=()=>{ save(); const sig=d.withSig?Object.assign({},d.sig,{org:db.name}):null; const body=mailBody(d.html); return {subject:d.subject.trim(),html:mailHTML({title:d.subject.trim(),html:body,signature:sig}),text:mailText(body)+signatureText(sig),sig,body}; };
+  $('ntPrev').onclick=()=>{ const b=built(); openDrawer({kicker:'Preview',title:b.subject||'(no subject)',wide:true,saveLabel:'Close',body:`<iframe style="width:100%;height:66vh;border:1px solid var(--line);border-radius:10px;background:#F4F0E6" srcdoc="${esc(b.html)}"></iframe>`,save:()=>{}}); };
+  $('ntMe').onclick=async()=>{ const b=built(); const to=whoAmI(); if(!/@/.test(to)){ toast('No e-mail on this login'); return; } if(!b.subject){ toast('Give it a subject'); return; } const r=await sendMail({to,subject:b.subject,text:b.text,html:b.html}); toast(r.error?r.error:'Sent to '+to+' from '+(r.from||'the sender')); };
+  $('ntSend').onclick=async()=>{ const b=built(); const to=recips(); if(!b.subject){ toast('Give it a subject'); return; } if(!mailText(b.body)){ toast('Write the message'); return; } if(!to.length){ toast('No one to send to'); return; }
+    if(!confirm(`Send “${b.subject}” to ${to.length} ${to.length===1?'person':'people'}?`)) return;
+    const btn=$('ntSend'); btn.disabled=true; btn.textContent='Sending…';
+    const r=await mailBroadcast(to,b); btn.disabled=false; btn.textContent='Send';
+    if(r.error&&!r.sent){ toast(r.error); return; }
+    const row=await ntSaveRow({kind:'email',subject:b.subject,html:b.body,text:b.text,audience:{kind:d.aud,label:ntAudienceLabel(d.aud,{tid:d.tid,picked:d.picked})},to_count:to.length,sent:r.sent||0,failed:r.failed||0,errors:(r.errors||[]).slice(0,50),signature:b.sig,sent_by:whoAmI(),sent_name:(b.sig&&b.sig.name)||mySignature().name});
+    toast(`Sent to ${r.sent}${r.failed?' · '+r.failed+' failed':''}`); NT.draft=null; render(); if(r.failed) ntView(row); };
+}
+/* one call per chunk of recipients; the mail function sends one message each through the organization's sender */
+async function mailBroadcast(to,b){ if(!acctCloud()||!sb.functions){ return {sent:to.length,failed:0,local:true}; }
+  let sent=0, failed=0, errors=[], from='', lastErr='';
+  for(let i=0;i<to.length;i+=60){ const chunk=to.slice(i,i+60); const r=await fnCall('mail',{tenant:TENANT,org:ORG_ID,action:'broadcast',to:chunk,subject:b.subject,text:b.text,html:b.html});
+    if(r.error&&r.sent==null){ failed+=chunk.length; errors.push({to:chunk.length+' recipients',error:r.error}); lastErr=r.error; continue; }
+    sent+=r.sent||0; failed+=r.failed||0; errors=errors.concat(r.errors||[]); from=r.from||from; }
+  return {sent,failed,errors,from,error:lastErr}; }
 /* ============ Fundraising events — the nonprofit's feature set (module 'events', fund-setup.sql) ============
    The owner, Oct 2026: "nonprofit organizations that run galas and events and a golf tournament, and they run a silent
    auction and a live auction and raffles". A golf tournament is the Tournaments page as it stands; this file is the rest.
@@ -11393,7 +11535,7 @@ if(tourWanted()) setInterval(tourAuto,500);
    page counts, and a reload is tried once per build — if the page that comes back is still the old one, the CDN
    hasn't caught up; wait a while before trying that build again. */
 (function(){
-  const ME='20261201181434', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
+  const ME='20261201183324', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
   const typing=()=>{ const a=document.activeElement; return a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value&&a.type!=='search'; };
   const safe=()=>!typing()&&(typeof window.__canReload!=='function'||window.__canReload());
   const tried=()=>{ try{ const [b,t]=(sessionStorage.getItem(KEY)||'').split('|'); return b?{build:b,at:+t||0}:null; }catch(_){ return null; } };

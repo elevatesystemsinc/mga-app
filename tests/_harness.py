@@ -113,7 +113,8 @@ class FakeDB:
         if fn=='my_access':
             grants=self.grants if self.grants is not None else [{'tenant':r['tenant'],'role':r['role'],'orgs':r['orgs'],'manage':r.get('manage',False),'name':r.get('name','')} for r in self._rows('tenant_users') if r['user_id']==self.me]
             tenants=sorted({g['tenant'] for g in grants}|set(self.user_tenants)) if self.grants is None and not self._rows('tenant_users') else sorted({g['tenant'] for g in grants})
-            return json.dumps({'data':{'admin':self.admin,'tenants':tenants,'grants':grants,'user_id':self.me,'email':'board@test'},'error':None})
+            me_email=next((u['email'] for u in self.auth_users if u['id']==self.me),None) or 'board@test'
+            return json.dumps({'data':{'admin':self.admin,'tenants':tenants,'grants':grants,'user_id':self.me,'email':me_email},'error':None})
         if fn in ('member_me','member_me_as'):
             me=next((u for u in self.auth_users if u['id']==self.me),None); em=(me or {}).get('email','').lower()
             club=self.get('mga_hub','club',a['p_tenant']) or {}
@@ -623,7 +624,7 @@ class FakeDB:
             if act=='house_domain': h=dict(h,domain=b['domain'],domain_id='dom_house',domain_status='pending',dns=dns(b['domain']))
             elif h.get('domain_id'): h=dict(h,domain_status='verified' if self.domain_ok else 'pending',dns=dns(h['domain']))
             S[:]=[x for x in S if x['key']!='mail']; S.append({'key':'mail','value':h,'updated_at':now}); return ok({'ok':True,'house':h})
-        if act:
+        if act and act!='broadcast':
             row=next((x for x in M if x['tenant']==tn and x['org']==org),None)
             if act=='domain_add':
                 d=b['domain'].lower(); patch={'tenant':tn,'org':org,'mode':'own','provider':'resend','domain':d,'domain_id':'dom_'+d,'domain_status':'pending','dns':dns(d),'updated_at':now}
@@ -654,6 +655,17 @@ class FakeDB:
         frm=(ms['from_email'] if ms else (H.get('from_email') or H.get('mailbox')) if house_m365 else ((H.get('from_email') if H.get('from_email') and (not H.get('domain') or H.get('domain_status')=='verified') else 'statements@flagstickhub.com')))
         key_scope=('own' if ms and self._integ_data(tn,'club' if via_club else org,'resend') else 'club' if ms and org!='club' and self._integ_data(tn,'club','resend') else 'house' if self._integ_data('flagstick','club','resend') else 'env')
         via='m365' if (ms and ms.get('provider')=='m365') or house_m365 else 'resend'
+        if act=='broadcast':   # the Communications hub: one message per recipient, each recorded
+            tos=[]; 
+            for x in (b.get('to') or [])[:200]:
+                e=str((x.get('email') if isinstance(x,dict) else x) or '').strip().lower()
+                if '@' in e and e not in tos: tos.append(e)
+            if not tos: return er('No valid addresses')
+            errs=[]
+            for e in tos:
+                if 'bounce' in e: errs.append({'to':e,'error':'Mailbox unavailable'}); continue
+                self.mails.append(dict(b,to=e,resolved_from=frm,via=via,via_club=via_club,resend_key=key_scope,house=house_m365,broadcast=True))
+            return ok({'ok':True,'sent':len(tos)-len(errs),'failed':len(errs),'errors':errs,'via':via,'from':frm,'viaClub':via_club})
         self.mails.append(dict(b,resolved_from=frm,via=via,via_club=via_club,resend_key=key_scope,house=house_m365)); return ok({'ok':True,'id':'m-'+str(len(self.mails)),'via':via,'from':frm,'viaClub':via_club,'house':house_m365})
     # ---- supabase/functions/sms and sms-inbound, in miniature: numbers, verification, consent, sending with the prefix, the routing
     @staticmethod

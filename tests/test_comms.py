@@ -43,8 +43,8 @@ async def main():
     fdb.me='u-pro@wccc.org'
     c1=await b.new_context(); await cloud(c1,fdb)
     p1,e1=await open_page(c1,'?org=club&tenant=wccc')
-    r=await p1.evaluate("()=>{ go('comms'); return new Promise(res=>setTimeout(()=>res({h1:document.querySelector('#main h1').textContent, nav:[...document.querySelectorAll('#nav [data-go]')].map(b=>b.dataset.go).includes('comms'), kv:[...document.querySelectorAll('.kv')].map(k=>k.textContent.replace(/\\s+/g,' ').trim())}),900)); }")
-    bad+=check('the club hub has Communications: e-mail from Flagstick, texting from the house number, consent counted',r['h1']=='Communications' and r['nav'] and any(x.startswith('Sending fromFlagstick') for x in r['kv']) and any('Flagstick’s house number' in x for x in r['kv']) and any(x.startswith('Consent0 of 4') for x in r['kv']) and not e1,r,e1)
+    r=await p1.evaluate("()=>{ go('comms'); return new Promise(res=>setTimeout(()=>res({h1:document.querySelector('#main h1').textContent, nav:[...document.querySelectorAll('#nav [data-go]')].map(b=>b.dataset.go).includes('notices'), kv:[...document.querySelectorAll('.kv')].map(k=>k.textContent.replace(/\\s+/g,' ').trim())}),900)); }")
+    bad+=check('the club hub has Communications (a Settings tab): e-mail from Flagstick, texting from the house number, consent counted',r['h1']=='Settings' and r['nav'] and any(x.startswith('Sending fromFlagstick') for x in r['kv']) and any('Flagstick’s house number' in x for x in r['kv']) and any(x.startswith('Consent0 of 4') for x in r['kv']) and not e1,r,e1)
     # the club's own domain through Flagstick's mailer: add → DNS records → verify → share with the organizations
     await p1.evaluate("""()=>{ document.getElementById('cmMail').click(); document.querySelector('#mlMode [data-v=resend]').click(); mlDom.value='walnutcreekcc.com'; document.getElementById('mlDomAdd').click(); }"""); await p1.wait_for_timeout(500)
     r=await p1.evaluate("()=>({rows:document.querySelectorAll('#mlDns .mr').length-1, from:mlF.value, status:MAILS.row.domain_status})")

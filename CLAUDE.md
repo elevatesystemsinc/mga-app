@@ -76,6 +76,8 @@ src/
   settings.js          Settings: white-label branding (the logo on every output), module setup (General · Food & beverage · Shops); the e-mail card points at Communications
   comms.js             Communications: where an organization e-mails from (Flagstick · the club's domain, with the club's consent · its own), text messaging through Twilio
                        (the house number or the club's own, consent, templates, the inbox and threads) — comms-setup.sql, the `sms` / `sms-inbound` functions
+  notices.js           The Communications hub (rail: Membership → Communications hub): notices to the membership — a rich e-mail composer in the organization's template
+                       with the sender's signature, texts through smsSendDrawer, the log — notices-setup.sql, the `mail` function's `broadcast`
   poscore.js           checkTotals: the money on a check (service charge, tax, tip), shared by the hub and the station page   [shared]
   autoupdate.js        version.json polling + safe reload (__BUILD__ placeholder)                     [shared]
   cashier_src.html     cashier page   (markers /*CALCCORE*/ /*AUTOUPDATE*/)
@@ -125,6 +127,7 @@ python3 tests/test_crm.py     # companies & contacts: a company and its people, 
 python3 tests/test_comms.py   # Communications against the fake: e-mail modes (own domain → DNS → verified, the club's consent for its organizations, the fall-back), texting (own number → verification → approved, consent from the editor and the portal, a send with the prefix, a reply routed to the organization that texted, STOP, the house number, the unknown and ambiguous phones, the portal inbox)
 python3 tests/test_office.py  # Flagstick's back office in the portal against the fake: a club through the pipeline, a proposal from its modules (PDF, sent, accepted, subscribed → the hub's modules switched on), the contract's billing cycle (idempotent), a payment, a void, the hub paused for non-payment, review mode
 python3 tests/test_allow.py   # a game at 90% with its skins at 85%: the day's allowance and a competition's exception on the hub and a phone; a game that sets neither reads 100%
+python3 tests/test_notices.py # the Communications hub against the fake: the composer, the signature from the board seat, the audiences, the branded preview, a broadcast, the log; the Settings tab; the club hub
 git add -A && git commit && git push origin main  # Render deploys main to app.wcccmga.org
 ```
 Tests need `pip install playwright && playwright install chromium` and `cd tests && npm i xlsx@0.18.5`.
@@ -1436,6 +1439,26 @@ groups, printed scorecards — the printed cards include a live-scoring QR that 
   carriers ask for (the program, the three ways in with screenshots `site/img/sms-portal-*.jpg` / `sms-staff.jpg` from a fictional
   club, the confirmation / STOP / HELP texts, privacy); submit it as the opt-in URL on every toll-free verification.
   Not built: notifications to the board when a reply arrives (the inbox shows it), quiet hours, a registration-page consent box.
+- **The Communications hub (Dec 1, 2026; the owner: "a communications hub under membership… any board member to send out notifications, whether it
+  be via text message or email… a rich HTML email, just like Outlook… style and add images… go out using the notification template… sign off using
+  a signature of the board member that sent it out"; "that same hub should also live club level"; "labeled Communications hub"):** `src/notices.js`
+  + `notices-setup.sql` (applied: table **`notices`**, RLS `can_org`; the public bucket **`notices`** for pictures) + the `mail` function's
+  **`broadcast`** action (deployed: `to:[{email}]` ≤ 200 a call, one message per recipient — Resend in batches of 100 through `/emails/batch`,
+  Graph one by one four at a time; `{sent, failed, errors}`). The rail entry **Communications hub** (key `notices`) sits under Membership on
+  every kind (club, association, group; a nonprofit's Donors & guests); the old Communications page left the rail and is **Settings →
+  Communications** (`vComms(m,{head})`, `NAV_GATE.comms` false; `go('comms')` still renders it). `vNotices`: KPIs, the log (`notices` rows,
+  newest first; a tap reads the message again in the template, **Send again** reloads the composer), **New e-mail** → `ntComposer` (a full page,
+  the draft in `NT.draft` so a background render never loses it): subject, **To** (everyone with an e-mail · active members · the board · a
+  tournament's field · pick people — `ntAudiences` / `ntRecipients`, members with a valid address), the editor (`contenteditable` +
+  `execCommand`: bold / italic / underline, Heading / Text, lists, align, link, **Picture** → `ntUploadImage` downscales to 1200 px JPEG and
+  uploads to the bucket (`<tenant>/<org>/<id>.jpg`, the public URL; a data URL in local mode), a rule, clear, undo; pasted HTML is cleaned),
+  **Sign off with my signature** (`mySignature()`: the login's e-mail → the directory person → their `db.board` seat → name · title ·
+  organization · phone · e-mail; staff sign as Staff; every line editable for the message), Preview (an iframe of the finished message), Send to
+  me, Send (confirm → `mailBroadcast` in chunks of 60 → `ntSaveRow`). `mailBody(html)` cleans the editor's HTML (no scripts, handlers, ids,
+  javascript: links) and gives every tag inline styles (`NT_STYLE`) because e-mail clients drop stylesheets; `mailHTML` now takes `o.html` (a
+  raw body) and `o.signature` (`signatureHTML` block above the footer), so a notice goes out in the same template as statements, with the
+  logo in the band. **New text** → `smsSendDrawer({onSent})` logs the blast as a notice too. The fake: `broadcast` in `_mail` (an address
+  containing "bounce" fails), `getPublicUrl` on the storage client, `my_access` answers the signed-in e-mail. `tests/test_notices.py`.
 - **API keys entered in the software (Dec 1, 2026; the owner: "all the email integrations for Flagstick and for each MGA hub or club itself
   needs the ability to throw API keys into the software itself… I also don't want to set up render variables for every single club whenever
   they onboard"):** `integrations-setup.sql` (applied) — table **`integrations`** (scope `'flagstick'` | a tenant slug, org, provider

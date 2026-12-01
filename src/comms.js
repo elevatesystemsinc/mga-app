@@ -65,8 +65,9 @@ async function mailLoadAll(force){ if(MAILS.loadingAll) return PENDING; if(MAILS
   try{ if(!acctCloud()){ await mailLoad(force); MAILS.club=isClub()?MAILS.row:null; try{ MAILS.club=JSON.parse(localStorage.getItem('fs_mail_'+((typeof TENANT!=='undefined'&&TENANT)||'local')+'_club')||'null'); }catch(_){} MAILS.allLoaded=true; return; }
     const [r]=await Promise.all([tq(sb.from('mail_settings').select('*')),integLoad()]); const rows=r.error?[]:(r.data||[]); MAILS.row=rows.find(x=>x.org===ORG_ID)||null; MAILS.club=rows.find(x=>x.org==='club')||null; MAILS.loaded=true; MAILS.allLoaded=true; } finally{ MAILS.loadingAll=false; } }
 /* ---------- the page ---------- */
-function vComms(m){
+function vComms(m,opt){ opt=opt||{};
   if(KEYMODE){ go('dash'); return; }
+  if(opt.head==null){ view.page='settings'; view.stab='comms'; render(); return; }   // the page is a Settings tab now; an old link lands there
   const club=isClub(); if(!MAILS.allLoaded){ mailLoadAll().then(()=>render()); } if(!SMS.loaded){ smsLoad().then(()=>render()); }
   const mine=MAILS.row, crow=MAILS.club, mode=mailModeOf(mine), clubShares=!!(crow&&crow.share_domain&&mailModeOf(crow)==='own'&&mailReady(crow));
   const senderText=()=>{ if(mode==='own') return mailReady(mine)?`<b>${esc(mine.from_name||db.name)}</b> &lt;${esc(mine.from_email||mine.mailbox||'')}&gt; · ${mine.provider==='m365'?'Microsoft 365':integOf('resend')?'our own Resend account':'our domain through Flagstick’s mailer'}`:`<span class="neg">Own domain not ready</span> — ${mine&&mine.domain&&mine.domain_status!=='verified'?'DNS records not verified yet':'finish the settings'}; mail goes out as Flagstick until it is`;
@@ -77,7 +78,7 @@ function vComms(m){
   const whoOf=x=>{ const p=x.person_id?personById(x.person_id):null; return p?memberName(p):smsPretty(x.dir==='in'?x.from_n:x.to_n); };
   const row=x=>`<div class="tr click" data-th="${esc(x.id)}" style="grid-template-columns:26px minmax(0,1.2fr) minmax(0,2.4fr) 120px 90px;${x.dir==='in'&&!x.read_at?'background:#FFF7DF':''}"><span class="muted" title="${x.dir==='in'?'Received':'Sent'}">${x.dir==='in'?'↙':'↗'}</span><div class="cell2"><b>${esc(whoOf(x))}</b><small>${esc(smsPretty(x.dir==='in'?x.from_n:x.to_n))}</small></div><span style="font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(x.body)}</span><span class="muted" style="font-size:12.5px">${fwhen(x.created_at)}</span><span>${x.dir==='in'?(x.read_at?'<span class="chip">Read</span>':'<span class="chip gold">New</span>'):`<span class="chip ${x.status==='failed'?'warn':x.status==='delivered'||x.status==='sent'?'ok':''}">${esc(x.status)}</span>`}</span></div>`;
   const vstat=n=>n?`<span class="chip ${n.status==='verified'?'ok':n.status==='pending'?'gold':n.status==='rejected'?'warn':''}">${esc({unverified:'Not verified',pending:'Verification pending',verified:'Verified',rejected:'Rejected'}[n.status]||n.status)}</span>`:'';
-  m.innerHTML=head('Communications',`How ${esc(db.name)} reaches its members — e-mail and text messages.`)+
+  m.innerHTML=(opt.head!=null?opt.head:head('Communications',`How ${esc(db.name)} reaches its members — e-mail and text messages.`))+
     `<div class="grid g2" style="align-items:start">
       <div class="card"><div class="cardhead"><div><h2 class="h2">E-mail</h2><span class="muted">Statements, receipts, registration, notices</span></div><div class="actions">${btn('E-mail settings','cmMail','pri',I.edit)}${btn('Send a test','cmTest','')}</div></div>
         <div style="padding:0 22px 18px">${!MAILS.allLoaded?'<p class="muted">Loading…</p>':`
@@ -185,7 +186,7 @@ function smsSendDrawer(o={}){
       paint(); },
     save:()=>{ const body=fv('smB'); if(!body){ toast('Write the message'); return false; } const to=$('dBody')._recipients(); if(!to.length){ toast('No one to send to'); return false; }
       if(!confirm(`Send to ${to.length} ${to.length===1?'person':'people'}?`)) return false;
-      (async()=>{ const r=await smsFn({action:'send',to:to.map(a=>({person_id:a.person_id,phone:a.phone,name:a.name})),body,template:fv('smTpl')||null}); if(r.error){ toast(r.error); return; } toast(`Sent to ${r.sent}${r.skipped?' · '+r.skipped+' skipped (no consent)':''}${r.failed?' · '+r.failed+' failed':''}`); await smsLoad(true); render(); })(); }});
+      (async()=>{ const r=await smsFn({action:'send',to:to.map(a=>({person_id:a.person_id,phone:a.phone,name:a.name})),body,template:fv('smTpl')||null}); if(r.error){ toast(r.error); return; } toast(`Sent to ${r.sent}${r.skipped?' · '+r.skipped+' skipped (no consent)':''}${r.failed?' · '+r.failed+' failed':''}`); if(o.onSent){ try{ await o.onSent(r,to,body); }catch(_){} } await smsLoad(true); render(); })(); }});
 }
 function smsTemplatesDrawer(){
   const T=smsTemplates();

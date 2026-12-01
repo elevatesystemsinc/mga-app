@@ -7,6 +7,8 @@
 // application permission Mail.Send, client credentials stored on the row; the mail goes out of `mailbox`).
 //
 //   POST {tenant, org?, to, subject, text, html?, attachments?: [{filename, content (base64)}]} → {ok, id, from} | {error}
+//   POST {action:'broadcast', tenant, org?, to:[{email, name?}] (≤ 200 a call), subject, text, html?} → {ok, sent, failed, errors:[{to, error}], from, via}
+//        the Communications hub's notices: one message per recipient through the organization's sender (Resend in batches of 100, Graph one by one)
 //
 // Where an organization sends from (comms-setup.sql, mail_settings.mode): 'flagstick' = the house address (fs_settings 'mail',
 // else MAIL_FROM), 'club' = the club's own sender — allowed only while the club's row says share_domain —, 'own' = its own
@@ -48,7 +50,7 @@ Deno.serve(async (req) => {
     const dnsOf = (d: any) => (d?.records || []).map((r: any) => ({ type: r.type, name: r.name, value: r.value, ttl: r.ttl, status: r.status, record: r.record }));
     const house = async () => (await admin.from("fs_settings").select("value").eq("key", "mail").maybeSingle()).data?.value || {};
     // ---- the domain actions (Resend): a club's or an organization's own domain, or Flagstick's house domain
-    if (action) {
+    if (action && action !== "broadcast") {
       const now = new Date().toISOString();
       if (action === "house_domain" || action === "house_status") {
         if (!isAdmin) return json({ error: "Flagstick administrators only" }, 403);
@@ -80,8 +82,12 @@ Deno.serve(async (req) => {
       return json({ error: "Unknown action" });
     }
     const { data: t } = await admin.from("tenants").select("name, login_email").eq("slug", tenant).maybeSingle();
-    const to = String(b.to || "").trim();
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) return json({ error: "Bad address" });
+    const okAddr = (x: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x);
+    const broadcast = action === "broadcast";
+    const tos: string[] = broadcast ? [...new Set((Array.isArray(b.to) ? b.to : []).slice(0, 200).map((x: any) => String((x && x.email) || x || "").trim().toLowerCase()).filter(okAddr))] : [String(b.to || "").trim()];
+    const to = tos[0] || "";
+    if (!broadcast && !okAddr(to)) return json({ error: "Bad address" });
+    if (broadcast && !tos.length) return json({ error: "No valid addresses" });
     // the sender: the organization's own (mode 'own'), the club's when the club shares its domain (mode 'club'), else Flagstick's house address
     const { data: own } = tenant ? await admin.from("mail_settings").select("*").eq("tenant", tenant).eq("org", org).maybeSingle() : { data: null };
     const { data: clubRow } = tenant && org !== "club" ? await admin.from("mail_settings").select("*").eq("tenant", tenant).eq("org", "club").maybeSingle() : { data: own };
@@ -106,12 +112,19 @@ Deno.serve(async (req) => {
         body: new URLSearchParams({ client_id: c.m365_client, client_secret: c.m365_secret, scope: "https://graph.microsoft.com/.default", grant_type: "client_credentials" }) });
       const tj = await tok.json().catch(() => ({}));
       if (!tok.ok || !tj.access_token) return json({ error: "Microsoft 365 sign-in failed: " + (tj.error_description || tj.error || tok.status) });
-      const message = { subject, body: { contentType: html ? "HTML" : "Text", content: html || text }, toRecipients: [{ emailAddress: { address: to } }],
-        from: { emailAddress: { address: c.from_email || c.mailbox, name: fromName } }, replyTo: replyTo ? [{ emailAddress: { address: replyTo } }] : undefined,
-        attachments: atts.map((a) => ({ "@odata.type": "#microsoft.graph.fileAttachment", name: a.filename, contentType: a.filename.endsWith(".pdf") ? "application/pdf" : "application/octet-stream", contentBytes: a.content })) };
-      const r = await fetch(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(c.mailbox)}/sendMail`, { method: "POST", headers: { Authorization: "Bearer " + tj.access_token, "Content-Type": "application/json" }, body: JSON.stringify({ message, saveToSentItems: true }) });
-      if (!r.ok) { const e = await r.json().catch(() => ({})); return json({ error: "Microsoft 365 refused the message: " + (e?.error?.message || r.status) }); }
-      return json({ ok: true, id: "m365", via: "m365", from: c.from_email || c.mailbox, viaClub, house });
+      const fromAddr = c.from_email || c.mailbox;
+      const one = async (addr: string): Promise<string> => {   // "" = sent, else the reason
+        const message = { subject, body: { contentType: html ? "HTML" : "Text", content: html || text }, toRecipients: [{ emailAddress: { address: addr } }],
+          from: { emailAddress: { address: fromAddr, name: fromName } }, replyTo: replyTo ? [{ emailAddress: { address: replyTo } }] : undefined,
+          attachments: atts.map((a) => ({ "@odata.type": "#microsoft.graph.fileAttachment", name: a.filename, contentType: a.filename.endsWith(".pdf") ? "application/pdf" : "application/octet-stream", contentBytes: a.content })) };
+        const r = await fetch(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(c.mailbox)}/sendMail`, { method: "POST", headers: { Authorization: "Bearer " + tj.access_token, "Content-Type": "application/json" }, body: JSON.stringify({ message, saveToSentItems: !broadcast }) });
+        if (!r.ok) { const e = await r.json().catch(() => ({})); return "Microsoft 365 refused the message: " + (e?.error?.message || r.status); }
+        return "";
+      };
+      if (!broadcast) { const err = await one(to); if (err) return json({ error: err }); return json({ ok: true, id: "m365", via: "m365", from: fromAddr, viaClub, house }); }
+      let sent = 0; const errors: any[] = [];
+      for (let i = 0; i < tos.length; i += 4) { const part = tos.slice(i, i + 4); const rs = await Promise.all(part.map((a) => one(a).catch((e) => String(e?.message || e)))); rs.forEach((err, j) => { if (err) errors.push({ to: part[j], error: err }); else sent++; }); }
+      return json({ ok: true, sent, failed: errors.length, errors, via: "m365", from: fromAddr, viaClub, house });
     };
     if (ms?.provider === "m365") return viaM365(ms, false);
     if (H && H.provider === "m365") { const secret = (await integ("flagstick", "club", "m365"))?.data?.secret || ""; return viaM365({ ...H, m365_secret: secret }, true); }
@@ -119,6 +132,14 @@ Deno.serve(async (req) => {
     if (!key) return json({ error: "not configured: add Flagstick's Resend API key under Communications in the portal" });
     const houseFrom = H && H.from_email && (!H.domain || H.domain_status === "verified") ? `${String(H.from_name || "Flagstick").replace(/[<>"]/g, "")} <${H.from_email}>` : (Deno.env.get("MAIL_FROM") || "Flagstick <statements@flagstickhub.com>");
     const from = ms?.from_email ? `${fromName.replace(/[<>"]/g, "")} <${ms.from_email}>` : houseFrom;
+    if (broadcast) {   // Resend's batch endpoint takes up to 100 messages a call
+      let sent = 0; const errors: any[] = [];
+      for (let i = 0; i < tos.length; i += 100) { const part = tos.slice(i, i + 100);
+        const r = await fetch("https://api.resend.com/emails/batch", { method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify(part.map((addr) => ({ from, to: [addr], subject, text, html, reply_to: replyTo }))) });
+        const out = await r.json().catch(() => ({}));
+        if (!r.ok) part.forEach((addr) => errors.push({ to: addr, error: out?.message || ("Mail failed (" + r.status + ")") })); else sent += part.length; }
+      return json({ ok: true, sent, failed: errors.length, errors, via: "resend", from, viaClub });
+    }
     const payload: Record<string, unknown> = { from, to: [to], subject, text, html, reply_to: replyTo, attachments: atts.length ? atts : undefined };
     const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify(payload) });
     const out = await r.json().catch(() => ({}));
