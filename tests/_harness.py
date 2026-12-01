@@ -723,7 +723,7 @@ class FakeDB:
             if act=='house_domain': h=dict(h,domain=b['domain'],domain_id='dom_house',domain_status='pending',dns=dns(b['domain']))
             elif h.get('domain_id'): h=dict(h,domain_status='verified' if self.domain_ok else 'pending',dns=dns(h['domain']))
             S[:]=[x for x in S if x['key']!='mail']; S.append({'key':'mail','value':h,'updated_at':now}); return ok({'ok':True,'house':h})
-        if act and act!='broadcast':
+        if act and act not in ('broadcast','bounces'):
             row=next((x for x in M if x['tenant']==tn and x['org']==org),None)
             if act=='domain_add':
                 d=b['domain'].lower(); patch={'tenant':tn,'org':org,'mode':'own','provider':'resend','domain':d,'domain_id':'dom_'+d,'domain_status':'pending','dns':dns(d),'updated_at':now}
@@ -754,17 +754,30 @@ class FakeDB:
         frm=(ms['from_email'] if ms else (H.get('from_email') or H.get('mailbox')) if house_m365 else ((H.get('from_email') if H.get('from_email') and (not H.get('domain') or H.get('domain_status')=='verified') else 'statements@flagstickhub.com')))
         key_scope=('own' if ms and self._integ_data(tn,'club' if via_club else org,'resend') else 'club' if ms and org!='club' and self._integ_data(tn,'club','resend') else 'house' if self._integ_data('flagstick','club','resend') else 'env')
         via='m365' if (ms and ms.get('provider')=='m365') or house_m365 else 'resend'
+        if act=='bounces':   # the Microsoft 365 mailbox's NDRs: here, an address containing 'ndr' bounced
+            nid=b.get('notice_id'); rows=[x for x in self._rows('notice_recipients') if x['notice_id']==nid]
+            if not rows: return ok({'ok':True,'bounced':0,'checked':0,'via':'m365'})
+            if via!='m365': return ok({'ok':True,'bounced':0,'checked':0,'via':'resend','note':'Bounces for a Resend sender arrive through its webhook'})
+            n=0
+            for x in rows:
+                if 'ndr' in x['email'] and x['status']!='bounced': x.update(status='bounced',error='Undeliverable: '+str(b.get('subject') or 'your message'),updated_at=now); n+=1
+            return ok({'ok':True,'bounced':n,'checked':sum(1 for x in rows if 'ndr' in x['email']),'via':'m365'})
         if act=='broadcast':   # the Communications hub: one message per recipient, each recorded
             tos=[]; 
             for x in (b.get('to') or [])[:200]:
                 e=str((x.get('email') if isinstance(x,dict) else x) or '').strip().lower()
                 if '@' in e and e not in tos: tos.append(e)
             if not tos: return er('No valid addresses')
-            errs=[]
+            errs=[]; nid=b.get('notice_id'); NR=self._rows('notice_recipients')
             for e in tos:
-                if 'bounce' in e: errs.append({'to':e,'error':'Mailbox unavailable'}); continue
-                self.mails.append(dict(b,to=e,resolved_from=frm,via=via,via_club=via_club,resend_key=key_scope,house=house_m365,broadcast=True))
-            return ok({'ok':True,'sent':len(tos)-len(errs),'failed':len(errs),'errors':errs,'via':via,'from':frm,'viaClub':via_club})
+                row={'id':str(uuid.uuid4()),'tenant':tn,'org':org,'notice_id':nid,'email':e,'status':'sent','error':None,'message_id':None,'opens':0,'opened_at':None,'updated_at':now}
+                if 'bounce' in e: errs.append({'to':e,'error':'Mailbox unavailable'}); row.update(status='failed',error='Mailbox unavailable')
+                else:
+                    h=b.get('html'); px=('<img src="https://fake.local/functions/v1/mail-open?n=%s&r=%s" width="1" height="1" alt="">'%(nid,row['id'])) if nid and h else ''
+                    self.mails.append(dict(b,to=e,html=(h.replace('</body>',px+'</body>') if h and px else h),resolved_from=frm,via=via,via_club=via_club,resend_key=key_scope,house=house_m365,broadcast=True))
+                    if via=='resend': row['message_id']='re_'+row['id'][:8]
+                if nid: NR.append(row)
+            return ok({'ok':True,'sent':len(tos)-len(errs),'failed':len(errs),'errors':errs,'via':via,'from':frm,'viaClub':via_club,'tracked':bool(nid)})
         self.mails.append(dict(b,resolved_from=frm,via=via,via_club=via_club,resend_key=key_scope,house=house_m365)); return ok({'ok':True,'id':'m-'+str(len(self.mails)),'via':via,'from':frm,'viaClub':via_club,'house':house_m365})
     # ---- supabase/functions/sms and sms-inbound, in miniature: numbers, verification, consent, sending with the prefix, the routing
     @staticmethod

@@ -22,7 +22,7 @@
    Pictures go to the public bucket `notices` (<tenant>/<org>/<id>.jpg, downscaled to 1200 px) and ride as URLs; local mode embeds them.
    A row per notice in `notices` (notices-setup.sql + notices-channels.sql): channels, subject, the e-mail body, the text, the BAND post,
    the audience, the per-channel results, the signature, who sent it; the log shows a chip per channel and what each one did. */
-const NT={rows:null,loaded:false,loading:false,draft:null}; CACHE_RESETS.push(()=>{ NT.rows=null; NT.loaded=false; });
+const NT={rows:null,loaded:false,loading:false,draft:null,deliv:null,delivAt:0}; CACHE_RESETS.push(()=>{ NT.rows=null; NT.loaded=false; });
 const ntKey=()=>'fs_notices_'+((typeof TENANT!=='undefined'&&TENANT)||'local')+'_'+ORG_ID;
 async function ntLoad(force){ if(NT.loading) return PENDING; if(NT.loaded&&!force) return NT.rows; NT.loaded=true; NT.loading=true;
   try{ if(!acctCloud()){ try{ NT.rows=JSON.parse(localStorage.getItem(ntKey())||'[]'); }catch(_){ NT.rows=[]; } return NT.rows; }
@@ -30,6 +30,15 @@ async function ntLoad(force){ if(NT.loading) return PENDING; if(NT.loaded&&!forc
 async function ntSaveRow(row){ row=Object.assign({id:uid(),org:ORG_ID,created_at:new Date().toISOString()},row);
   if(!acctCloud()){ NT.rows=[row].concat(NT.rows||[]); try{ localStorage.setItem(ntKey(),JSON.stringify(NT.rows.slice(0,200))); }catch(_){} return row; }
   const {data,error}=await sb.from('notices').insert(trow(row)).select('*'); if(error){ toast('The notice went out but could not be logged: '+error.message); return row; } NT.rows=[data&&data[0]||row].concat(NT.rows||[]); return data&&data[0]||row; }
+/* ---------- delivery tracking (notice-tracking.sql): a row per recipient — sent · failed · delivered · bounced · complained, opens ---------- */
+const ntDelivOn=()=>typeof acctCloud==='function'&&acctCloud();
+async function ntDelivLoad(force){ if(!ntDelivOn()){ NT.deliv=NT.deliv||{}; return NT.deliv; } if(NT.deliv&&!force&&Date.now()-NT.delivAt<15000) return NT.deliv;
+  const r=await selectAll(tq(sb.from('notice_recipients').select('notice_id,status,opens')).eq('org',ORG_ID)); const D={}; (r.error?[]:(r.data||[])).forEach(x=>{ const d=D[x.notice_id]||(D[x.notice_id]={n:0,sent:0,failed:0,delivered:0,bounced:0,complained:0,opened:0}); d.n++; d[x.status]=(d[x.status]||0)+1; if(x.opens>0) d.opened++; }); NT.deliv=D; NT.delivAt=Date.now(); return D; }
+const ntDeliv=x=>(NT.deliv||{})[x.id]||null;
+/* the words for one notice: what the mailer took, what came back */
+function ntDelivText(d,R){ if(!d||!d.n) return R&&R.email?`<b>${R.email.sent||0}</b> e-mailed${R.email.failed?` · <span class="neg">${R.email.failed} failed</span>`:''}`:'';
+  const ok=d.n-d.failed, bad=d.bounced+d.complained; const parts=[`<b>${ok}</b> e-mailed`]; if(d.delivered) parts.push(`<b>${d.delivered}</b> delivered`); if(bad) parts.push(`<span class="neg">${bad} bounced</span>`); if(d.failed) parts.push(`<span class="neg">${d.failed} refused</span>`); if(d.opened) parts.push(`<b>${d.opened}</b> opened`); return parts.join(' · '); }
+async function ntDelivRows(x){ if(!ntDelivOn()) return []; const r=await selectAll(tq(sb.from('notice_recipients').select('*')).eq('notice_id',x.id).order('email')); return r.error?[]:(r.data||[]); }
 /* ---------- who is sending: the signed-in login → the directory → the board seat ---------- */
 function mySignature(){ const email=(typeof whoAmI==='function'?whoAmI():'')||''; const p=persons().find(x=>String(x.email||'').toLowerCase()===email.toLowerCase())||null;
   const seats=(db.board||[]).filter(b=>p&&b.memberId===p.id).map(b=>b.role).filter(Boolean);
@@ -84,10 +93,10 @@ const ntChips=x=>ntChannels(x).map(c=>`<span class="chip ${c==='email'?'navy':c=
 function ntNewDraft(seed){ const A=ntAudiences(); return Object.assign({ch:{email:true,sms:false,band:false},subject:'',html:'',sms:'',band:'',push:true,aud:'all',tid:(A.tournaments[0]||{}).id||'',picked:[],sig:mySignature(),withSig:true},seed||{}); }
 function vNotices(m){
   if(KEYMODE){ go('dash'); return; }
-  if(!NT.loaded){ ntLoad().then(()=>render()); } if(!BAND.loaded){ bandLoad().then(()=>render()); } if(typeof SMS!=='undefined'&&!SMS.loaded){ smsLoad().then(()=>render()); }
+  if(!NT.loaded){ ntLoad().then(()=>render()); } if(!BAND.loaded){ bandLoad().then(()=>render()); } if(!NT.deliv&&ntDelivOn()){ ntDelivLoad().then(()=>render()); } if(typeof SMS!=='undefined'&&!SMS.loaded){ smsLoad().then(()=>render()); }
   if(NT.draft) return ntComposer(m);
   const rows=NT.rows||[], A=ntAudiences(), {n:num}=typeof smsNumberInUse==='function'?smsNumberInUse():{n:null};
-  const sum=x=>{ const R=x.results||{}; const parts=[]; if(R.email||ntChannels(x).includes('email')&&!x.results) parts.push(`<b>${(R.email||x).sent||0}</b> e-mailed${(R.email||x).failed?` · <span class="neg">${(R.email||x).failed} failed</span>`:''}`); if(R.sms) parts.push(`<b>${R.sms.sent||0}</b> texted${R.sms.skipped?` · ${R.sms.skipped} skipped`:''}${R.sms.failed?` · <span class="neg">${R.sms.failed} failed</span>`:''}`); if(R.band) parts.push(R.band.post_key?`posted to <b>${esc(R.band.band_name||'BAND')}</b>`:`<span class="neg">BAND failed</span>`); return parts.join('<br>')||`<b>${x.sent||0}</b> sent`; };
+  const sum=x=>{ const R=x.results||{}; const parts=[]; const d=ntDeliv(x); if(d&&d.n) parts.push(ntDelivText(d,R)); else if(R.email||ntChannels(x).includes('email')&&!x.results) parts.push(`<b>${(R.email||x).sent||0}</b> e-mailed${(R.email||x).failed?` · <span class="neg">${(R.email||x).failed} failed</span>`:''}`); if(R.sms) parts.push(`<b>${R.sms.sent||0}</b> texted${R.sms.skipped?` · ${R.sms.skipped} skipped`:''}${R.sms.failed?` · <span class="neg">${R.sms.failed} failed</span>`:''}`); if(R.band) parts.push(R.band.post_key?`posted to <b>${esc(R.band.band_name||'BAND')}</b>`:`<span class="neg">BAND failed</span>`); return parts.join('<br>')||`<b>${x.sent||0}</b> sent`; };
   const row=x=>`<div class="tr click" data-nt="${esc(x.id)}" style="grid-template-columns:120px minmax(0,2fr) minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr)"><span>${ntChips(x)}</span><div class="cell2"><b>${esc(x.subject||(x.sms_text||x.text||'').slice(0,60)||'(no subject)')}</b><small>${esc(mailText(x.html||x.text||x.sms_text||'').slice(0,90))}</small></div><span style="font-size:13px">${esc((x.audience&&x.audience.label)||'')}</span><span style="font-size:13px">${sum(x)}</span><div class="cell2"><small>${esc(x.sent_name||x.sent_by||'')}</small><small>${fwhen(x.created_at)}</small></div></div>`;
   m.innerHTML=head('Communications hub',`Notices to the membership of ${esc(db.name)} — by e-mail in the organization’s look, by text from its number${bandOn()?', on its band':''}.`,btn('Send new notice','ntNew','pri',I.plus))+
     `<div class="grid g4" style="margin-bottom:16px">${kpi('Reachable by e-mail',String(A.withMail.length),'members with an address')}${kpi('Texts',num?smsPretty(num.number):'—',num?'the number in use':'no verified number yet')}${kpi('BAND',bandOn()?esc(BAND.st.band_name):'—',bandOn()?'the band notices post to':BAND.st&&BAND.st.connected?'no band picked yet':'not connected (Settings → Communications)')}${kpi('Sent',String(rows.length),'notices on record')}</div>
@@ -104,7 +113,14 @@ function ntView(x){ if(!x) return; const ch=ntChannels(x), R=x.results||{};
       ${ch.includes('email')||x.html?`<p class="lbl" style="margin:0 0 6px">E-mail${R.email?` · ${R.email.sent||0} sent${R.email.failed?' · '+R.email.failed+' failed':''}`:''}</p><iframe style="width:100%;height:46vh;border:1px solid var(--line);border-radius:10px;background:#F4F0E6" srcdoc="${esc(mailHTML({title:x.subject,html:x.html,signature:x.signature}))}"></iframe>`:''}
       ${ch.includes('sms')||x.sms_text?`<p class="lbl" style="margin:12px 0 6px">Text message${R.sms?` · ${R.sms.sent||0} sent${R.sms.skipped?' · '+R.sms.skipped+' skipped (no consent)':''}${R.sms.failed?' · '+R.sms.failed+' failed':''}`:''}</p><div class="card pad" style="background:var(--ivory);white-space:pre-wrap">${esc(x.sms_text||x.text||'')}</div>`:''}
       ${ch.includes('band')||x.band_text?`<p class="lbl" style="margin:12px 0 6px">BAND${R.band?(R.band.post_key?` · posted to ${esc(R.band.band_name||'')}`:` · <span class="neg">${esc(R.band.error||'failed')}</span>`):''}</p><div class="card pad" style="background:var(--ivory);white-space:pre-wrap">${esc(x.band_text||'')}</div>`:''}
-      ${errs.length?`<p class="hint neg">Failed: ${errs.map(e=>esc((e.to||'')+' — '+(e.error||''))).join('; ')}</p>`:''}`,
+      ${errs.length?`<p class="hint neg">Failed: ${errs.map(e=>esc((e.to||'')+' — '+(e.error||''))).join('; ')}</p>`:''}
+      ${ch.includes('email')&&ntDelivOn()?`<div class="card pad" style="margin-top:14px" id="ntDv"><div class="cardhead" style="padding:0 0 8px"><div><h2 class="h2" style="font-size:17px">Delivery</h2><span class="muted" id="ntDvSum">Loading…</span></div><div class="actions"><button class="btn sm" id="ntDvBounce">Check for bounces</button></div></div><div id="ntDvList" class="mini" style="max-height:34vh;overflow:auto"></div><p class="hint" style="margin-top:8px">E-mailed = handed to the mailer. Bounced = the mailer or the receiving server sent it back (Microsoft 365 reports these to the sending mailbox; Check for bounces reads them). Delivered is confirmed only on Resend. Opened counts the pictures loaded — mail apps that block images never show here, so it is a floor.</p></div>`:''}`,
+    wire:r=>{ if(!ch.includes('email')||!ntDelivOn()) return; const paint=async()=>{ const rows=await ntDelivRows(x); const d={n:rows.length,failed:0,delivered:0,bounced:0,complained:0,opened:0}; rows.forEach(y=>{ d[y.status]=(d[y.status]||0)+1; if(y.opens>0) d.opened++; });
+        const S=r.querySelector('#ntDvSum'), L=r.querySelector('#ntDvList'); if(!S) return; S.innerHTML=rows.length?ntDelivText(d,x.results):'No per-recipient record for this one (sent before tracking was on).';
+        const word={sent:['Sent',''],delivered:['Delivered','ok'],bounced:['Bounced','warn'],failed:['Refused','warn'],complained:['Marked as spam','warn']};
+        L.innerHTML=rows.map(y=>{ const w=word[y.status]||[y.status,'']; const who=persons().find(p=>String(p.email||'').toLowerCase()===y.email)||null; return `<div class="mr" style="grid-template-columns:minmax(0,1.4fr) minmax(0,1.6fr) auto auto"><span>${esc(who?memberName(who):'')}</span><span class="muted" style="overflow:hidden;text-overflow:ellipsis">${esc(y.email)}</span><span class="muted" style="font-size:12px">${y.opens>0?'opened'+(y.opens>1?' ×'+y.opens:''):''}</span><span><span class="chip ${w[1]}" title="${esc(y.error||'')}">${w[0]}</span></span></div>`; }).join('');
+        if(NT.deliv){ NT.deliv[x.id]=d; } };
+      paint(); const bb=r.querySelector('#ntDvBounce'); if(bb) bb.onclick=async()=>{ bb.disabled=true; bb.textContent='Checking…'; const out=await fnCall('mail',{tenant:TENANT,org:ORG_ID,action:'bounces',notice_id:x.id}); bb.disabled=false; bb.textContent='Check for bounces'; if(out.error){ toast(out.error); return; } toast(out.note?out.note:`${out.bounced} new bounce${out.bounced===1?'':'s'} · ${out.checked} report${out.checked===1?'':'s'} in the mailbox`); await paint(); NT.delivAt=0; }; },
     save:()=>{ NT.draft=ntNewDraft({ch:{email:ch.includes('email'),sms:ch.includes('sms'),band:ch.includes('band')},subject:x.subject||'',html:x.html||'',sms:x.sms_text||(ch.includes('sms')?x.text:'')||'',band:x.band_text||'',withSig:!!x.signature}); render(); }}); }
 /* ---------- the composer: one column, three cards — who and how, the e-mail, then a box per extra channel; the draft survives every render (NT.draft) ---------- */
 function ntComposer(m){ const d=NT.draft, A=ntAudiences(); const opt=()=>({tid:d.tid,picked:d.picked});
@@ -177,14 +193,15 @@ function ntComposer(m){ const d=NT.draft, A=ntAudiences(); const opt=()=>({tid:d
     const what=[d.ch.email?`e-mail ${to.length} ${to.length===1?'person':'people'}`:'',d.ch.sms?`text ${tx.to.length}`:'',d.ch.band?`post in ${BAND.st.band_name}`:''].filter(Boolean).join(', ');
     if(!confirm(`Send “${b.subject||b.sms.slice(0,40)}” — ${what}?`)) return;
     const btn=$('ntSend'); btn.disabled=true; btn.textContent='Sending…';
-    const R={}; let failedAll=[];
-    if(d.ch.email){ const r=await mailBroadcast(to,b); R.email={sent:r.sent||0,failed:r.failed||0,errors:(r.errors||[]).slice(0,50),from:r.from||''}; if(r.error&&!r.sent) failedAll.push('e-mail: '+r.error); }
+    const R={}; let failedAll=[]; const nid=uid();
+    if(d.ch.email){ const r=await mailBroadcast(to,b,nid); R.email={sent:r.sent||0,failed:r.failed||0,errors:(r.errors||[]).slice(0,50),from:r.from||''}; if(r.error&&!r.sent) failedAll.push('e-mail: '+r.error); }
     if(d.ch.sms){ const r=await smsFn({action:'send',to:tx.to,body:b.sms}); R.sms=r.error?{sent:0,failed:tx.to.length,error:r.error}:{sent:r.sent||0,skipped:(r.skipped||0)+tx.noConsent,failed:r.failed||0}; if(r.error) failedAll.push('text: '+r.error); }
     if(d.ch.band){ const r=await bandFn({action:'post',content:b.band,do_push:d.push}); R.band=r.error?{error:r.error,band_name:BAND.st.band_name}:{post_key:r.post_key,band_key:r.band_key,band_name:r.band_name||BAND.st.band_name}; if(r.error) failedAll.push('BAND: '+r.error); }
     btn.disabled=false; btn.textContent='Send';
     const nothingWent=!(R.email&&R.email.sent)&&!(R.sms&&R.sms.sent)&&!(R.band&&R.band.post_key); if(nothingWent){ toast(failedAll[0]||'Nothing went out'); return; }
-    const row=await ntSaveRow({kind:chs.join('+'),channels:chs,subject:b.subject||b.sms.slice(0,80),html:d.ch.email?b.body:null,text:d.ch.email?b.text:null,sms_text:d.ch.sms?b.sms:null,band_text:d.ch.band?b.band:null,results:R,
+    const row=await ntSaveRow({id:nid,kind:chs.join('+'),channels:chs,subject:b.subject||b.sms.slice(0,80),html:d.ch.email?b.body:null,text:d.ch.email?b.text:null,sms_text:d.ch.sms?b.sms:null,band_text:d.ch.band?b.band:null,results:R,
       audience:{kind:d.aud,label:ntAudienceLabel(d.aud,opt())},to_count:Math.max(to.length,tx.to.length,d.ch.band?1:0),sent:(R.email?R.email.sent:0)+(R.sms?R.sms.sent:0)+(R.band&&R.band.post_key?1:0),failed:(R.email?R.email.failed:0)+(R.sms?R.sms.failed:0)+(R.band&&R.band.error?1:0),errors:R.email?R.email.errors:null,signature:b.sig,sent_by:whoAmI(),sent_name:(b.sig&&b.sig.name)||mySignature().name});
+    NT.delivAt=0; NT.deliv=null;
     toast([R.email?`${R.email.sent} e-mailed${R.email.failed?' · '+R.email.failed+' failed':''}`:'',R.sms?`${R.sms.sent} texted${R.sms.skipped?' · '+R.sms.skipped+' skipped':''}`:'',R.band?(R.band.post_key?'posted to '+R.band.band_name:'BAND failed'):''].filter(Boolean).join(' · '));
     NT.draft=null; render(); if(failedAll.length||(R.email&&R.email.failed)) ntView(row); };
 }
@@ -194,9 +211,9 @@ function ntSignatureDrawer(d,after){ const s=d.sig||{};
     body:`<p class="hint" style="margin:0 0 10px">Taken from your record on the directory and your seat on the Board page. Change it here for this message.</p>${field('Name','ntSN',s.name||'',{ph:'Pat Prez'})}${field('Title','ntST',s.title||'',{ph:'President'})}${field('Phone','ntSP',s.phone||'',{ph:'(806) 500-5222'})}${field('E-mail','ntSE',s.email||'')}<p class="hint">Signed as: <b>${esc(s.name||'—')}</b>${s.title?', '+esc(s.title):''}, ${esc(db.name)}</p>`,
     save:()=>{ d.sig={name:fv('ntSN').trim(),title:fv('ntST').trim(),phone:fv('ntSP').trim(),email:fv('ntSE').trim(),org:db.name}; if(d.sig.name) d.withSig=true; const c=$('ntWithSig'); if(c) c.checked=d.withSig; after&&after(); }}); }
 /* one call per chunk of recipients; the mail function sends one message each through the organization's sender */
-async function mailBroadcast(to,b){ if(!acctCloud()||!sb.functions){ return {sent:to.length,failed:0,local:true}; }
+async function mailBroadcast(to,b,noticeId){ if(!acctCloud()||!sb.functions){ return {sent:to.length,failed:0,local:true}; }
   let sent=0, failed=0, errors=[], from='', lastErr='';
-  for(let i=0;i<to.length;i+=60){ const chunk=to.slice(i,i+60); const r=await fnCall('mail',{tenant:TENANT,org:ORG_ID,action:'broadcast',to:chunk,subject:b.subject,text:b.text,html:b.html});
+  for(let i=0;i<to.length;i+=60){ const chunk=to.slice(i,i+60); const r=await fnCall('mail',{tenant:TENANT,org:ORG_ID,action:'broadcast',to:chunk,subject:b.subject,text:b.text,html:b.html,notice_id:noticeId||null});
     if(r.error&&r.sent==null){ failed+=chunk.length; errors.push({to:chunk.length+' recipients',error:r.error}); lastErr=r.error; continue; }
     sent+=r.sent||0; failed+=r.failed||0; errors=errors.concat(r.errors||[]); from=r.from||from; }
   return {sent,failed,errors,from,error:lastErr}; }

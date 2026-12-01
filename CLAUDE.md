@@ -644,6 +644,7 @@ the app (`docs/tenancy.md`): `flagstickhub.com` and `www` point at wherever this
 | `golf_side` (event_id, group_id, tenant, data, v, by) + RPC `golf_side_get(event, code)`, `golf_side_put(event, code, data, rev)` | a group's own side game on the scoring page (`side-setup.sql`): the cart's wolf, CAS on `v`, the hub reads it. |
 | `signup_share` (tid, tenant, org, token, status, doc), `signup_entries` (id, tenant, org, tid, players, need, answers, note, at) + RPC `signup_get(p_token)`, `signup_submit(p_token,p_players,p_need,p_answers,p_note)`, `hub_key_signup`, `hub_key_signup_entries` | player registration (`signup-setup.sql`): the share row is what the page shows (names only); an entry is a team the hub takes into the field and clears. |
 | `member_reg` (tenant, org, status, doc), `member_reg_entries` (id, tenant, org, person_id, data, status, note, at, decided_*) + RPC `mreg_get(tenant, org)`, `mreg_unlock(tenant, org, person, proof)`, `mreg_submit(tenant, org, person, proof, data)`, `mreg_approve(id)` | new member registration (`member-reg-setup.sql`): the page's copy (the roster as names only), the registrations waiting for the board; the proof (e-mail or mobile on file) is checked in SQL, and approval writes the directory in SQL because a board login may not change records itself. |
+| `notice_recipients` (notice_id, email, status, error, message_id, opens, opened_at) | delivery tracking for the Communications hub (`notice-tracking.sql`); written by `mail` (broadcast / bounces), `mail-open` (the pixel) and `mail-events` (Resend's webhook). |
 | `survey_share` (sid, tenant, org, token, status, doc), `survey_responses` (id, tenant, org, sid, answers, day) + RPC `survey_get(p_token)`, `survey_submit(p_token,p_answers)`, `hub_key_survey`, `hub_key_survey_results` | surveys (`survey-setup.sql`): the share row is what the public page shows; a response is answers + the **day** only — no user, e-mail, IP or device, ever. |
 | `acct_items`, `acct_statements` + `can_staff(p_tenant)` | member accounts & billing (`billing-setup.sql`): the club's ledger, staff only. |
 | `member_users`, `tenants.stripe_account/stripe_status` + RPC `member_me(p_tenant)`, `member_autopay_off(p_tenant)` | the member portal and online payments (`member-setup.sql`); Edge Functions `mail`, `stripe`, `stripe-webhook`. |
@@ -1522,6 +1523,21 @@ groups, printed scorecards — the printed cards include a live-scoring QR that 
   allowed in Golf Club only; posts in `fdb.band_posts`), provider 'band' in `_integ`. `tests/test_notices.py` runs the connect through the
   popup message, the pick, and a notice on all three channels. Not built: BAND's photo upload (the post is text; pictures stay in the e-mail),
   a refresh of the token (BAND documents none), reading replies from the band.
+- **Delivery tracking on the Communications hub (Dec 1, 2026; the owner: "some kind of email tracking to see how many have been delivered, how
+  many got rejected, etc."):** `notice-tracking.sql` (applied) — table **`notice_recipients`** (one row per recipient of a notice's e-mail:
+  status sent · failed · delivered · bounced · complained, `error`, Resend's `message_id`, `opens` / `opened_at`; RLS `can_org` to read, the
+  functions write). The hub names the notice before sending (`nid` in `ntComposer`, `mailBroadcast(to,b,noticeId)` → `notice_id`); the `mail`
+  function's `broadcast` inserts the rows, puts a **tracking pixel** in every message (`mail-open?n=<notice>&r=<row>`, the `mail-open` function,
+  no JWT: a 1×1 GIF that counts the open — a floor, since mail apps that block pictures never load it), keeps Resend's message ids, and marks
+  refusals `failed`. **Bounces**: a Resend sender's come through **`mail-events`** (no JWT; Resend's Svix-signed webhook — the secret is
+  `fs_settings` 'mail'.`resend_webhook_secret` or `RESEND_WEBHOOK_SECRET`; email.delivered / bounced / complained / opened by message id); a
+  Microsoft 365 sender's are non-delivery reports in the sending mailbox — the `mail` function's **`bounces`** action
+  `{tenant, org, notice_id}` reads the inbox since the notice went out through Graph (**the Azure app needs the application permission
+  Mail.Read** with admin consent, on top of Mail.Send), matches the addresses in "Undeliverable…" reports to the notice's recipients and marks
+  them bounced. notices.js: `ntDelivLoad` (aggregates per notice for the log line: "48 e-mailed · 2 bounced · 19 opened", `ntDelivText`),
+  `ntDelivRows` + the **Delivery** card on a read-again (every recipient with a chip and their opens, **Check for bounces**). Delivered is
+  confirmed only on Resend; on Microsoft 365 the figures are handed-to-the-mailer minus what came back. The fake: broadcast rows with the
+  pixel, `bounces` marks an address containing "ndr"; `tests/test_notices.py` covers the rows, the panel, a bounce and the log line.
 - **API keys entered in the software (Dec 1, 2026; the owner: "all the email integrations for Flagstick and for each MGA hub or club itself
   needs the ability to throw API keys into the software itself… I also don't want to set up render variables for every single club whenever
   they onboard"):** `integrations-setup.sql` (applied) — table **`integrations`** (scope `'flagstick'` | a tenant slug, org, provider
