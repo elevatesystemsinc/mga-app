@@ -136,6 +136,7 @@ python3 tests/test_allow.py   # a game at 90% with its skins at 85%: the day's a
 python3 tests/test_memreg.py  # new member registration against the fake: Settings on, the public page, a roster name unlocked by the e-mail on file (the wrong one refused), a new person, approve (directory, membership, dues, consent, the BAND text), decline, off
 python3 tests/test_notices.py # the Communications hub against the fake: the composer, the signature from the board seat, the audiences, the branded preview, a broadcast, the log; the Settings tab; the club hub
 python3 tests/test_site.py    # the organization's website against the fake: Settings → Website (host, welcome, a document upload, an extra date, on), the org_sites row (board as names and roles, events with an open sign-up link, no members), the public page on desktop and a phone, site_by_host, Members on → names only, off
+python3 tests/test_site_server.py # the site server for an organization's own domain: the branded title / icons / Open Graph tags, /site-icon.png, Flagstick hosts untouched, the rewrite
 git add -A && git commit && git push origin main  # Render deploys main to app.wcccmga.org
 ```
 Tests need `pip install playwright && playwright install chromium` and `cd tests && npm i xlsx@0.18.5`.
@@ -892,7 +893,21 @@ the filled board seats, and the calendar = the tournaments + **the organization'
 kind `golf`, with `formatSummary`) + the extra dates. **The About box is the one piece the board writes** (Settings → Website, "About the MGA", the main copy
 on Home); until then `spDefaultAbout` says only where the organization plays and what is on the calendar — it claims nothing (the first default's "ends
 with awards and a banquet" was wrong for the MGA). The hub's global `.t` (tables) and `.empty` classes leak into any public page — the grid uses `tn` /
-`st-mm-none`. Off → "This website is not published". **A bare domain works too** (the owner pointed wcccmga.org at the `mga-hub` Render site and saw "No club at this
+`st-mm-none`. **The fourth cut (the owner, Dec 1: "only going to a Flagstick Hub domain should pop out Flagstick Hub… the Walnut Creek Men's Golf
+Association logo… the little app icon at the top of Chrome"; "the calendar should only show events for the year being displayed"; "upcoming
+events that show the next 3 events above the calendar… on the home page as well"; "an easy place for people to register for the next events…
+without having to dig into the calendar"):** the Season tab shows the page's year only (no other year's rows); **Upcoming events** = the next three
+from today whatever the year, on Home (always there — an empty state names the year being set) and above the grid on Season; the **Registration is
+open** strip (`.st-regs`: every tournament with `regOpen`, a Register button each) sits under the hero on Home and above the grid on Season.
+**The tab is the organization's on its own domain**: `siteBrandTab(name, logo)` (site.js) swaps the favicon / touch icon for the brand logo and the
+title for the name on the website, and `render()` does the same for the hub on a club's own host (`ownDomain()`: not under BASE_DOMAIN) — a Flagstick
+host keeps Flagstick. **Link previews** (a text message's card) are read from the HTML before any script runs, so a static site cannot brand them:
+**`server/site-server.js`** (Node built-ins only; `render.yaml` service `flagstick-sites`) serves the same built files and, for a host not under
+BASE_DOMAIN, asks `site_by_host` (REST, anon key read from config.js, cached a minute) and rewrites `<title>`, the icons and the Open Graph tags to
+the organization — the logo at `/site-icon.png` (decoded from `doc.brand`); every other path is the static site's `/* → index.html`.
+`tests/test_site_server.py` runs it with a stubbed lookup. To use it: create the web service from the blueprint (or by hand: Node, start
+`node server/site-server.js`, no build), add the club's domain under its custom domains and point the DNS CNAME at that service instead of mga-hub.
+Off → "This website is not published". **A bare domain works too** (the owner pointed wcccmga.org at the `mga-hub` Render site and saw "No club at this
 address"): boot's no-tenant path asks `siteByHostPage()` → `site_by_host(TENANT_HINT)` first and renders the website when a row claims the host (www
 and the bare name match each other in SQL). **The hosting, checked against live DNS on Dec 1, 2026:** `mga-app.onrender.com` serves app.wcccmga.org,
 `mga-hub.onrender.com` serves hub.wcccmga.org and the wildcard `*.flagstickhub.com` (wccc., app., every client), `promotional-site.onrender.com`

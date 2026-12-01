@@ -163,6 +163,7 @@ function renderInner(){
   const lock=!o||isClub();
   $('brandName').textContent=lock?clubName:(o.name||o.short); $('brandSub').textContent=lock?(o?(typeof isNonprofit==='function'&&isNonprofit()?'Nonprofit hub':'Club hub'):'Choose a hub'):clubName;
   $('topName').textContent=title; document.title=(o?(isClub()?clubName:orgShort()+' · '+clubName):clubName)+' · Flagstick';
+  if(typeof ownDomain==='function'&&ownDomain()&&o) siteBrandTab(o?(isClub()?clubName:orgShort()+' · '+clubName):clubName,typeof brandLogo==='function'?brandLogo():null);   // a club's own domain shows the club, not Flagstick, on the tab
   const lc=$('loginClub'); if(lc) lc.textContent=TENANT_INFO&&TENANT_INFO.name||clubName;   // the sign-in card names the tenant, even before its document is open
   if(!db){ $('nav').innerHTML=''; $('seasonBox').hidden=true; (setupNeeded?vSetup:SCOPED&&cloudReady&&(ORG_ID==='club'||!allowedOrg(ORG_ID))?vNotYours:vPicker)($('main')); return; }
   if(!isClub()&&!hasModule(db.kind==='group'?'groups':'associations')){ $('nav').innerHTML=''; $('seasonBox').hidden=true; vLocked($('main'),db.kind); return; }
