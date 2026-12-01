@@ -26,7 +26,7 @@ async def main():
     pg=await c.new_page(); errs=[]; pg.on('pageerror',lambda e:errs.append(str(e)))
     await pg.goto(page('index.html')+'?portal=1'); await pg.wait_for_function("()=>PS.tenants&&PS.tenants.length&&OF.loaded",timeout=15000); await pg.wait_for_timeout(300)
     r=await pg.evaluate("()=>({nav:[...document.querySelectorAll('#nav [data-pv]')].map(b=>b.dataset.pv),secs:[...document.querySelectorAll('#nav .navsec span')].map(s=>s.textContent),cat:OF.catalog.length})")
-    bad+=check('the rail: Sales · Clients · Library · Flagstick, the office loaded with the catalog',r['nav']==['pipeline','estimates','clients','contracts','invoices','courses','catalog','team','activity','profile'] and r['secs']==['Sales','Clients','Library','Flagstick'] and r['cat']==2 and not errs,r,errs)
+    bad+=check('the rail: Sales · Clients · Library · Flagstick, the office loaded with the catalog',r['nav']==['pipeline','estimates','clients','contracts','invoices','courses','catalog','comms','team','activity','profile'] and r['secs']==['Sales','Clients','Library','Flagstick'] and r['cat']==2 and not errs,r,errs)
     # ---- 1. the pipeline
     await pg.evaluate("()=>{ document.querySelector('[data-pv=pipeline]').click(); }"); await pg.wait_for_timeout(200)
     await pg.evaluate("""()=>{ document.getElementById('ofNewLead').click(); olC.value='Shady Valley Country Club'; olT.value='Club management for 2027'; olN.value='Pat Pro'; olE.value='pat@shadyvalley.org'; olCity.value='Arlington'; olSt.value='TX'; olR.value='799'; olOne.value='1500'; olH.value='18'; olM.value='450'; olSys.value='Club Essentials'; olTitle.value='General manager'; document.querySelector('[data-olm=club]').checked=true; document.getElementById('dSave').click(); }""")

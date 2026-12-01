@@ -89,8 +89,10 @@ function cycleFor(c,k){ const step=freqMonths(c.frequency), day=+c.billing_day||
   return {k,step,startMi,endMi,period:periodOf(startMi),invoiceDate,generateDate,dueDate,serviceStart:dateFromMonthIx(startMi,1),periodStart:isoOf(dateFromMonthIx(startMi,day)),periodEnd:isoOf(new Date(dateFromMonthIx(endMi,day).getTime()-DAY_MS)),label:serviceLabel(startMi,step),factor,years}; }
 const kForNow=(c,now)=>Math.floor((monthIx(now)-monthIx(anchorOf(c)))/freqMonths(c.frequency));
 const pastEnd=(c,cy)=>!!c.end_on&&cy.serviceStart.getTime()>new Date(c.end_on+'T12:00:00Z').getTime();
-/* the cycle due to be billed now: its generate date has come, it is not past the end, not yet billed */
-function billableCycle(c,now){ now=now||new Date(); const k0=kForNow(c,now), cands=[]; for(const k of [k0+1,k0,k0-1,k0-2]){ if(k<0) continue; const cy=cycleFor(c,k); if(cy.generateDate.getTime()>now.getTime()) continue; if(pastEnd(c,cy)) continue; cands.push(cy); } cands.sort((a,b)=>b.startMi-a.startMi); return cands[0]||null; }
+/* the cycle due to be billed now: its generate date has come, it is not past the end, not yet billed — the EARLIEST such cycle,
+   so a contract activated after its start date bills every period from the start, oldest first (the PSA bills the latest; a club
+   subscribed from Nov 1 and set up on Dec 1 owes November too) */
+function billableCycle(c,now){ now=now||new Date(); const k0=kForNow(c,now), cands=[]; for(let k=Math.max(0,k0-24);k<=k0+1;k++){ const cy=cycleFor(c,k); if(cy.generateDate.getTime()>now.getTime()) continue; if(pastEnd(c,cy)) continue; if(periodCovered(c,cy.period)) continue; cands.push(cy); } cands.sort((a,b)=>a.startMi-b.startMi); return cands[0]||null; }
 const invoicedPeriods=c=>new Set(OF.invoices.filter(i=>i.contract_id===c.id&&i.status!=='void'&&i.period).map(i=>i.period));
 function periodCovered(c,period){ if(invoicedPeriods(c).has(period)) return true; const lip=c.last_period?String(c.last_period):null; return !!lip&&period<=lip; }
 /* the next invoice for the record, skipping covered periods */
@@ -117,8 +119,8 @@ async function genInvoice(c,cy,o={}){
 /* every active contract whose cycle is due: generate (auto) or leave for the Contracts page (review) */
 async function ofRunBilling(o={}){
   const mode=(ofSettings().billing||{}).mode||'auto'; let made=0, due=0; const now=new Date();
-  for(const c of OF.contracts.slice()){ const cy=billableNow(c); if(!cy) continue; due++;
-    if(mode==='auto'&&now.getTime()>=cy.invoiceDate.getTime()){ try{ const r=await genInvoice(c,cy,{auto:true}); if(r&&!r.already) made++; }catch(e){ if(!o.quiet) ofErr(e); } } }
+  for(const c of OF.contracts.slice()){ for(let guard=0;guard<36;guard++){ const cy=billableNow(c); if(!cy) break; due++;
+      if(mode==='auto'&&now.getTime()>=cy.invoiceDate.getTime()){ try{ const r=await genInvoice(c,cy,{auto:true}); if(r&&!r.already) made++; else break; }catch(e){ if(!o.quiet) ofErr(e); break; } } else break; } }
   if(!o.quiet) toast(made?made+' invoice'+(made===1?'':'s')+' generated':due?due+' due — in review mode they wait for Generate':'Nothing to bill');
   return {made,due};
 }

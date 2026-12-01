@@ -1,0 +1,165 @@
+"""Communications against the fake (comms-setup.sql, the sms / sms-inbound / mail functions in miniature).
+Run: python3 tests/test_comms.py
+Checks: the Communications page on the club hub (e-mail from Flagstick by default); the club verifies its own domain
+through Flagstick's mailer (DNS records → verified) and allows its organizations to use it; the MGA picks the club's
+domain and its mail resolves to the club's sender with the MGA's name — and falls back to Flagstick once the club turns
+the consent off; texting: the club buys a number, submits the verification, it is approved; the directory editor's
+Texts OK records consent; a send goes to the consented members only, prefixed with the organization's name; the MGA
+texts from the club's number with its own prefix; a reply is routed to the organization that last texted the phone and
+answered from the thread; STOP opts the phone out and the next send skips it; a club with no number of its own texts
+from the house number; an unknown phone lands in Flagstick's inbox and is routed by hand; a phone two clubs know gets
+the prompt and a digit routes it; the member turns texts on from the portal."""
+import asyncio,sys,json
+from playwright.async_api import async_playwright
+from _harness import FakeDB,cloud,page
+def check(label,ok,r,errs=None):
+    print(('OK  ' if ok else 'FAIL'),label,r,errs or ''); return 0 if ok else 1
+def club_doc(name,short,members,orgs):
+    return {'v':2,'id':'club','kind':'club','name':name,'short':short,'members':members,'orgs':orgs,'activeSeason':'2026','seasons':{'2026':{}},'tournaments':[],'_rev':2,'_w':'x','_at':1}
+def org_doc(id,name,short,ids):
+    return {'v':2,'id':id,'kind':'association','name':name,'short':short,'memberships':[{'id':i,'status':'Active','joined':'2026-01-01'} for i in ids],'activeSeason':'2026','seasons':{'2026':{}},'tournaments':[{'id':'t1','name':'Member-Member','season':'2026','days':2,'startDate':'2026-10-02','field':[{'id':'f1','memberId':'p1','team':1},{'id':'f2','memberId':'p2','team':1}]}],'_rev':2,'_w':'x','_at':1}
+async def open_page(ctx,q,ready="()=>cloudReady"):
+    pg=await ctx.new_page(); errs=[]; pg.on('pageerror',lambda e:errs.append(str(e)))
+    await pg.goto(page('index.html')+q)
+    try: await pg.wait_for_function(ready,timeout=15000)
+    except Exception: pass
+    await pg.wait_for_timeout(400); return pg,errs
+async def main():
+  bad=0
+  fdb=FakeDB()
+  fdb.seed_tenant('wccc','Walnut Creek Country Club',{'golf':True,'club':True,'billing':True},login_email='pro@wccc.org',plan='club')
+  fdb.seed_tenant('pines','The Pines Golf Club',{'golf':True},login_email='gm@pines.org')
+  people=[{'id':'p1','first':'Ann','last':'Able','email':'ann@x.org','phone':'(806) 500-0001','status':'Active'},{'id':'p2','first':'Bo','last':'Baker','email':'bo@x.org','phone':'806-500-0002','status':'Active'},{'id':'p3','first':'Cy','last':'Cole','email':'cy@x.org','phone':'8065000003','status':'Active'},{'id':'p4','first':'Di','last':'Dunn','email':'di@x.org','phone':'','status':'Active'},{'id':'p5','first':'Flo','last':'Fox','email':'flo@x.org','phone':'(806) 500-0005','status':'Active'}]
+  fdb.seed('mga_hub','club',club_doc('Walnut Creek Country Club','WCCC',people,[{'id':'mga','kind':'association','name':'Men’s Golf Association','short':'MGA'}]))
+  fdb.seed('mga_hub','mga',org_doc('mga','Men’s Golf Association','MGA',['p1','p2','p3']))
+  fdb.seed('mga_hub','club',club_doc('The Pines Golf Club','Pines',[{'id':'q1','first':'Flo','last':'Fox','email':'flo@x.org','phone':'(806) 500-0005','status':'Active'},{'id':'q2','first':'Ed','last':'Eng','email':'ed@x.org','phone':'(806) 500-0009','status':'Active'}],[]),tenant='pines')
+  fdb.seed_login('pro@wccc.org','wccc','staff',name='Head Pro'); fdb.seed_login('gm@pines.org','pines','staff',name='GM'); fdb.seed_login('mgaboard@x.org','wccc','org',['mga'],manage=True,name='MGA President')
+  fdb.seed_login('zach@flagstick.test',admin=True,name='Zach'); fdb.seed_login('ann@x.org',name='Ann Able')
+  # Flagstick's house number, verified
+  fdb._rows('sms_numbers').append({'id':'n-house','tenant':None,'number':'+18335550000','sid':'PN0','kind':'tollfree','status':'verified','verification_sid':'HH0','verification':{},'note':'','created_at':'2026-11-01T00:00:00Z','updated_at':'2026-11-01T00:00:00Z'})
+  async with async_playwright() as pw:
+    b=await pw.chromium.launch()
+    # ---- 1. the club hub: Communications
+    fdb.me='u-pro@wccc.org'
+    c1=await b.new_context(); await cloud(c1,fdb)
+    p1,e1=await open_page(c1,'?org=club&tenant=wccc')
+    r=await p1.evaluate("()=>{ go('comms'); return new Promise(res=>setTimeout(()=>res({h1:document.querySelector('#main h1').textContent, nav:[...document.querySelectorAll('#nav [data-go]')].map(b=>b.dataset.go).includes('comms'), kv:[...document.querySelectorAll('.kv')].map(k=>k.textContent.replace(/\\s+/g,' ').trim())}),900)); }")
+    bad+=check('the club hub has Communications: e-mail from Flagstick, texting from the house number, consent counted',r['h1']=='Communications' and r['nav'] and any(x.startswith('Sending fromFlagstick') for x in r['kv']) and any('Flagstick’s house number' in x for x in r['kv']) and any(x.startswith('Consent0 of 4') for x in r['kv']) and not e1,r,e1)
+    # the club's own domain through Flagstick's mailer: add → DNS records → verify → share with the organizations
+    await p1.evaluate("""()=>{ document.getElementById('cmMail').click(); document.querySelector('#mlMode [data-v=own]').click(); mlDom.value='walnutcreekcc.com'; document.getElementById('mlDomAdd').click(); }"""); await p1.wait_for_timeout(500)
+    r=await p1.evaluate("()=>({rows:document.querySelectorAll('#mlDns .mr').length-1, from:mlF.value, status:MAILS.row.domain_status})")
+    bad+=check('Add domain: Resend’s DNS records appear, the from address is suggested',r['rows']==2 and r['from']=='noreply@walnutcreekcc.com' and r['status']=='pending',r)
+    fdb.domain_ok=True
+    await p1.evaluate("""()=>{ mlN.value='Walnut Creek Country Club'; mlF.value='office@walnutcreekcc.com'; mlR.value='office@walnutcreekcc.com'; mlShare.checked=true; document.getElementById('dSave').click(); }"""); await p1.wait_for_timeout(500)
+    await p1.evaluate("()=>{ document.getElementById('cmMail').click(); document.getElementById('mlDomChk').click(); }"); await p1.wait_for_timeout(400); await p1.evaluate("()=>document.getElementById('dSave').click()"); await p1.wait_for_timeout(500)
+    row=next(x for x in fdb._rows('mail_settings') if x['tenant']=='wccc' and x['org']=='club')
+    r=await p1.evaluate("()=>[...document.querySelectorAll('.kv')].map(k=>k.textContent.replace(/\\s+/g,' ').trim())")
+    bad+=check('the club sends from its own verified domain and lets its organizations use it',row['mode']=='own' and row['share_domain'] and row['domain_status']=='verified' and row['from_email']=='office@walnutcreekcc.com' and any('May send from this domain' in x for x in r) and any('Verified' in x for x in r),(row['mode'],row['share_domain'],row['domain_status']))
+    # ---- 2. the MGA: the club's domain, then the club withdraws the consent
+    fdb.me='u-mgaboard@x.org'
+    c2=await b.new_context(); await cloud(c2,fdb)
+    p2,e2=await open_page(c2,'?org=mga&tenant=wccc',ready="()=>cloudReady&&db&&db.id==='mga'"); p2.on('dialog',lambda d:asyncio.ensure_future(d.accept()))
+    await p2.evaluate("()=>go('comms')"); await p2.wait_for_timeout(900)
+    await p2.evaluate("""()=>{ document.getElementById('cmMail').click(); document.querySelector('#mlMode [data-v=club]').click(); mlCN.value='Walnut Creek MGA'; mlCF.value='mga@walnutcreekcc.com'; mlCR.value='president@wcccmga.org'; document.getElementById('dSave').click(); }"""); await p2.wait_for_timeout(500)
+    r=await p2.evaluate("async()=>{ const r=await sendMail({to:'ann@x.org',subject:'Test',text:'hi'}); return {r, kv:[...document.querySelectorAll('.kv')].map(k=>k.textContent.replace(/\\s+/g,' ').trim())}; }")
+    m=fdb.mails[-1]
+    bad+=check('the MGA sends from the club’s domain with its own name and reply-to',r['r'].get('from')=='mga@walnutcreekcc.com' and r['r'].get('viaClub') and m['resolved_from']=='mga@walnutcreekcc.com' and any('the club’s domain' in x for x in r['kv']) and not e2,(r['r'],e2))
+    r=await p2.evaluate("""()=>{ document.getElementById('cmMail').click(); mlCF.value='mga@gmail.com'; document.getElementById('dSave').click(); return document.getElementById('toast').textContent; }""")
+    bad+=check('an address off the club’s domain is refused','must be on the club’s domain' in r,r); await p2.evaluate("()=>closeDrawer()")
+    row['share_domain']=False
+    r=await p2.evaluate("async()=>{ await mailLoadAll(true); render(); await new Promise(r=>setTimeout(r,200)); const r2=await sendMail({to:'ann@x.org',subject:'Test',text:'hi'}); return {r:r2, kv:[...document.querySelectorAll('.kv')].map(k=>k.textContent.replace(/\\s+/g,' ').trim())}; }")
+    bad+=check('the club withdraws the consent: the MGA falls back to Flagstick’s house address and the page says why',r['r'].get('from')=='statements@flagstickhub.com' and not r['r'].get('viaClub') and any('has not allowed' in x for x in r['kv']),r['r'])
+    row['share_domain']=True
+    # ---- 3. texting: the club gets its own number (the fake's signed-in user is global: back to the pro)
+    fdb.me='u-pro@wccc.org'
+    await p1.evaluate("()=>{ render(); }"); await p1.wait_for_timeout(200)
+    p1.on('dialog',lambda d:asyncio.ensure_future(d.accept()))
+    await p1.evaluate("()=>document.getElementById('cmBuy').click()"); await p1.wait_for_function("()=>SMS.numbers&&SMS.numbers.some(n=>n.tenant==='wccc')",timeout=8000); await p1.wait_for_timeout(300)
+    await p1.evaluate("""()=>{ document.getElementById('cmTfv').click(); tfEin.value='75-1234567'; tfW.value='https://walnutcreekcc.com'; tfA1.value='1 Club Way'; tfCity.value='Mansfield'; tfSt.value='TX'; tfZip.value='76063'; tfCF.value='Head'; tfCL.value='Pro'; tfCE.value='pro@wccc.org'; document.getElementById('dSave').click(); }"""); await p1.wait_for_timeout(500)
+    n=next(x for x in fdb._rows('sms_numbers') if x.get('tenant')=='wccc')
+    r=await p1.evaluate("()=>[...document.querySelectorAll('.kv')].map(k=>k.textContent.replace(/\\s+/g,' ').trim())")
+    bad+=check('Get our own number → the verification form → pending',n['status']=='pending' and n['verification']['submitted']['business_name']=='Walnut Creek Country Club' and n['verification']['submitted']['ein']=='75-1234567' and any('Verification pending' in x for x in r) and any('texts move to it when approved' in x for x in r),(n['status'],r[-1] if r else r))
+    fdb.tfv_ok=True
+    await p1.evaluate("()=>document.getElementById('cmTfvStatus').click()"); await p1.wait_for_function("()=>SMS.numbers.find(n=>n.tenant==='wccc').status==='verified'",timeout=8000); await p1.wait_for_timeout(300)
+    r=await p1.evaluate("()=>[...document.querySelectorAll('.kv')].map(k=>k.textContent.replace(/\\s+/g,' ').trim())")
+    bad+=check('approved: the club texts from its own number',any('the club’s own number' in x for x in r),r[:2])
+    # consent from the directory editor (staff), then a send to everyone who said yes
+    await p1.evaluate("""()=>{ go('members'); return new Promise(res=>setTimeout(res,400)); }""")
+    for pid in ('p1','p2'):
+        await p1.evaluate("(pid)=>{ editMember(personById(pid)); }",pid); await p1.wait_for_timeout(200)
+        await p1.evaluate("()=>{ document.getElementById('mfSms').checked=true; document.getElementById('dSave').click(); }"); await p1.wait_for_timeout(400)
+    cons=sorted((c['phone'],c['status'],c['source']) for c in fdb._rows('sms_consent'))
+    bad+=check('Texts OK on two directory records → two consent rows from staff',cons==[('+18065000001','in','staff'),('+18065000002','in','staff')],cons)
+    await p1.evaluate("()=>go('comms')"); await p1.wait_for_timeout(900)
+    await p1.evaluate("""()=>{ document.getElementById('cmSend').click(); smB.value='The course opens at 8 tomorrow.'; document.getElementById('dSave').click(); }"""); await p1.wait_for_timeout(600)
+    outs=[m for m in fdb._rows('sms_messages') if m['dir']=='out']
+    r=await p1.evaluate("()=>({toast:document.getElementById('toast').textContent, rows:document.querySelectorAll('[data-th]').length})")
+    bad+=check('Send a text: the two who said yes get it with the club’s prefix from the club’s number; Cy (no consent) is skipped',len(outs)==2 and all(m['body']=='WCCC: The course opens at 8 tomorrow.' and m['from_n']==n['number'] and m['org']=='club' for m in outs) and sorted(m['to_n'] for m in outs)==['+18065000001','+18065000002'] and 'Sent to 2' in r['toast'] and r['rows']==2,(len(outs),r))
+    # ---- 4. the MGA texts from the club's number with its own prefix; a reply routes to the MGA; the thread; STOP
+    fdb.me='u-mgaboard@x.org'
+    await p2.evaluate("async()=>{ await smsLoad(true); render(); }"); await p2.wait_for_timeout(300)
+    await p2.evaluate("""()=>{ document.getElementById('cmSend').click(); document.querySelector('#smTo [data-v=field]').click(); smB.value='Pairings are posted.'; document.getElementById('dSave').click(); }"""); await p2.wait_for_timeout(600)
+    outs=[m for m in fdb._rows('sms_messages') if m['dir']=='out' and m['org']=='mga']
+    bad+=check('the MGA texts a tournament’s field from the club’s number with “MGA:” in front',len(outs)==2 and all(m['body']=='MGA: Pairings are posted.' and m['from_n']==n['number'] for m in outs),[(m['to_n'],m['body']) for m in outs])
+    twiml=fdb.sms_inbound('+18065000001',n['number'],'Can I move to the afternoon?')
+    inb=[m for m in fdb._rows('sms_messages') if m['dir']=='in'][-1]
+    bad+=check('Ann’s reply is filed under the MGA (the last to text her), on her record, as a new message',twiml=='' and inb['tenant']=='wccc' and inb['org']=='mga' and inb['person_id']=='p1' and inb['raw'].get('routed')=='thread' and not inb['read_at'],(inb['org'],inb['raw']))
+    await p2.evaluate("async()=>{ await smsLoad(true); render(); }"); await p2.wait_for_timeout(300)
+    r=await p2.evaluate("()=>({unread:document.querySelector('.cardhead .muted b')&&document.querySelector('.cardhead .muted b').textContent, first:document.querySelector('[data-th] b').textContent})")
+    bad+=check('the MGA inbox shows one new reply from Ann',r['unread']=='1' and r['first']=='Ann Able',r)
+    await p2.evaluate("()=>{ document.querySelector('[data-th]').click(); }"); await p2.wait_for_timeout(300)
+    await p2.evaluate("()=>{ thReply.value='Sure, 1:10 works.'; document.getElementById('thSend').click(); }"); await p2.wait_for_timeout(600)
+    rep=[m for m in fdb._rows('sms_messages') if m.get('reply_to')==inb['id']]
+    bad+=check('a reply from the thread goes back from the same number with the MGA prefix and marks the message read',len(rep)==1 and rep[0]['body']=='MGA: Sure, 1:10 works.' and rep[0]['to_n']=='+18065000001' and rep[0]['from_n']==n['number'] and inb['read_at'],rep and rep[0]['body'])
+    await p2.evaluate("()=>closeDrawer()")
+    fdb.sms_inbound('+18065000002',n['number'],'STOP')
+    c2row=next(c for c in fdb._rows('sms_consent') if c['phone']=='+18065000002')
+    await p2.evaluate("""async()=>{ await smsLoad(true); render(); document.getElementById('cmSend').click(); smB.value='Second notice.'; document.getElementById('dSave').click(); }"""); await p2.wait_for_timeout(600)
+    outs=[m for m in fdb._rows('sms_messages') if m['dir']=='out' and m['body']=='MGA: Second notice.']
+    r=await p2.evaluate("()=>document.getElementById('toast').textContent")
+    bad+=check('STOP opts Bo out by keyword; the next send skips him',c2row['status']=='out' and c2row['source']=='keyword' and [m['to_n'] for m in outs]==['+18065000001'] and 'Sent to 1' in r,(c2row['status'],r))
+    # ---- 5. a club with no number of its own texts from the house number; unknown and ambiguous phones
+    fdb.me='u-gm@pines.org'
+    c3=await b.new_context(); await cloud(c3,fdb)
+    p3,e3=await open_page(c3,'?org=club&tenant=pines'); p3.on('dialog',lambda d:asyncio.ensure_future(d.accept()))
+    await p3.evaluate("()=>{ go('comms'); }"); await p3.wait_for_timeout(900)
+    await p3.evaluate("(pid)=>{ editMember(personById(pid)); }",'q2'); await p3.wait_for_timeout(200); await p3.evaluate("()=>{ document.getElementById('mfSms').checked=true; document.getElementById('dSave').click(); }"); await p3.wait_for_timeout(400)
+    await p3.evaluate("""()=>{ go('comms'); return new Promise(res=>setTimeout(res,600)); }""")
+    await p3.evaluate("""()=>{ document.getElementById('cmSend').click(); smB.value='Frost delay until 9.'; document.getElementById('dSave').click(); }"""); await p3.wait_for_timeout(600)
+    outs=[m for m in fdb._rows('sms_messages') if m['dir']=='out' and m.get('tenant')=='pines']
+    bad+=check('the Pines text from Flagstick’s house number with their own prefix',len(outs)==1 and outs[0]['from_n']=='+18335550000' and outs[0]['body']=='Pines: Frost delay until 9.' and not e3,(outs and (outs[0]['from_n'],outs[0]['body']),e3))
+    fdb.sms_inbound('+18065000009','+18335550000','Thanks!')
+    inb=[m for m in fdb._rows('sms_messages') if m['dir']=='in'][-1]
+    bad+=check('a reply on the house number is routed to the club that texted the phone',inb['tenant']=='pines' and inb['person_id']=='q2' and inb['raw'].get('routed')=='thread',inb['raw'])
+    twiml=fdb.sms_inbound('+18065550123','+18335550000','Who is this?')
+    unk=[m for m in fdb._rows('sms_messages') if m['dir']=='in'][-1]
+    bad+=check('an unknown phone on the house number waits in Flagstick’s inbox',unk['tenant'] is None and twiml=='',unk['raw'])
+    twiml=fdb.sms_inbound('+18065000005','+18335550000','Hello?')   # Flo is on two directories and nobody has texted her
+    amb=[m for m in fdb._rows('sms_messages') if m['dir']=='in'][-1]
+    bad+=check('a phone two clubs know gets the prompt',amb['tenant'] is None and len(amb['raw'].get('candidates',[]))==2 and twiml.startswith('Flagstick: which club is this for? Reply 1 for'),twiml)
+    twiml=fdb.sms_inbound('+18065000005','+18335550000','2')
+    bad+=check('a digit routes the waiting text to that club',amb['tenant']==amb['raw']['candidates'][1]['tenant'] and 'went to' in twiml,(amb['tenant'],twiml))
+    # the Flagstick portal: the unknown one is routed by hand
+    fdb.me='u-zach@flagstick.test'; fdb.admin=True
+    c4=await b.new_context(); await cloud(c4,fdb)
+    pp,ep=await open_page(c4,'?portal=1',ready="()=>PS.tenants&&PS.tenants.length&&OF.loaded")
+    await pp.evaluate("()=>{ document.querySelector('[data-pv=comms]').click(); }"); await pp.wait_for_function("()=>PS.cm.house&&PS.cm.inbox",timeout=8000); await pp.wait_for_timeout(300)
+    r=await pp.evaluate("()=>({h1:document.querySelector('#main h1').textContent, inbox:document.querySelectorAll('[data-route]').length, kv:[...document.querySelectorAll('.kv')].map(k=>k.textContent.replace(/\\s+/g,' ').trim())})")
+    bad+=check('the portal’s Communications: the house number verified, one text waiting',r['h1']=='Communications' and r['inbox']==1 and any('(833) 555-0000' in x and 'Verified' in x for x in r['kv']) and not ep,r,ep)
+    await pp.evaluate("()=>{ document.querySelector('[data-route]').click(); opT.value='pines'; document.getElementById('dSave').click(); }"); await pp.wait_for_timeout(600)
+    bad+=check('routed by hand to a club',unk['tenant']=='pines',unk['tenant'])
+    r=await pp.evaluate("()=>{ openClient('wccc'); return new Promise(res=>setTimeout(()=>res([...document.querySelectorAll('.kv')].map(k=>k.textContent.replace(/\\s+/g,' ').trim())),300)); }")
+    bad+=check('the client record shows the club’s e-mail domain and its verified number',any('office@walnutcreekcc.com' in x and 'verified' in x and 'organizations may use it' in x for x in r) and any(n['number'] in x and 'verified' in x for x in r),[x for x in r if 'mail' in x.lower() or 'Texting' in x])
+    # ---- 6. the member portal: Ann turns texts on herself
+    fdb.me='u-ann@x.org'; fdb.admin=False
+    c5=await b.new_context(); await cloud(c5,fdb)
+    pm=await c5.new_page(); errs=[]; pm.on('pageerror',lambda e:errs.append(str(e)))
+    await pm.goto(page('member.html')+'?tenant=wccc'); await pm.wait_for_function("()=>typeof ME!=='undefined'&&ME&&ME.member",timeout=15000); await pm.wait_for_timeout(500)
+    r=await pm.evaluate("()=>({has:!!document.getElementById('smsTog'), txt:document.getElementById('smsTog')&&document.getElementById('smsTog').textContent, state:ME.sms&&ME.sms.status})")
+    bad+=check('the portal shows Ann her texting state (on, from the staff tick)',r['has'] and r['txt']=='Turn off' and r['state']=='in' and not errs,r,errs)
+    await pm.evaluate("()=>document.getElementById('smsTog').click()"); await pm.wait_for_function("()=>ME.sms.status==='out'",timeout=8000)
+    c1row=next(c for c in fdb._rows('sms_consent') if c['phone']=='+18065000001' and c['tenant']=='wccc')
+    bad+=check('she turns them off: the consent row flips to out, source portal',c1row['status']=='out' and c1row['source']=='portal',(c1row['status'],c1row['source']))
+    await b.close()
+  print('ALL OK' if not bad else '%d FAILED'%bad); sys.exit(1 if bad else 0)
+asyncio.run(main())
