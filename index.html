@@ -11749,13 +11749,19 @@ function siteEvents(S){ S=S||siteSettings(); const y0=String(new Date().getFullY
   if(isClub()&&typeof clubEvents==='function') clubEvents().forEach(e=>{ if(!e.public||!e.date||e.date.slice(0,4)<y0) return; out.push({id:e.id,kind:'event',name:e.name,date:e.date,end:e.end||'',time:e.start||'',where:e.where||'',note:e.descr||''}); });   // the club's own events, on the club hub only — an association's calendar is its own
   S.extra.forEach(x=>{ if(!x.date||x.date.slice(0,4)<y0) return; out.push({id:x.id,kind:'date',name:x.name,date:x.date,end:'',time:x.time||'',where:x.where||'',note:x.note||''}); });
   return out.sort((a,b)=>(a.date||'9').localeCompare(b.date||'9')||a.name.localeCompare(b.name)); }
+/* the app icon: the brand logo centred on a navy square (the owner, Dec 1, on the text-message card: "make this smaller. and a blue background") —
+   rendered once per logo in the hub, published as doc.icon, served by the site server at /site-icon.png and used by the page's own favicon */
+const SITE_ICON={src:null,png:null,busy:false};
+function siteIcon(logo){ if(!logo) return null; if(SITE_ICON.src===logo) return SITE_ICON.png; if(SITE_ICON.busy||typeof document==='undefined') return null; SITE_ICON.busy=true;
+  const im=new Image(); im.onload=()=>{ try{ const c=document.createElement('canvas'); c.width=c.height=512; const g=c.getContext('2d'); g.fillStyle='#0F2A38'; g.fillRect(0,0,512,512); const box=512*0.72, k=Math.min(box/im.width,box/im.height), w=im.width*k, h=im.height*k; g.drawImage(im,(512-w)/2,(512-h)/2,w,h); SITE_ICON.src=logo; SITE_ICON.png=c.toDataURL('image/png'); }catch(_){ SITE_ICON.src=logo; SITE_ICON.png=null; } SITE_ICON.busy=false; SITE_SIG=null; try{ sitePublishIfChanged(); }catch(_){} };
+  im.onerror=()=>{ SITE_ICON.src=logo; SITE_ICON.png=null; SITE_ICON.busy=false; }; im.src=logo; return null; }
 function sitePub(){ const S=siteSettings(), y=siteYear(S);
   const board=(db.board||[]).filter(b=>b.memberId).map(b=>{ const m=memberById(b.memberId)||personById(b.memberId); return m?{role:b.role||'',name:memberName(m),term:b.term||'',email:S.boardEmails?(m.email||''):''}:null; }).filter(Boolean);
   const join=(typeof regOn==='function'&&regOn()&&regSettings().on)?{url:regLink(),dues:siteDues(y),intro:regSettings().intro||''}:null;
   const band=(typeof regOn==='function'&&regOn()&&regSettings().band.link)||'';
   const members=S.sections.members?members_().filter(m=>m.status!=='Inactive'&&(m.first||m.last)).map(m=>({first:m.first||'',last:m.last||''})).sort((a,b)=>a.last.localeCompare(b.last)||a.first.localeCompare(b.first)):[];
   const courses=typeof golfData==='function'?golfData().courses.filter(c=>!c.placeholder).map(c=>c.name).filter(Boolean):[];
-  return {v:1,org:{id:ORG_ID,name:db.name,short:orgShort(),kind:isClub()?'club':(db.kind||'association')},club:(CLUB&&CLUB.name)||'',brand:(typeof brandLogo==='function'&&brandLogo())||null,year:y,courses,season:{year:y,tournaments:(db.tournaments||[]).filter(t=>tYear(t)===String(y)).length},
+  return {v:1,org:{id:ORG_ID,name:db.name,short:orgShort(),kind:isClub()?'club':(db.kind||'association')},club:(CLUB&&CLUB.name)||'',brand:(typeof brandLogo==='function'&&brandLogo())||null,icon:siteIcon((typeof brandLogo==='function'&&brandLogo())||null),year:y,courses,season:{year:y,tournaments:(db.tournaments||[]).filter(t=>tYear(t)===String(y)).length},
     tagline:S.tagline,about:S.about,contact:{email:S.email,phone:S.phone},sections:S.sections,board,documents:S.docs.map(d=>({id:d.id,kind:d.kind,title:d.title,url:d.url,size:d.size||0,at:d.at||''})),
     events:siteEvents(S),members,join,band,hub:HTTP?SITE_BASE:'',at:new Date().toISOString()}; }
 const members_=()=>typeof members==='function'?members():[];
@@ -11866,7 +11872,7 @@ function spDefaultAbout(D,evs){ const club=D.club||'the club', s=D.org.short, y=
 const SP_TABS=[['home','Home'],['season','Season'],['board','The board'],['documents','Documents'],['members','Members'],['join','Join']];
 function spRender(){ const D=SP.doc, host=$('site'); if(!host) return;
   if(SP.status!=='on'||!D){ host.innerHTML=`<header class="st-hero"><div class="st-wrap st-hero-in"><div><div class="st-k">${esc(D?D.club:'Flagstick')}</div><h1>${esc(D?D.org.name:'This page')}</h1><p class="st-lede">${SP.status==='error'?'Something went wrong loading the page.':'This website is not published right now.'}</p>${SP.status==='error'?`<p class="st-lede" style="opacity:.8">${esc(SP.err)}</p>`:''}</div></div></header>`; document.title=D?D.org.name:'Flagstick'; return; }
-  document.title=`${D.org.name}${D.club&&D.club!==D.org.name?' · '+D.club:''}`; siteBrandTab(D.org.name,D.brand,D.tagline||`${D.org.name}${D.club?' · '+D.club:''}`);
+  document.title=`${D.org.name}${D.club&&D.club!==D.org.name?' · '+D.club:''}`; siteBrandTab(D.org.name,D.icon||D.brand,D.tagline||`${D.org.name}${D.club?' · '+D.club:''}`);
   const S=D.sections||{}, today=todayISO(), evs=(D.events||[]).filter(e=>e.date), up=evs.filter(e=>(e.end||e.date)>=today), nextUp=up.slice(0,3), short=esc(D.org.short), year=String(D.year);
   const tourn=evs.filter(e=>e.kind==='tournament'), open=tourn.filter(e=>e.regOpen&&(e.end||e.date)>=today);
   const has={home:true,season:!!S.calendar,board:S.board&&(D.board||[]).length,documents:S.documents&&(D.documents||[]).length,members:S.members&&(D.members||[]).length,join:S.join&&D.join};
@@ -12091,7 +12097,7 @@ if(tourWanted()) setInterval(tourAuto,500);
    page counts, and a reload is tried once per build — if the page that comes back is still the old one, the CDN
    hasn't caught up; wait a while before trying that build again. */
 (function(){
-  const ME='20261201232031', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
+  const ME='20261201233648', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
   const typing=()=>{ const a=document.activeElement; return a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value&&a.type!=='search'; };
   const safe=()=>!typing()&&(typeof window.__canReload!=='function'||window.__canReload());
   const tried=()=>{ try{ const [b,t]=(sessionStorage.getItem(KEY)||'').split('|'); return b?{build:b,at:+t||0}:null; }catch(_){ return null; } };

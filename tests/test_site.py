@@ -40,7 +40,10 @@ async def main():
     await p1.set_input_files('#stDocFile',tmp)
     await p1.evaluate("()=>{ stDocKind.value='bylaws'; stDocTitle.value='MGA Bylaws'; document.getElementById('stDocUp').click(); }"); await p1.wait_for_timeout(700)
     await p1.evaluate("()=>document.getElementById('stOn').click()"); await p1.wait_for_timeout(2200)
+    await p1.evaluate("()=>{ go('settings'); view.stab='general'; render(); }"); await p1.wait_for_timeout(200)
+    await p1.evaluate("()=>{ const c=document.createElement('canvas'); c.width=120; c.height=60; const g=c.getContext('2d'); g.fillStyle='#D8B75F'; g.fillRect(10,10,100,40); db.brand={logo:c.toDataURL('image/png'),w:120,h:60,at:'x'}; persist(); SITE_SIG=null; sitePublishIfChanged(); }"); await p1.wait_for_timeout(2500)
     row=next((x for x in fdb._rows('org_sites') if x['org']=='mga'),None); doc=(row or {}).get('doc') or {}
+    bad+=check('a logo on the organization: the row carries the brand and the app icon rendered from it (the logo on a navy square, 512 px PNG)',doc.get('brand','').startswith('data:image/png') and doc.get('icon','').startswith('data:image/png;base64,') and doc['icon']!=doc['brand'],(len(doc.get('icon','')),))
     stored=[x for x in fdb._rows('_storage') if x['bucket']=='sites']
     bad+=check('Turn on: the org_sites row — on, the host, the board as names and roles only (the empty seat left out), the document in the public bucket, the events with the open sign-up link, the extra date, no members, the registration link and BAND',
       row and row['status']=='on' and row['hosts']==['www.wcccmga.org'] and [(x['role'],x['name'],x['email']) for x in doc['board']]==[('President','Pat Prez',''),('Treasurer','Ann Able','')] and len(doc['documents'])==1 and doc['documents'][0]['title']=='MGA Bylaws' and doc['documents'][0]['url'].startswith('https://fake.local/storage/v1/object/public/sites/wccc/mga/') and len(stored)==1
