@@ -1469,7 +1469,10 @@ groups, printed scorecards — the printed cards include a live-scoring QR that 
   club's staff, the organization's sender for a board administrator (`mailOrg`); if `mail` answers an error, Supabase's own invite goes
   out instead and the answer carries `sent:'supabase'` + `mailErr`, which `loginResult` shows. The fake's invite records the message. **The link is ours too**: `<redirect>#invite=<hashed_token>` — the hub's `authLanding` verifies it with `verifyOtp({type:'invite'})`
   and shows the password screen. GoTrue's own `action_link` redirect was tried first and landed on `localhost:3000`: an address not on the
-  project's redirect allow-list falls back to the Site URL, which the project never had set.
+  project's redirect allow-list falls back to the Site URL, which the project never had set. **Resend and delete on the Team page** (the owner, the same day): a
+  row that never signed in reads *Invited* with **Resend invite** → `admin-users` `reinvite` (a magic-link token for the existing login,
+  `#reinvite=<hash>`, the same e-mail and senders; refused once they have signed in — a reset is the tool then), and the trash icon now
+  **deletes the login itself** through `delete` (the auth user; `flagstick_admins` cascades), not just the team row.
 - **The team's profiles and the house e-mail signature (Nov 30, 2026; the owner: "everyone should use this signature… they should be able to
   enter their profile info and copy the signature from there… a profile section"):** `flagstick_admins` carries `name`, `title`, `phone`, `photo`
   (a 256 px JPEG data URL, `photoFromFile`), `updated_at` (in `flagstick-office-setup.sql`, applied). The portal's rail ends with **My profile**

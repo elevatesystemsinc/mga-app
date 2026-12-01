@@ -10,6 +10,7 @@
 //                The invite is OUR e-mail, not Supabase's: the link comes from auth.admin.generateLink and goes out through the `mail`
 //                function — Flagstick's house sender (Microsoft 365) for the team and for staff logins made in the portal, the club's own
 //                sender (else the house) for a board login a club invites. If `mail` cannot send, Supabase's own invite is the fallback.
+//   reinvite     {user_id|email, tenant?, admin?, redirect}                        a fresh invite e-mail for a login that never set a password (same senders)
 //   set_password {user_id, password, tenant?}                                     set / reset a password (within the caller's scope)
 //   delete       {user_id}                                                        delete the login everywhere (Flagstick only)
 //   sso          {redirect}                                                       a one-time sign-in link for the caller (Flagstick only)
@@ -32,7 +33,7 @@ Deno.serve(async (req) => {
     const role = b.role === "org" ? "org" : "staff", orgs: string[] = Array.isArray(b.orgs) ? b.orgs.map(String) : [];
     // what may this caller do? Flagstick: everything. Otherwise their grant on b.tenant decides.
     let may = !!isAdmin, callerRole = isAdmin ? "admin" : "";
-    if (!may && b.tenant && !b.admin && ["create", "invite", "set_password"].includes(b.action)) {
+    if (!may && b.tenant && !b.admin && ["create", "invite", "reinvite", "set_password"].includes(b.action)) {
       const { data: g } = await admin.from("tenant_users").select("role, orgs, manage").eq("user_id", me.user.id).eq("tenant", b.tenant).maybeSingle();
       callerRole = g?.role || "";
       const sub = (a: string[], of: string[]) => a.every((x) => of.includes(x));
@@ -51,23 +52,8 @@ Deno.serve(async (req) => {
       }
       if (b.admin) { const { error } = await admin.from("flagstick_admins").upsert({ user_id: userId, email }); if (error) throw error; }
     };
-    switch (b.action) {
-      case "create": {
-        if (!email || !b.password || String(b.password).length < 8) return json({ error: "E-mail and a password of at least 8 characters" }, 400);
-        const { data, error } = await admin.auth.admin.createUser({ email, password: String(b.password), email_confirm: true, user_metadata: { name: b.name || "" } });
-        if (error) return json({ error: error.message }, 400);
-        await link(data.user.id);
-        return json({ ok: true, data: { id: data.user.id, email } });
-      }
-      case "invite": {
-        if (!email) return json({ error: "E-mail required" }, 400);
-        // the link, without Supabase's e-mail; then our own message through the house (or the club's) sender
-        const { data, error } = await admin.auth.admin.generateLink({ type: "invite", email, options: { redirectTo: b.redirect || undefined, data: { name: b.name || "" } } });
-        if (error) return json({ error: error.message }, 400);
-        await link(data.user.id);
-        // the link opens OUR page with the token (#invite=<hash>; the hub verifies it there) — never GoTrue's redirect, which falls back
-        // to the project's Site URL (localhost:3000 out of the box) whenever the address is not on the allow-list
-        const actionLink = b.redirect ? String(b.redirect).replace(/#.*$/, "") + "#invite=" + encodeURIComponent(String(data.properties?.hashed_token || "")) : (data.properties?.action_link || "");
+    // the invite e-mail: our own message through the house (or the club's / the organization's) sender; `fallback` sends Supabase's own when it cannot
+    const sendInvite = async (email: string, actionLink: string, fallback: () => Promise<string>): Promise<{ sent: string; mailErr: string; error?: string }> => {
         // whose sender: Flagstick's house for the team and for logins the portal makes; a club's own for its staff; a board administrator's organization for its board
         const mailTenant = b.admin || !b.tenant || isAdmin ? "" : String(b.tenant), mailOrg = callerRole === "org" ? (orgs[0] || "club") : "club";
         const tn = b.tenant ? (await admin.from("tenants").select("name").eq("slug", String(b.tenant)).maybeSingle()).data : null;
@@ -95,13 +81,52 @@ Deno.serve(async (req) => {
           const out = await r.json().catch(() => ({}));
           if (!r.ok || out?.error) { mailErr = String(out?.error || r.status); sent = ""; } else sent = out?.via === "m365" ? "house-m365" : out?.viaClub ? "club" : out?.from || "house";
         } catch (e) { mailErr = String((e as Error).message || e); sent = ""; }
-        if (!sent) {   // the house sender could not: Supabase's own invite still goes out, and the caller is told
-          const { error: e2 } = await admin.auth.admin.inviteUserByEmail(email, { redirectTo: b.redirect || undefined, data: { name: b.name || "" } });
-          if (e2) return json({ error: "The invite could not be sent (" + mailErr + "; " + e2.message + ")" }, 400);
+        if (!sent) {   // the house sender could not: Supabase's own e-mail still goes out, and the caller is told
+          const e2 = await fallback();
+          if (e2) return { sent: "", mailErr, error: "The invite could not be sent (" + mailErr + "; " + e2 + ")" };
           sent = "supabase";
         }
-        return json({ ok: true, data: { id: data.user.id, email, sent, mailErr: mailErr || undefined } });
+        return { sent, mailErr };
+    };
+
+    switch (b.action) {
+      case "create": {
+        if (!email || !b.password || String(b.password).length < 8) return json({ error: "E-mail and a password of at least 8 characters" }, 400);
+        const { data, error } = await admin.auth.admin.createUser({ email, password: String(b.password), email_confirm: true, user_metadata: { name: b.name || "" } });
+        if (error) return json({ error: error.message }, 400);
+        await link(data.user.id);
+        return json({ ok: true, data: { id: data.user.id, email } });
       }
+      case "invite": {
+        if (!email) return json({ error: "E-mail required" }, 400);
+        // the link, without Supabase's e-mail; then our own message through the house (or the club's) sender
+        const { data, error } = await admin.auth.admin.generateLink({ type: "invite", email, options: { redirectTo: b.redirect || undefined, data: { name: b.name || "" } } });
+        if (error) return json({ error: error.message }, 400);
+        await link(data.user.id);
+        // the link opens OUR page with the token (#invite=<hash>; the hub verifies it there) — never GoTrue's redirect, which falls back
+        // to the project's Site URL (localhost:3000 out of the box) whenever the address is not on the allow-list
+        const actionLink = b.redirect ? String(b.redirect).replace(/#.*$/, "") + "#invite=" + encodeURIComponent(String(data.properties?.hashed_token || "")) : (data.properties?.action_link || "");
+        const out = await sendInvite(email, actionLink, async () => { const { error: e2 } = await admin.auth.admin.inviteUserByEmail(email, { redirectTo: b.redirect || undefined, data: { name: b.name || "" } }); return e2?.message || ""; });
+        if (out.error) return json({ error: out.error }, 400);
+        return json({ ok: true, data: { id: data.user.id, email, sent: out.sent, mailErr: out.mailErr || undefined } });
+      }
+      case "reinvite": {
+        // the login exists but nobody has signed in: a fresh link (magiclink: 'invite' is refused for a registered user) and the same e-mail
+        let target: any = null;
+        if (b.user_id) target = (await admin.auth.admin.getUserById(String(b.user_id))).data?.user || null;
+        else if (email) { const { data: list } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 }); target = (list?.users || []).find((u: any) => String(u.email || "").toLowerCase() === email) || null; }
+        if (!target) return json({ error: "No such login" }, 404);
+        if (target.last_sign_in_at) return json({ error: "They have signed in already — send a password reset instead" }, 400);
+        const tEmail = String(target.email || "").toLowerCase();
+        const { data, error } = await admin.auth.admin.generateLink({ type: "magiclink", email: tEmail, options: { redirectTo: b.redirect || undefined } });
+        if (error) return json({ error: error.message }, 400);
+        const link2 = b.redirect ? String(b.redirect).replace(/#.*$/, "") + "#reinvite=" + encodeURIComponent(String(data.properties?.hashed_token || "")) : (data.properties?.action_link || "");
+        if (b.tenant) await admin.from("tenant_users").update({ invited_at: new Date().toISOString() }).eq("user_id", target.id).eq("tenant", String(b.tenant));
+        const out = await sendInvite(tEmail, link2, async () => { const { error: e2 } = await admin.auth.resetPasswordForEmail(tEmail, { redirectTo: b.redirect || undefined }); return e2?.message || ""; });
+        if (out.error) return json({ error: out.error }, 400);
+        return json({ ok: true, data: { id: target.id, email: tEmail, sent: out.sent, mailErr: out.mailErr || undefined } });
+      }
+
       case "set_password": {
         if (!b.user_id || !b.password || String(b.password).length < 8) return json({ error: "A password of at least 8 characters" }, 400);
         const { error } = await admin.auth.admin.updateUserById(b.user_id, { password: String(b.password) });

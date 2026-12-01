@@ -962,7 +962,7 @@ class FakeDB:
         is_admin=self.admin; g=self._my_grant(b.get('tenant')) if b.get('tenant') else None
         role='org' if b.get('role')=='org' else 'staff'; orgs=[str(x) for x in (b.get('orgs') or [])]
         may=is_admin
-        if not may and b.get('tenant') and not b.get('admin') and act in ('create','invite','set_password'):
+        if not may and b.get('tenant') and not b.get('admin') and act in ('create','invite','reinvite','set_password'):
             if g and g['role']=='staff': may=True
             elif g and g['role']=='org' and g.get('manage') and role=='org' and orgs and set(orgs)<=set(g['orgs']): may=True
         if not may: return json.dumps({'data':{'error':'Your login may not manage these logins'},'error':None})
@@ -978,12 +978,21 @@ class FakeDB:
             if any(u['email']==email for u in self.auth_users): return json.dumps({'data':{'error':'A user with this email address has already been registered'},'error':None})
             uid='u-'+email; self.auth_users.append({'id':uid,'email':email,'password':b.get('password'),'created_at':'2026-10-20T00:00:00Z','last_sign_in_at':None,'confirmed':act=='create','name':b.get('name') or '','invited':act=='invite'})
             link(uid); return json.dumps({'data':{'ok':True,'data':{'id':uid,'email':email}},'error':None})
+        if act=='reinvite':
+            u=next((u for u in self.auth_users if u['id']==b.get('user_id') or (email and u['email']==email)),None)
+            if not u: return json.dumps({'data':{'error':'No such login'},'error':None})
+            if u.get('last_sign_in_at'): return json.dumps({'data':{'error':'They have signed in already — send a password reset instead'},'error':None})
+            mt='' if (b.get('admin') or not b.get('tenant') or is_admin) else b['tenant']
+            self._mail({'tenant':mt,'org':'club','to':u['email'],'subject':('You\'re invited to Flagstick' if b.get('admin') else 'Your login on Flagstick'),'text':'invite','html':'<a href="https://fake.local/#reinvite=tok">Set my password</a>','_invite':True,'_reinvite':True})
+            for r in self._rows('tenant_users'):
+                if r['user_id']==u['id'] and r['tenant']==b.get('tenant'): r['invited_at']='2026-12-01T00:00:00Z'
+            return json.dumps({'data':{'ok':True,'data':{'id':u['id'],'email':u['email'],'sent':'house-m365'}},'error':None})
         if act=='set_password':
             u=next((u for u in self.auth_users if u['id']==b.get('user_id')),None)
             if not u: return json.dumps({'data':{'error':'User not found'},'error':None})
             u['password']=b['password']; return json.dumps({'data':{'ok':True},'error':None})
         if act=='delete':
-            self.auth_users[:]=[u for u in self.auth_users if u['id']!=b.get('user_id')]; rows=self._rows('tenant_users'); rows[:]=[r for r in rows if r['user_id']!=b.get('user_id')]
+            self.auth_users[:]=[u for u in self.auth_users if u['id']!=b.get('user_id')]; rows=self._rows('tenant_users'); rows[:]=[r for r in rows if r['user_id']!=b.get('user_id')]; fa=self._rows('flagstick_admins'); fa[:]=[r for r in fa if r['user_id']!=b.get('user_id')]
             return json.dumps({'data':{'ok':True},'error':None})
         if act=='sso': return json.dumps({'data':{'ok':True,'data':{'token_hash':'tok-'+self.me}},'error':None})
         return json.dumps({'data':{'error':'Unknown action'},'error':None})

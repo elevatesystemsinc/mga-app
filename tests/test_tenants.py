@@ -177,6 +177,13 @@ async def main():
     await pp.evaluate("""()=>{ document.getElementById('ptAddA').click(); document.getElementById('paE').value='ops@flagstick.test'; document.getElementById('paN').value='Ops'; document.getElementById('dSave').click(); }""")
     await pp.wait_for_function("()=>document.getElementById('dTitle').textContent==='Login created'",timeout=8000)
     bad+=check('add a Flagstick administrator',any(a['email']=='ops@flagstick.test' for a in fdb._rows('flagstick_admins')),[a['email'] for a in fdb._rows('flagstick_admins')])
+    pp.on('dialog',lambda d:asyncio.ensure_future(d.accept()))
+    await pp.evaluate("()=>{ document.getElementById('dCancel').click(); PS.view='team'; vPortal(document.getElementById('main')); }"); await pp.wait_for_timeout(300)
+    n0=len(fdb.mails)
+    r=await pp.evaluate("()=>{ const b=document.querySelector('[data-re=\"u-ops@flagstick.test\"]'); if(!b) return null; b.click(); return [...document.querySelectorAll('.tr')].find(t=>t.textContent.includes('ops@flagstick.test')).textContent.replace(/\\s+/g,' '); }"); await pp.wait_for_timeout(500)
+    bad+=check('a team member who never signed in has Resend invite; it goes out again through the house sender',r and 'Invited' in r and len(fdb.mails)==n0+1 and fdb.mails[-1].get('_reinvite') and fdb.mails[-1]['to']=='ops@flagstick.test' and fdb.mails[-1]['tenant']=='',(r,fdb.mails[-1:] and {k:fdb.mails[-1].get(k) for k in ('to','tenant','_reinvite')}))
+    await pp.evaluate("()=>document.querySelector('[data-rm=\"u-ops@flagstick.test\"]').click()"); await pp.wait_for_timeout(500)
+    bad+=check('removing a team member deletes the login itself',not any(u['email']=='ops@flagstick.test' for u in fdb.auth_users) and not any(a['email']=='ops@flagstick.test' for a in fdb._rows('flagstick_admins')),([u['email'] for u in fdb.auth_users],[a['email'] for a in fdb._rows('flagstick_admins')]))
     # ---- 6. arriving by an invite link: the password screen comes first
     fdb.me='u-pro@wccc.org'; fdb.admin=False
     c7=await b.new_context(); await cloud(c7,fdb)
