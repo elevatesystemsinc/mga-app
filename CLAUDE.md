@@ -30,8 +30,9 @@ Read this file first. Then read `README.md` (user-facing feature guide) as neede
   the app.wcccmga.org site: Redirects/Rewrites → source `/*`, destination `/index.html`, action **Rewrite** (existing
   files such as cashier.html still win). `head.html` writes `<base href="/">` on http so relative files load from the
   root; links to the cashier / check-in / scoring pages and to the Flagstick crest are built from `SITE_BASE`.
-- **Backend:** Supabase (Postgres + RLS + Realtime). Connection in `config.js` (anon key; protected by RLS — the
-  board signs in with one shared login, `boardEmail` in config).
+- **Backend:** Supabase (Postgres + RLS + Realtime). Connection in `config.js` (anon key; protected by RLS). **Every login is made in the Flagstick portal
+  or a hub's Logins page** — the old shared board login (`boardEmail`, vicepresident@wcccmga.org) and a stray sign-up were deleted from
+  `auth.users` on Dec 1, 2026 at the owner's request; `boardEmail` is blank. Admin links (`hub_keys`) for the small groups still open those hubs.
 - **External scripts (CDN, loaded on demand):** supabase-js 2.45.4 (jsDelivr), SheetJS (cdnjs, `loadXLSX()`),
   jsPDF 2.5.1 (cdnjs, `loadJsPDF()`), Google Fonts (Cormorant Garamond, Public Sans).
 
