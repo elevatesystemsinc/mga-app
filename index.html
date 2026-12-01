@@ -9996,7 +9996,7 @@ async function sendMail(msg){ if(!acctCloud()||!sb.functions) return {error:'E-m
 /* a branded HTML e-mail: the logo, the organization's name, the paragraphs, a quiet footer — no Flagstick mark */
 function mailHTML(o){ const logo=brandLogo(), name=brandName(), br=brandOf()||{}, wide=br.w&&br.h?br.w/br.h>1.6:false, lh=wide?84:112, paras=(o.paragraphs||[]).map(p=>`<p style="margin:0 0 12px;font:15px/1.5 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#14222B">${p}</p>`).join('');
   return `<!doctype html><html><body style="margin:0;background:#F4F0E6;padding:24px 12px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center"><table role="presentation" width="560" style="max-width:560px;background:#fff;border:1px solid #E3DCC9;border-radius:12px" cellspacing="0" cellpadding="0">
-    <tr><td style="background:#0F2A38;border-radius:12px 12px 0 0;padding:22px 24px 18px;border-bottom:4px solid #C7A13A">${logo?`<img src="${logo}" alt="${esc(name)}" height="${lh}" style="height:${lh}px;max-width:340px;width:auto;object-fit:contain;display:block;margin-bottom:12px">`:''}<div style="font:700 18px Georgia,serif;color:#fff">${esc(name)}</div></td></tr>
+    <tr><td style="background:#0F2A38;border-radius:12px 12px 0 0;padding:22px 24px 18px;border-bottom:4px solid #C7A13A">${logo?`<img src="${logo}" alt="${esc(name)}" height="${lh}" style="height:${lh}px;max-width:340px;width:auto;object-fit:contain;display:block">`:`<div style="font:700 18px Georgia,serif;color:#fff">${esc(name)}</div>`}</td></tr>
     <tr><td style="padding:22px 24px 8px"><h1 style="margin:0 0 14px;font:700 24px Georgia,serif;color:#0F2A38">${esc(o.title||'')}</h1>${paras}${o.cta?`<p style="margin:18px 0 6px"><a href="${esc(o.cta.href)}" style="display:inline-block;background:#0F2A38;color:#fff;text-decoration:none;font:700 14px -apple-system,Segoe UI,Helvetica,Arial,sans-serif;padding:12px 20px;border-radius:10px">${esc(o.cta.label)}</a></p>`:''}</td></tr>
     <tr><td style="padding:10px 24px 20px;font:12.5px -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#56626A;border-top:1px solid #E3DCC9">${esc(o.footer||name)}</td></tr></table></td></tr></table></body></html>`; }
 /* ---------- the page ---------- */
@@ -11393,7 +11393,7 @@ if(tourWanted()) setInterval(tourAuto,500);
    page counts, and a reload is tried once per build — if the page that comes back is still the old one, the CDN
    hasn't caught up; wait a while before trying that build again. */
 (function(){
-  const ME='20261201181413', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
+  const ME='20261201181434', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
   const typing=()=>{ const a=document.activeElement; return a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value&&a.type!=='search'; };
   const safe=()=>!typing()&&(typeof window.__canReload!=='function'||window.__canReload());
   const tried=()=>{ try{ const [b,t]=(sessionStorage.getItem(KEY)||'').split('|'); return b?{build:b,at:+t||0}:null; }catch(_){ return null; } };
