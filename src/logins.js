@@ -37,6 +37,10 @@ async function signUpSide(email,password,name){
   try{ await side.auth.signOut(); }catch(_){}
   return {id,email};
 }
+/* a password reset as OUR e-mail (admin-users `reset`: the house or the club's sender, the link back to this hub); Supabase's own only when the function is missing */
+async function sendReset(u,email,o){ const to=(u&&u.email)||email||'', redirect=(o&&o.redirect)||SITE_BASE;
+  try{ const r=await adminFn('reset',{user_id:u&&u.user_id||undefined,email:to,tenant:o&&o.tenant||undefined,admin:!!(o&&o.admin),redirect}); return {ok:true,note:r&&r.sent==='supabase'?' (through Supabase’s mailer — ours could not send'+(r.mailErr?': '+r.mailErr:'')+')':''}; }
+  catch(e){ if(e.message!=='FN_MISSING') return {error:e.message}; const {error}=await sb.auth.resetPasswordForEmail(to,{redirectTo:redirect}); return error?{error:error.message}:{ok:true,note:' (through Supabase’s mailer)'}; } }
 /* create a login: with a password we set, or by invite (they set their own). Returns {id,email,password?,invited?} */
 async function createLogin(o){
   const email=String(o.email||'').trim().toLowerCase(); if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error('Enter a valid e-mail address');
@@ -109,7 +113,7 @@ function staffLoginDrawer(u,init){ init=init||{}; const a=u?(HL.auth[u.user_id]|
     wire:r=>{ wireSeg(r,'suMode',v=>{ const b=r.querySelector('#suSetBox'); if(b) b.style.display=v==='set'?'flex':'none'; }); const g=r.querySelector('#suGen'); if(g) g.onclick=()=>{ r.querySelector('#suPw').value=genPassword(); };
       if(u){ const msg=r.querySelector('#suMsg');
         r.querySelector('#suSet').onclick=async()=>{ const pw=r.querySelector('#suPw').value; if(pw.length<8){ toast('8 characters or more'); return; } try{ await adminFn('set_password',{user_id:u.user_id,password:pw,tenant:TENANT}); msg.innerHTML=`<div class="banner" style="margin-top:8px">Password set for ${esc(u.email||'')}: <code>${esc(pw)}</code> — copy it now.</div>`; }catch(e){ msg.innerHTML=e.message==='FN_MISSING'?fnNote():`<p class="hint" style="color:var(--neg)">${esc(e.message)}</p>`; } };
-        r.querySelector('#suReset').onclick=async()=>{ const {error}=await sb.auth.resetPasswordForEmail(u.email||a.email,{redirectTo:SITE_BASE}); msg.innerHTML=error?`<p class="hint" style="color:var(--neg)">${esc(error.message)}</p>`:`<div class="banner" style="margin-top:8px">Reset e-mail sent to ${esc(u.email||a.email||'')}.</div>`; }; } },
+        r.querySelector('#suReset').onclick=async()=>{ const out=await sendReset(u,a.email,{tenant:TENANT}); msg.innerHTML=out.error?`<p class="hint" style="color:var(--neg)">${esc(out.error)}</p>`:`<div class="banner" style="margin-top:8px">Reset e-mail sent to ${esc(u.email||a.email||'')}${out.note}.</div>`; }; } },
     save:()=>{ const name=fv('suN');
       if(u){ (async()=>{ const {error}=await sb.from('tenant_users').update({name}).eq('user_id',u.user_id).eq('tenant',TENANT); if(error){ toast(error.message); return; } toast('Saved'); done(); })(); return; }
       const body=$('dBody'), email=fv('suE').trim().toLowerCase(), mode=body.querySelector('#suMode').dataset.val, pw=body.querySelector('#suPw').value; if(!email){ toast('Enter the e-mail address'); return false; } if(mode==='set'&&pw&&pw.length<8){ toast('8 characters or more'); return false; }
@@ -141,7 +145,7 @@ function loginEditor(u,orgId,done){
     wire:r=>{ wireSeg(r,'lgMode',v=>{ r.querySelector('#lgSetBox').style.display=v==='set'?'flex':'none'; }); const g=r.querySelector('#lgGen'); if(g) g.onclick=()=>{ r.querySelector('#lgPw').value=genPassword(); };
       if(u&&!isStaff){ const msg=r.querySelector('#lgMsg');
         r.querySelector('#lgSet').onclick=async()=>{ const pw=r.querySelector('#lgPw').value; if(pw.length<8){ toast('8 characters or more'); return; } try{ await adminFn('set_password',{user_id:u.user_id,password:pw,tenant:TENANT}); msg.innerHTML=`<div class="banner" style="margin-top:8px">Password set for ${esc(u.email||'')}: <code>${esc(pw)}</code> — copy it now.</div>`; }catch(e){ msg.innerHTML=e.message==='FN_MISSING'?fnNote():`<p class="hint" style="color:var(--neg)">${esc(e.message)}</p>`; } };
-        r.querySelector('#lgReset').onclick=async()=>{ const {error}=await sb.auth.resetPasswordForEmail(u.email||a.email,{redirectTo:SITE_BASE}); msg.innerHTML=error?`<p class="hint" style="color:var(--neg)">${esc(error.message)}</p>`:`<div class="banner" style="margin-top:8px">Reset e-mail sent to ${esc(u.email||a.email||'')}.</div>`; }; } },
+        r.querySelector('#lgReset').onclick=async()=>{ const out=await sendReset(u,a.email,{tenant:TENANT}); msg.innerHTML=out.error?`<p class="hint" style="color:var(--neg)">${esc(out.error)}</p>`:`<div class="banner" style="margin-top:8px">Reset e-mail sent to ${esc(u.email||a.email||'')}${out.note}.</div>`; }; } },
     save:()=>{ const name=fv('lgN');
       if(u){ (async()=>{ const rec=isStaff?{name}:{name,manage:$('lgMan').checked}; const {error}=await sb.from('tenant_users').update(rec).eq('user_id',u.user_id).eq('tenant',TENANT); if(error){ toast(error.message); return; } toast('Saved'); done&&done(); })(); return; }
       const email=fv('lgE'), mode=$('dBody').querySelector('#lgMode').dataset.val, pw=$('dBody').querySelector('#lgPw').value, manage=$('lgMan').checked; if(!email){ toast('Enter the e-mail address'); return false; }
@@ -162,6 +166,10 @@ async function authLanding(){
   if(re){ try{ history.replaceState(null,'',location.href.split('#')[0]); }catch(_){}
     const {error}=await sb.auth.verifyOtp({token_hash:decodeURIComponent(re[1]),type:'magiclink'}); if(error){ $('loginErr').textContent='That invitation has expired or was already used — ask for a new one.'; $('login').classList.add('show'); return; }
     await setPasswordScreen(); return; }
+  const rs=AUTH_HASH.match(/[#&]reset=([A-Za-z0-9_.-]+)/);   // our own reset e-mail (admin-users reset): a recovery token, then the password screen
+  if(rs){ try{ history.replaceState(null,'',location.href.split('#')[0]); }catch(_){}
+    const {error}=await sb.auth.verifyOtp({token_hash:decodeURIComponent(rs[1]),type:'recovery'}); if(error){ $('loginErr').textContent='That reset link has expired or was already used — ask for a new one.'; $('login').classList.add('show'); return; }
+    await setPasswordScreen('Choose a new password'); return; }
   const inv=AUTH_HASH.match(/[#&]invite=([A-Za-z0-9_.-]+)/);   // our own invite e-mail (admin-users): the token rides the hash, the page verifies it here
   if(inv){ try{ history.replaceState(null,'',location.href.split('#')[0]); }catch(_){}
     const {error}=await sb.auth.verifyOtp({token_hash:decodeURIComponent(inv[1]),type:'invite'}); if(error){ $('loginErr').textContent='That invitation has expired or was already used — ask for a new one.'; $('login').classList.add('show'); return; }
@@ -173,11 +181,11 @@ async function authLanding(){
     if(/type=(invite|recovery)/.test(AUTH_HASH)) await setPasswordScreen();
   }
 }
-function setPasswordScreen(){
+function setPasswordScreen(title){
   return new Promise(done=>{
     const card=$('login'), sub=$('loginSub'), em=$('loginEmail'), pw=$('loginPw'), pw2=$('loginPw2'), b=$('loginBtn'), err=$('loginErr');
     const was={sub:sub.textContent,ph:pw.placeholder,btn:b.textContent,em:em.hidden,click:b.onclick,key:pw.onkeydown};
-    sub.textContent='Welcome — choose your password'; sub.hidden=false; em.hidden=true; pw.placeholder='New password (8+ characters)'; pw.value=''; pw2.hidden=false; pw2.value=''; b.textContent='Save password'; err.textContent='';
+    sub.textContent=title||'Welcome — choose your password'; sub.hidden=false; em.hidden=true; pw.placeholder='New password (8+ characters)'; pw.value=''; pw2.hidden=false; pw2.value=''; b.textContent='Save password'; err.textContent='';
     card.classList.add('show'); setTimeout(()=>pw.focus(),80);
     const go=async()=>{ if(pw.value.length<8){ err.textContent='Use at least 8 characters.'; return; } if(pw.value!==pw2.value){ err.textContent='The two passwords differ.'; return; } b.disabled=true;
       const {error}=await sb.auth.updateUser({password:pw.value}); b.disabled=false; if(error){ err.textContent=error.message; return; }

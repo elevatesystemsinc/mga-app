@@ -40,17 +40,19 @@ function siteEvents(S){ S=S||siteSettings(); const y0=String(new Date().getFullY
   return out.sort((a,b)=>(a.date||'9').localeCompare(b.date||'9')||a.name.localeCompare(b.name)); }
 /* the app icon: the brand logo centred on a navy square (the owner, Dec 1, on the text-message card: "make this smaller. and a blue background") —
    rendered once per logo in the hub, published as doc.icon, served by the site server at /site-icon.png and used by the page's own favicon */
-const SITE_ICON={src:null,png:null,busy:false};
+const SITE_ICON={src:null,png:null,card:null,busy:false};
 function siteIcon(logo){ if(!logo) return null; if(SITE_ICON.src===logo) return SITE_ICON.png; if(SITE_ICON.busy||typeof document==='undefined') return null; SITE_ICON.busy=true;
-  const im=new Image(); im.onload=()=>{ try{ const c=document.createElement('canvas'); c.width=c.height=512; const g=c.getContext('2d'); g.fillStyle='#0F2A38'; g.fillRect(0,0,512,512); const box=512*0.72, k=Math.min(box/im.width,box/im.height), w=im.width*k, h=im.height*k; g.drawImage(im,(512-w)/2,(512-h)/2,w,h); SITE_ICON.src=logo; SITE_ICON.png=c.toDataURL('image/png'); }catch(_){ SITE_ICON.src=logo; SITE_ICON.png=null; } SITE_ICON.busy=false; SITE_SIG=null; try{ sitePublishIfChanged(); }catch(_){} };
-  im.onerror=()=>{ SITE_ICON.src=logo; SITE_ICON.png=null; SITE_ICON.busy=false; }; im.src=logo; return null; }
+  const paint=(W,H,fill)=>{ const c=document.createElement('canvas'); c.width=W; c.height=H; const g=c.getContext('2d'); g.fillStyle='#0F2A38'; g.fillRect(0,0,W,H); const im=SITE_ICON.im, k=Math.min(W*fill/im.width,H*fill/im.height), w=im.width*k, h=im.height*k; g.drawImage(im,(W-w)/2,(H-h)/2,w,h); return c.toDataURL('image/png'); };
+  const im=new Image(); SITE_ICON.im=im; im.onload=()=>{ try{ SITE_ICON.png=paint(512,512,0.72); SITE_ICON.card=paint(1200,630,0.62); }catch(_){ SITE_ICON.png=null; SITE_ICON.card=null; } SITE_ICON.src=logo; SITE_ICON.busy=false; SITE_SIG=null; try{ sitePublishIfChanged(); }catch(_){} };
+  im.onerror=()=>{ SITE_ICON.src=logo; SITE_ICON.png=null; SITE_ICON.card=null; SITE_ICON.busy=false; }; im.src=logo; return null; }
+const siteCard=logo=>logo&&SITE_ICON.src===logo?SITE_ICON.card:null;   // the link-preview picture: the logo large on a navy 1200×630 card (the owner, Dec 1: "I liked it bigger… with the big logo", on navy)
 function sitePub(){ const S=siteSettings(), y=siteYear(S);
   const board=(db.board||[]).filter(b=>b.memberId).map(b=>{ const m=memberById(b.memberId)||personById(b.memberId); return m?{role:b.role||'',name:memberName(m),term:b.term||'',email:S.boardEmails?(m.email||''):''}:null; }).filter(Boolean);
   const join=(typeof regOn==='function'&&regOn()&&regSettings().on)?{url:regLink(),dues:siteDues(y),intro:regSettings().intro||''}:null;
   const band=(typeof regOn==='function'&&regOn()&&regSettings().band.link)||'';
   const members=S.sections.members?members_().filter(m=>m.status!=='Inactive'&&(m.first||m.last)).map(m=>({first:m.first||'',last:m.last||''})).sort((a,b)=>a.last.localeCompare(b.last)||a.first.localeCompare(b.first)):[];
   const courses=typeof golfData==='function'?golfData().courses.filter(c=>!c.placeholder).map(c=>c.name).filter(Boolean):[];
-  return {v:1,org:{id:ORG_ID,name:db.name,short:orgShort(),kind:isClub()?'club':(db.kind||'association')},club:(CLUB&&CLUB.name)||'',brand:(typeof brandLogo==='function'&&brandLogo())||null,icon:siteIcon((typeof brandLogo==='function'&&brandLogo())||null),year:y,courses,season:{year:y,tournaments:(db.tournaments||[]).filter(t=>tYear(t)===String(y)).length},
+  return {v:1,org:{id:ORG_ID,name:db.name,short:orgShort(),kind:isClub()?'club':(db.kind||'association')},club:(CLUB&&CLUB.name)||'',brand:(typeof brandLogo==='function'&&brandLogo())||null,icon:siteIcon((typeof brandLogo==='function'&&brandLogo())||null),card:siteCard((typeof brandLogo==='function'&&brandLogo())||null),year:y,courses,season:{year:y,tournaments:(db.tournaments||[]).filter(t=>tYear(t)===String(y)).length},
     tagline:S.tagline,about:S.about,contact:{email:S.email,phone:S.phone},sections:S.sections,board,documents:S.docs.map(d=>({id:d.id,kind:d.kind,title:d.title,url:d.url,size:d.size||0,at:d.at||''})),
     events:siteEvents(S),members,join,band,hub:HTTP?SITE_BASE:'',at:new Date().toISOString()}; }
 const members_=()=>typeof members==='function'?members():[];

@@ -1642,7 +1642,13 @@ groups, printed scorecards — the printed cards include a live-scoring QR that 
   club's staff, the organization's sender for a board administrator (`mailOrg`); if `mail` answers an error, Supabase's own invite goes
   out instead and the answer carries `sent:'supabase'` + `mailErr`, which `loginResult` shows. The fake's invite records the message. **The link is ours too**: `<redirect>#invite=<hashed_token>` — the hub's `authLanding` verifies it with `verifyOtp({type:'invite'})`
   and shows the password screen. GoTrue's own `action_link` redirect was tried first and landed on `localhost:3000`: an address not on the
-  project's redirect allow-list falls back to the Site URL, which the project never had set. **Resend and delete on the Team page** (the owner, the same day): a
+  project's redirect allow-list falls back to the Site URL, which the project never had set. **A password reset is our e-mail too** (the owner, Dec 1: "The reset password link is coming from the supabase email as well as its just going to
+local host"): `admin-users` `reset {user_id|email, tenant?, admin?, redirect}` — a recovery token from `generateLink`, the link `<redirect>#reset=<hash>`,
+the same senders and look as the invite (subject "Reset your password for …", button "Choose a new password", one hour); `authLanding` verifies
+`#reset=` with `verifyOtp({type:'recovery'})` and shows the password screen titled "Choose a new password". `sendReset(u, email, {tenant, redirect,
+admin})` in logins.js is what every Reset button calls (the hub's staff and board login drawers, the portal's staff-login drawer); Supabase's own
+`resetPasswordForEmail` only when the function is missing, and the caller is told when the house sender could not. The sign-in card still has no
+"forgot password" (that needs a no-JWT path; a board member asks their administrator). **Resend and delete on the Team page** (the owner, the same day): a
   row that never signed in reads *Invited* with **Resend invite** → `admin-users` `reinvite` (a magic-link token for the existing login,
   `#reinvite=<hash>`, the same e-mail and senders; refused once they have signed in — a reset is the tool then), and the trash icon now
   **deletes the login itself** through `delete` (the auth user; `flagstick_admins` cascades), not just the team row.

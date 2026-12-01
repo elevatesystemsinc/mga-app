@@ -184,6 +184,15 @@ async def main():
     bad+=check('a team member who never signed in has Resend invite; it goes out again through the house sender',r and 'Invited' in r and len(fdb.mails)==n0+1 and fdb.mails[-1].get('_reinvite') and fdb.mails[-1]['to']=='ops@flagstick.test' and fdb.mails[-1]['tenant']=='',(r,fdb.mails[-1:] and {k:fdb.mails[-1].get(k) for k in ('to','tenant','_reinvite')}))
     await pp.evaluate("()=>document.querySelector('[data-rm=\"u-ops@flagstick.test\"]').click()"); await pp.wait_for_timeout(500)
     bad+=check('removing a team member deletes the login itself',not any(u['email']=='ops@flagstick.test' for u in fdb.auth_users) and not any(a['email']=='ops@flagstick.test' for a in fdb._rows('flagstick_admins')),([u['email'] for u in fdb.auth_users],[a['email'] for a in fdb._rows('flagstick_admins')]))
+    n1=len(fdb.mails)
+    r=await pp.evaluate("()=>sendReset({user_id:'u-pro@wccc.org',email:'pro@wccc.org'},'',{tenant:'wccc',redirect:'https://wccc.flagstickhub.com/'})")
+    m=fdb.mails[-1] if len(fdb.mails)>n1 else {}
+    bad+=check('a password reset is OUR e-mail (admin-users reset): sent to the login, through the house sender for a Flagstick admin, the link back to the club’s hub at #reset=',r.get('ok') and m.get('_reset') and m.get('to')=='pro@wccc.org' and m.get('tenant')=='' and 'https://wccc.flagstickhub.com/#reset=' in m.get('html',''),(r,{k:m.get(k) for k in ('to','tenant','_reset','html')}))
+    fdb.me='u-pro@wccc.org'; fdb.admin=False
+    c6=await b.new_context(); await cloud(c6,fdb)
+    pr,er=await open_page(c6,'?org=club&tenant=app.wcccmga.org',ready="()=>document.getElementById('login').classList.contains('show')",hash='#reset=tok-reset')
+    r=await pr.evaluate("()=>({sub:document.getElementById('loginSub').textContent, pw2:document.getElementById('loginPw2').hidden, btn:document.getElementById('loginBtn').textContent, hash:location.hash})")
+    bad+=check('arriving by our reset link: the token is verified here and the page asks for a new password (no trip to the project’s Site URL)',r['sub']=='Choose a new password' and not r['pw2'] and r['btn']=='Save password' and r['hash']=='' and not er,r,er)
     # ---- 6. arriving by an invite link: the password screen comes first
     fdb.me='u-pro@wccc.org'; fdb.admin=False
     c7=await b.new_context(); await cloud(c7,fdb)

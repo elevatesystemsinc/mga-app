@@ -6,7 +6,7 @@ import subprocess,sys,os,json,time,urllib.request,base64
 ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PNG=base64.b64encode(bytes.fromhex('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8cfc0f01f0005fe02fe0d7f2a5d0000000049454e44ae426082')).decode()
 STUB=f"""const {{createServer}}=require('{ROOT}/server/site-server.js');
-const site={{tenant:'wccc',org:'mga',status:'on',doc:{{org:{{name:'Men’s Golf Association',short:'MGA'}},club:'Walnut Creek Country Club',tagline:'Golf, friends and a full season.',brand:'data:image/png;base64,{PNG}',icon:'data:image/png;base64,{PNG}'}}}};
+const site={{tenant:'wccc',org:'mga',status:'on',doc:{{org:{{name:'Men’s Golf Association',short:'MGA'}},club:'Walnut Creek Country Club',tagline:'Golf, friends and a full season.',brand:'data:image/png;base64,{PNG}',icon:'data:image/png;base64,{PNG}',card:'data:image/png;base64,{PNG}'}}}};
 createServer({{lookup:async h=>(h==='wcccmga.org'||h==='www.wcccmga.org')?site:null}}).listen(10077,()=>console.log('up'));"""
 def check(label,ok,r):
     print(('OK  ' if ok else 'FAIL'),label,r); return 0 if ok else 1
@@ -20,8 +20,9 @@ try:
         try: get('/version.json','x'); break
         except Exception: time.sleep(0.1)
     st,ct,b=get('/','wcccmga.org'); h=b.decode()
-    bad+=check('wcccmga.org: the page carries the MGA’s title and description (Open Graph) and its icon (no og:image, so Messages draws the compact card), no Flagstick title or favicon',st==200 and '<title>Men’s Golf Association</title>' in h and '<meta property="og:title" content="Men’s Golf Association">' in h and 'og:description" content="Golf, friends and a full season."' in h and '<meta property="og:image"' not in h and 'rel="icon" type="image/png" sizes="512x512" href="https://wcccmga.org/site-icon.png"' in h and 'apple-touch-icon" sizes="512x512" href="https://wcccmga.org/site-icon.png"' in h and '<title>Flagstick</title>' not in h and '<link rel="icon" href="favicon.png' not in h and 'og:url" content="https://wcccmga.org/"' in h,(st,h.count('og:')))
+    bad+=check('wcccmga.org: the page carries the MGA’s title, description and the navy preview card (og:image → /site-card.png) and its icon, no Flagstick title or favicon',st==200 and '<title>Men’s Golf Association</title>' in h and '<meta property="og:title" content="Men’s Golf Association">' in h and 'og:description" content="Golf, friends and a full season."' in h and 'og:image" content="https://wcccmga.org/site-card.png"' in h and 'og:image:width" content="1200"' in h and 'rel="icon" type="image/png" sizes="512x512" href="https://wcccmga.org/site-icon.png"' in h and 'apple-touch-icon" sizes="512x512" href="https://wcccmga.org/site-icon.png"' in h and '<title>Flagstick</title>' not in h and '<link rel="icon" href="favicon.png' not in h and 'og:url" content="https://wcccmga.org/"' in h,(st,h.count('og:')))
     st,ct,b=get('/mga/site','www.wcccmga.org'); bad+=check('www. and any path: the same branded app page (the static rewrite)',st==200 and '<title>Men’s Golf Association</title>' in b.decode() and 'boot();' in b.decode(),(st,ct))
+    st,ct,b=get('/site-card.png','wcccmga.org'); bad+=check('/site-card.png is the preview card as a PNG',st==200 and ct=='image/png' and b[:8]==b'\x89PNG\r\n\x1a\n',(st,ct))
     st,ct,b=get('/site-icon.png','wcccmga.org'); bad+=check('/site-icon.png is the hub’s logo as a PNG',st==200 and ct=='image/png' and b[:8]==b'\x89PNG\r\n\x1a\n',(st,ct,len(b)))
     st,ct,b=get('/','wccc.flagstickhub.com'); h=b.decode(); bad+=check('a Flagstick host gets the page untouched',st==200 and '<title>Flagstick</title>' in h and '<meta property="og:title"' not in h and '<link rel="icon" href="favicon.png' in h,(st,))
     st,ct,b=get('/','www.somebody.org'); h=b.decode(); bad+=check('a host nobody owns gets the page untouched (and the app says no club there)',st==200 and '<title>Flagstick</title>' in h,(st,))

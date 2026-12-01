@@ -1104,7 +1104,7 @@ class FakeDB:
         is_admin=self.admin; g=self._my_grant(b.get('tenant')) if b.get('tenant') else None
         role='org' if b.get('role')=='org' else 'staff'; orgs=[str(x) for x in (b.get('orgs') or [])]
         may=is_admin
-        if not may and b.get('tenant') and not b.get('admin') and act in ('create','invite','reinvite','set_password'):
+        if not may and b.get('tenant') and not b.get('admin') and act in ('create','invite','reinvite','reset','set_password'):
             if g and g['role']=='staff': may=True
             elif g and g['role']=='org' and g.get('manage') and role=='org' and orgs and set(orgs)<=set(g['orgs']): may=True
         if not may: return json.dumps({'data':{'error':'Your login may not manage these logins'},'error':None})
@@ -1128,6 +1128,12 @@ class FakeDB:
             self._mail({'tenant':mt,'org':'club','to':u['email'],'subject':('You\'re invited to Flagstick' if b.get('admin') else 'Your login on Flagstick'),'text':'invite','html':'<a href="https://fake.local/#reinvite=tok">Set my password</a>','_invite':True,'_reinvite':True})
             for r in self._rows('tenant_users'):
                 if r['user_id']==u['id'] and r['tenant']==b.get('tenant'): r['invited_at']='2026-12-01T00:00:00Z'
+            return json.dumps({'data':{'ok':True,'data':{'id':u['id'],'email':u['email'],'sent':'house-m365'}},'error':None})
+        if act=='reset':
+            u=next((u for u in self.auth_users if u['id']==b.get('user_id') or (email and u['email']==email)),None)
+            if not u: return json.dumps({'data':{'error':'No such login'},'error':None})
+            mt='' if (b.get('admin') or not b.get('tenant') or is_admin) else b['tenant']
+            self._mail({'tenant':mt,'org':'club','to':u['email'],'subject':'Reset your password for '+('Flagstick' if b.get('admin') else str(b.get('tenant'))),'text':'reset','html':'<a href="'+str(b.get('redirect') or 'https://fake.local/')+'#reset=tok-reset">Choose a new password</a>','_reset':True})
             return json.dumps({'data':{'ok':True,'data':{'id':u['id'],'email':u['email'],'sent':'house-m365'}},'error':None})
         if act=='set_password':
             u=next((u for u in self.auth_users if u['id']==b.get('user_id')),None)

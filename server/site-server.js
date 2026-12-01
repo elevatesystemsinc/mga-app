@@ -22,16 +22,17 @@ function restLookup(host){ return new Promise(res=>{ if(!CFG.url||!CFG.key) retu
 async function siteFor(host,lookup){ host=String(host||'').toLowerCase().split(':')[0]; if(!host||host===BASE_DOMAIN||host.endsWith('.'+BASE_DOMAIN)||/^(localhost|127\.)/.test(host)) return null;
   const c=cache.get(host); if(c&&Date.now()-c.at<60000) return c.site; const site=await (lookup||restLookup)(host); cache.set(host,{at:Date.now(),site}); return site; }
 /* the page, rewritten for the organization: title, icons, Open Graph */
-/* no og:image on purpose: with one, Messages paints the big picture card; with only the touch icon it paints the compact card — the icon beside the name (the owner: "make this smaller") */
-const iconOf=D=>/^data:image\/png;base64,(.+)$/.exec(D.icon||D.brand||'');
-function brandPage(html,site,host){ const D=site.doc||{}, name=D.org&&D.org.name||'', descr=D.tagline||(name+(D.club?' · '+D.club:'')), icon='https://'+host+'/site-icon.png', hasLogo=!!iconOf(D);
-  const tags=`<title>${esc(name)}</title>\n<meta property="og:type" content="website">\n<meta property="og:site_name" content="${esc(name)}">\n<meta property="og:title" content="${esc(name)}">\n<meta property="og:description" content="${esc(descr)}">\n<meta property="og:url" content="https://${esc(host)}/">\n<meta name="description" content="${esc(descr)}">\n<meta name="apple-mobile-web-app-title" content="${esc(name)}">`+(hasLogo?`\n<link rel="icon" type="image/png" sizes="512x512" href="${icon}">\n<link rel="apple-touch-icon" sizes="512x512" href="${icon}">`:'');
+/* the preview picture (og:image) is the logo on a navy 1200×630 card the hub renders (doc.card); the icons are the navy square (doc.icon) */
+const pngOf=v=>/^data:image\/png;base64,(.+)$/.exec(v||'');
+const iconOf=D=>pngOf(D.icon||D.brand), cardOf=D=>pngOf(D.card||D.icon||D.brand);
+function brandPage(html,site,host){ const D=site.doc||{}, name=D.org&&D.org.name||'', descr=D.tagline||(name+(D.club?' · '+D.club:'')), icon='https://'+host+'/site-icon.png', hasLogo=!!iconOf(D), card='https://'+host+'/site-card.png', hasCard=!!cardOf(D);
+  const tags=`<title>${esc(name)}</title>\n<meta property="og:type" content="website">\n<meta property="og:site_name" content="${esc(name)}">\n<meta property="og:title" content="${esc(name)}">\n<meta property="og:description" content="${esc(descr)}">\n<meta property="og:url" content="https://${esc(host)}/">\n<meta name="description" content="${esc(descr)}">\n<meta name="apple-mobile-web-app-title" content="${esc(name)}">`+(hasCard?`\n<meta property="og:image" content="${card}">\n<meta property="og:image:width" content="1200">\n<meta property="og:image:height" content="630">\n<meta name="twitter:card" content="summary_large_image">\n<meta name="twitter:image" content="${card}">`:'')+(hasLogo?`\n<link rel="icon" type="image/png" sizes="512x512" href="${icon}">\n<link rel="apple-touch-icon" sizes="512x512" href="${icon}">`:'');
   if(hasLogo) html=html.replace(/<link rel="icon"[^>]*>\s*/,'').replace(/<link rel="apple-touch-icon"[^>]*>\s*/,'');   // the Flagstick icons go before the organization's are written in
   return html.replace(/<title>[^<]*<\/title>/,tags); }
 function createServer(o){ o=o||{}; const lookup=o.lookup;
   return http.createServer(async(req,res)=>{ try{
     const host=req.headers['x-forwarded-host']||req.headers.host||'', url=new URL(req.url,'http://x'), p=decodeURIComponent(url.pathname);
-    if(p==='/site-icon.png'){ const site=await siteFor(host,lookup); const b=site&&site.doc&&iconOf(site.doc); if(!b){ res.writeHead(404); return res.end(); } const buf=Buffer.from(b[1],'base64'); res.writeHead(200,{'content-type':'image/png','content-length':buf.length,'cache-control':'public, max-age=300'}); return res.end(buf); }
+    if(p==='/site-icon.png'||p==='/site-card.png'){ const site=await siteFor(host,lookup); const b=site&&site.doc&&(p==='/site-card.png'?cardOf(site.doc):iconOf(site.doc)); if(!b){ res.writeHead(404); return res.end(); } const buf=Buffer.from(b[1],'base64'); res.writeHead(200,{'content-type':'image/png','content-length':buf.length,'cache-control':'public, max-age=300'}); return res.end(buf); }
     let file=path.normalize(path.join(ROOT,p)); if(!file.startsWith(ROOT)){ res.writeHead(403); return res.end(); }
     let st=null; try{ st=fs.statSync(file); }catch(e){} if(st&&st.isDirectory()){ file=path.join(file,'index.html'); try{ st=fs.statSync(file); }catch(e){ st=null; } }
     if(!st){ file=path.join(ROOT,'index.html'); }   // the static site's rewrite: every path is the app
