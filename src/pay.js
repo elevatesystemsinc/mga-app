@@ -10,7 +10,7 @@
    a station's Card button, and a fundraising event's checkout — all through `cardSheet()`, one sheet with the hosted form. */
 const PAY={account:null,webhook:'',script:null};
 const payOn=()=>typeof acctOn==='function'&&acctOn()&&acctCloud()&&!!(acctSettings().online&&acctSettings().online.ok);
-async function payFn(body){ if(!acctCloud()||!sb.functions) return {error:'Online payments work from the live site'}; try{ const {data,error}=await sb.functions.invoke('payments',{body:Object.assign({tenant:TENANT},body)}); if(error) return {error:error.message||'failed'}; return data||{error:'No answer from the payments function'}; }catch(e){ return {error:e.message||String(e)}; } }
+async function payFn(body){ if(!acctCloud()||!sb.functions) return {error:'Online payments work from the live site'}; return fnCall('payments',Object.assign({tenant:TENANT},body)); }
 const payMsg=e=>/not configured|Failed to send|404|not found/i.test(e||'')?'Online payments aren’t set up: add the club’s Deluxe credentials in Billing setup (docs/tenancy.md §8).':e;
 function payState(r){ const b=acctSettings(), st=r&&r.account&&r.account.status||{}; b.online={provider:'deluxe',ok:!!st.ok,charges_enabled:!!st.ok,connected:!!(r&&r.configured!==false&&r.account),env:r&&r.account&&r.account.env||'',at:new Date().toISOString(),message:st.message||''}; PAY.account=r&&r.account||null; PAY.webhook=r&&r.webhook||PAY.webhook; return b.online; }
 async function payStatus(quiet){ const r=await payFn({action:'status'}); if(r.error){ if(!quiet) toast(payMsg(r.error)); return null; } const o=payState(r); persist(); if(!quiet) toast(o.ok?'Deluxe is connected':'Not connected — '+(o.message||'check the credentials')); render(); return r; }

@@ -32,7 +32,7 @@ async function twilio(c: Creds, path: string, form?: Record<string, string | str
   if (form && body) for (const [k, v] of Object.entries(form)) { if (Array.isArray(v)) v.forEach((x) => body.append(k, x)); else if (v !== undefined && v !== null && v !== "") body.append(k, v); }
   const r = await fetch(url, { method: form ? "POST" : "GET", headers: { Authorization: "Basic " + btoa(c.sid + ":" + c.tok), ...(form ? { "Content-Type": "application/x-www-form-urlencoded" } : {}) }, body });
   const out = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(out?.message || ("Twilio " + r.status));
+  if (!r.ok) throw new Error((out?.message || ("Twilio " + r.status)) + (out?.code ? " (error " + out.code + ")" : ""));
   return out;
 }
 const STATUS_MAP: Record<string, string> = { TWILIO_APPROVED: "verified", TWILIO_REJECTED: "rejected", PENDING_REVIEW: "pending", IN_REVIEW: "pending", TWILIO_PENDING: "pending" };
@@ -78,9 +78,12 @@ Deno.serve(async (req) => {
       const c = await credsFor(tenant); if (!c) return json({ error: "not configured: add the Twilio account under Communications" + (tenant ? " in the Flagstick portal, or the club's own here" : "") });
       const have = await admin.from("sms_numbers").select("id").filter("tenant", tenant ? "eq" : "is", tenant).limit(1);
       if (have.data && have.data[0]) return json({ error: "There is already a number here" });
-      const avail = await twilio(c, "/AvailablePhoneNumbers/US/TollFree.json?PageSize=1" + (b.contains ? "&Contains=" + encodeURIComponent(String(b.contains)) : ""));
-      const pick = avail?.available_phone_numbers?.[0]; if (!pick) return json({ error: "No toll-free number available right now" });
-      const bought = await twilio(c, "/IncomingPhoneNumbers.json", { PhoneNumber: pick.phone_number, SmsUrl: inboundUrl, SmsMethod: "POST", FriendlyName: tenant ? "Flagstick · " + tenant : "Flagstick house" });
+      let avail: any, bought: any;
+      try {
+        avail = await twilio(c, "/AvailablePhoneNumbers/US/TollFree.json?PageSize=1" + (b.contains ? "&Contains=" + encodeURIComponent(String(b.contains)) : ""));
+        const pick = avail?.available_phone_numbers?.[0]; if (!pick) return json({ error: "No toll-free number available right now" });
+        bought = await twilio(c, "/IncomingPhoneNumbers.json", { PhoneNumber: pick.phone_number, SmsUrl: inboundUrl, SmsMethod: "POST", FriendlyName: tenant ? "Flagstick · " + tenant : "Flagstick house" });
+      } catch (e) { return json({ error: "Twilio: " + String((e as Error).message || e) + (c.own ? "" : " (the house account, AC…" + c.sid.slice(-4) + ")") }); }
       const row = { tenant, number: bought.phone_number, sid: bought.sid, account_sid: c.sid, kind: "tollfree", status: "unverified", note: "", created_at: now, updated_at: now };
       const { data, error } = await admin.from("sms_numbers").insert(row).select("*"); if (error) return json({ error: error.message });
       return json({ ok: true, number: data?.[0] || row });
@@ -206,5 +209,5 @@ Deno.serve(async (req) => {
     }
 
     return json({ error: "Unknown action" });
-  } catch (e) { return json({ error: String((e as Error)?.message || e) }, 500); }
+  } catch (e) { console.error("sms:", String((e as Error)?.message || e)); return json({ error: String((e as Error)?.message || e) }, 500); }
 });
