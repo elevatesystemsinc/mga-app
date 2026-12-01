@@ -134,6 +134,7 @@ function render(){
   const ae=document.activeElement, keep=ae&&ae.id&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)&&!ae.closest('#drawer')?{id:ae.id,s:ae.selectionStart,e:ae.selectionEnd,v:ae.value}:null, sy=window.scrollY;
   renderInner();
   if(typeof tourAfterRender==='function') tourAfterRender();
+  if(typeof siteAfterRender==='function') siteAfterRender();
   if(keep){ const n=document.getElementById(keep.id); if(n){ if(n.value!==keep.v&&n.tagName!=='SELECT') n.value=keep.v; n.focus({preventScroll:true}); try{ n.setSelectionRange(keep.s,keep.e); }catch(_){} } }
   if(Math.abs(window.scrollY-sy)>2) window.scrollTo(0,sy);
   if(restoreY!==null&&db){ const y=restoreY; restoreY=null; requestAnimationFrame(()=>window.scrollTo(0,y)); }   // first render with the document open
@@ -1131,6 +1132,7 @@ async function doLogin(){
 async function boot(){
   if(typeof BAND_CB!=='undefined'&&BAND_CB){ bandCallbackPage(); return; }   // the BAND sign-in popup landing here hands its code to the hub window and closes
   if(typeof REG_PAGE!=='undefined'&&REG_PAGE&&typeof memberRegPage==='function'){ await memberRegPage(); return; }   // the public new-member registration page (memreg.js)
+  if(typeof SITE_PAGE!=='undefined'&&SITE_PAGE&&typeof orgSitePage==='function'){ await orgSitePage(); return; }   // the organization's public website (site.js)
   wireChrome(); restoreView();
   if(!CLOUD){ render(); setSync('local'); return; }
   if(seedTenantFromCache()) render();   /* a known client paints right away in its own shape; a first visit waits for the lookup instead of flashing the wrong rail */

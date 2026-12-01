@@ -513,6 +513,13 @@ class FakeDB:
             if any(e['tenant']==tn and e['org']==org and e['status']=='pending' and str((e['data'] or {}).get('email','')).lower()==str(d['email']).lower() for e in E): return perr('already registered')
             e={'id':str(uuid.uuid4()),'tenant':tn,'org':org,'person_id':pid,'data':copy.deepcopy(d),'status':'pending','note':None,'at':datetime.datetime.utcnow().isoformat()+'Z','decided_at':None,'decided_by':None}
             E.append(e); return json.dumps({'data':{'ok':True,'id':e['id']},'error':None})
+        if fn in ('site_get','site_by_host'):   # org-site-setup.sql: an organization's public website, by address or by its own host
+            rows=self._rows('org_sites')
+            if fn=='site_get': r=next((x for x in rows if x['tenant']==(a.get('p_tenant') or 'wccc') and x['org']==a.get('p_org')),None)
+            else:
+                h=str(a.get('p_host') or '').lower().split(':')[0]; bare=h[4:] if h.startswith('www.') else h
+                r=next((x for x in rows if any(hh in (h,bare,'www.'+bare) for hh in (x.get('hosts') or []))),None)
+            return json.dumps({'data':({'tenant':r['tenant'],'org':r['org'],'status':r.get('status','off'),'doc':copy.deepcopy(r['doc'])} if r else None),'error':None})
         if fn=='signup_get':
             r=next((r for r in self._rows('signup_share') if r.get('token') and r['token']==a.get('p_token')),None)
             if not r: return json.dumps({'data':None,'error':None})

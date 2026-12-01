@@ -43,6 +43,16 @@ At the 16th hole the cart is asked about **Big Lou**: from there the player most
 game's tab is the ledger. Every phone in the cart sees the same game — a second phone only says who it is — and the hub's game page
 shows each cart's money.
 
+## The organization's website
+
+Every hub can publish a public page — the MGA's at www.wcccmga.org, or always at `wccc.flagstickhub.com/mga/site`. **Settings → Website**:
+turn it on, copy the address, name your own domain (the DNS note is on the card), write the tagline and the welcome, and choose what shows:
+the board (every filled seat on the Board page, by role), Next up and the year calendar (your tournaments — with the sign-up link while a
+tournament's registration is open —, plus any meetings or socials you add under Other dates), documents (upload the bylaws, the code of
+conduct, the directory; anything uploaded here is public), the members as first and last names only (off unless you turn it on), and Join
+(the new-member registration link with this season's dues, and the BAND invite). The page follows the hub: fill a seat or date a tournament
+and it is there a moment later. Nothing else about a member is ever on it.
+
 ## Player registration
 A tournament's Field tab has **Player registration**: open it and share the link (`register.html?k=…`). The page carries the
 organization's own crest, the date, course and schedule, the entry fee, the format in plain words with the points table, the handicap

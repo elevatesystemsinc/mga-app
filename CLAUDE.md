@@ -61,6 +61,9 @@ src/
   signup.js            Player registration: a tournament's public sign-up page (the Field tab's card, the published copy, entries → the field)
   memreg.js            New member registration for an association: Settings → Member registration, the public page /<org>/register, the Members page's
                        approvals — member-reg-setup.sql, tests/test_memreg.py                                                   [after signup]
+  site.js              The organization's website: Settings → Website (on / off, the Flagstick address and the organization's own domain, the welcome, sections,
+                       documents uploaded to the public bucket `sites`, extra dates), `sitePub()` → `org_sites`, the public page /<org>/site or www.<domain> — org-site-setup.sql,
+                       tests/test_site.py                                                                                                   [after memreg]
   office.js            Flagstick's back office in the portal (app.flagstickhub.com): the sales pipeline, estimates, contracts that bill themselves,
                        invoices and payments, the catalog — flagstick-office-setup.sql, tests/test_office.py                 [after portal]
   tour.js              The guided demo: ?demo=1 runs a chaptered walkthrough of the whole product on the club's own data (the portal's Demo button)   [loads last]
@@ -132,6 +135,7 @@ python3 tests/test_office.py  # Flagstick's back office in the portal against th
 python3 tests/test_allow.py   # a game at 90% with its skins at 85%: the day's allowance and a competition's exception on the hub and a phone; a game that sets neither reads 100%
 python3 tests/test_memreg.py  # new member registration against the fake: Settings on, the public page, a roster name unlocked by the e-mail on file (the wrong one refused), a new person, approve (directory, membership, dues, consent, the BAND text), decline, off
 python3 tests/test_notices.py # the Communications hub against the fake: the composer, the signature from the board seat, the audiences, the branded preview, a broadcast, the log; the Settings tab; the club hub
+python3 tests/test_site.py    # the organization's website against the fake: Settings → Website (host, welcome, a document upload, an extra date, on), the org_sites row (board as names and roles, events with an open sign-up link, no members), the public page on desktop and a phone, site_by_host, Members on → names only, off
 git add -A && git commit && git push origin main  # Render deploys main to app.wcccmga.org
 ```
 Tests need `pip install playwright && playwright install chromium` and `cd tests && npm i xlsx@0.18.5`.
@@ -645,6 +649,7 @@ the app (`docs/tenancy.md`): `flagstickhub.com` and `www` point at wherever this
 | `signup_share` (tid, tenant, org, token, status, doc), `signup_entries` (id, tenant, org, tid, players, need, answers, note, at) + RPC `signup_get(p_token)`, `signup_submit(p_token,p_players,p_need,p_answers,p_note)`, `hub_key_signup`, `hub_key_signup_entries` | player registration (`signup-setup.sql`): the share row is what the page shows (names only); an entry is a team the hub takes into the field and clears. |
 | `member_reg` (tenant, org, status, doc), `member_reg_entries` (id, tenant, org, person_id, data, status, note, at, decided_*) + RPC `mreg_get(tenant, org)`, `mreg_unlock(tenant, org, person, proof)`, `mreg_submit(tenant, org, person, proof, data)`, `mreg_approve(id)` | new member registration (`member-reg-setup.sql`): the page's copy (the roster as names only), the registrations waiting for the board; the proof (e-mail or mobile on file) is checked in SQL, and approval writes the directory in SQL because a board login may not change records itself. |
 | `notice_recipients` (notice_id, email, status, error, message_id, opens, opened_at) | delivery tracking for the Communications hub (`notice-tracking.sql`); written by `mail` (broadcast / bounces), `mail-open` (the pixel) and `mail-events` (Resend's webhook). |
+| `org_sites` (tenant, org, status, hosts, doc) + RPC `site_get(p_tenant, p_org)`, `site_by_host(p_host)`; bucket `sites` (public) | an organization's website (`org-site-setup.sql`): the page's copy, the extra host names that open it, the uploaded documents. |
 | `survey_share` (sid, tenant, org, token, status, doc), `survey_responses` (id, tenant, org, sid, answers, day) + RPC `survey_get(p_token)`, `survey_submit(p_token,p_answers)`, `hub_key_survey`, `hub_key_survey_results` | surveys (`survey-setup.sql`): the share row is what the public page shows; a response is answers + the **day** only — no user, e-mail, IP or device, ever. |
 | `acct_items`, `acct_statements` + `can_staff(p_tenant)` | member accounts & billing (`billing-setup.sql`): the club's ledger, staff only. |
 | `member_users`, `tenants.stripe_account/stripe_status` + RPC `member_me(p_tenant)`, `member_autopay_off(p_tenant)` | the member portal and online payments (`member-setup.sql`); Edge Functions `mail`, `stripe`, `stripe-webhook`. |
@@ -844,6 +849,30 @@ as Active (→ `billNewMember` raises the season's dues, collected by the club t
 through the `sms` function with source `registration` (the opt-in confirmation goes out), and the BAND invite is texted from the
 organization's number (`template 'band'`); **Decline** keeps the row with the board's note. The fake emulates the four functions and the
 approval; `tests/test_memreg.py` runs the whole thing on a board login and an anonymous page.
+
+### The organization's website (`site.js`, `org-site-setup.sql`, `tests/test_site.py`)
+The owner, Dec 1, 2026: "a web page for the MGA. You'll navigate to www.wcccmga.org. Every organization and every club should have this option…
+the current board members… upload the bylaws and code of conduct and a membership directory, as well as upcoming events, the year calendar…
+inviting for members… easy to digest on both mobile and desktop… a new members registration link". **Every hub has Settings → Website**
+(`vSiteSettings`, `siteOn()` = any organization or the club, never an admin link; `db.site = {on, hosts, tagline, about, email, phone,
+sections:{board, events, calendar, documents, members, join}, boardEmails, docs:[{id, kind, title, name, path, url, size, at}], extra:[{id, date,
+time, name, where, note}]}`): Turn on / off, the Flagstick address (`siteLink()`: `/<org>/site`, `/site` on a bare host, `?org=X&site=1` on file://),
+**the organization's own domain** (`hosts`, e.g. www.wcccmga.org — the DNS note: a CNAME for www → app.flagstickhub.com, the bare domain forwarded to
+www, and Flagstick adds the domain to the Render site's certificate), the tagline and welcome text, the contact line, the section switches
+(Members is **off by default** — first and last names only when on; the board's e-mails only when ticked), **Documents** (`siteUpload`: PDF / Word /
+image ≤ 20 MB to the public bucket `sites` under `<tenant>/<org>/<id>.<ext>`, `getPublicUrl`; kinds bylaws · code of conduct · membership directory ·
+rules · minutes · other; Remove deletes the object), **Other dates** (meetings, the banquet). `sitePub()` is the page's copy → `org_sites` (`sitePush`,
+`sitePublishIfChanged`, `SITE_SIG`): the board from `db.board` (names and roles, the empty seats left out), the documents, **the events from this
+calendar year on** (`siteEvents`: the tournaments with `signupLink(t)` while `t.reg.status==='open'`, the club's public `CLUB.events` on the club tier,
+the extra dates), the members when that section is on, `join` (`regLink()` + the dues when Member registration is on), `band` (the invite link from
+Member registration). **`siteAfterRender()`** (from `render()`, 1.5 s debounce) republishes a changed copy, so a seat filled on the Board page or a
+tournament dated reaches the page with no Save. **The page** (`orgSitePage` → `spRender`, core.js `SITE_PAGE` / `SITE_HOST`: any `www.` host not under
+BASE_DOMAIN asks `site_by_host(hostname)`, a path asks `site_get(tenant, org)`; no sign-in; `.site` / `.st-*` in head.html, phone first): the navy hero
+(logo, club, name, tagline, Join / calendar / documents buttons), the sticky chip nav, **Next up** (the next four dates as cards with a date badge and
+Register), About + Get in touch, **Your YEAR board** (initials, name, role), **The calendar** by month (past rows dimmed, Register on an open
+tournament), **Documents**, **Members** by letter, **Join** (the registration link, the dues, BAND), the footer. Off → "This website is not published".
+The fake answers `site_get` / `site_by_host` from `org_sites` rows; `tests/test_site.py` runs set-up → row → page (desktop and 390 px) → host lookup →
+members on → off. Not built: photos, a news feed, per-seat portraits, member-only documents.
 
 ### Contacts — the CRM layer (`crm.js`, `crm-setup.sql`, `tests/test_crm.py`)
 **The nonprofit pass (Nov 20; the owner: "a company that sponsors the event has a billing lady or an HR director who is the primary point of

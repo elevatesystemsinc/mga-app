@@ -279,7 +279,7 @@ const HOST_ORG=HTTP&&/^hub\./i.test(location.hostname)?'mga':'club';
 /* the public new-member registration page: /<org>/register (or ?register=1 for the file:// tests) — memreg.js takes the whole page over in boot */
 const REG_PAGE=(()=>{ const q=new URLSearchParams(location.search); if(q.get('register')) return true; if(!HTTP) return false; const seg=location.pathname.split('/').filter(s=>s&&!/\.html?$/i.test(s)); return seg[0]==='register'||seg[1]==='register'; })();
 let ORG_ID=(()=>{ const q=new URLSearchParams(location.search).get('org');
-  if(HTTP){ const seg=location.pathname.split('/').filter(s=>s&&!/\.html?$/i.test(s)); if(seg[0]==='register') return HOST_ORG; return (seg[0]||q||HOST_ORG).toLowerCase(); }   // /register on a bare host = the host organization's registration page (memreg.js)
+  if(HTTP){ const seg=location.pathname.split('/').filter(s=>s&&!/\.html?$/i.test(s)); if(seg[0]==='register'||seg[0]==='site') return HOST_ORG; return (seg[0]||q||HOST_ORG).toLowerCase(); }   // /register on a bare host = the host organization's registration page (memreg.js)
   return q!=null?q:''; })();
 /* Admin links: /<org>#key=TOKEN. The token stays on this device; without a board sign-in the page then reads and
    writes that one organization's row (and reads the directory) through the hub_key_* database functions — nothing
@@ -323,6 +323,10 @@ const orgURL=id=>HTTP?SITE_BASE.replace(/^https?:\/\//,'')+(id===HOST_ORG?'':id)
    exist and the app runs exactly as before (TENANCY=false: no tenant filter, every module on). */
 const BASE_DOMAIN=String(CFG.baseDomain||'flagstickhub.com').toLowerCase();
 const HOSTNAME=HTTP?location.hostname.toLowerCase():'';
+/* the organization's public website (site.js): /<org>/site (or /site on a bare host), ?site=1 on file://, or the organization's own
+   host — any www. host that is not under BASE_DOMAIN (www.wcccmga.org); the page then asks site_by_host for the tenant and organization */
+const SITE_HOST=HTTP&&/^www\./i.test(location.hostname)&&!location.hostname.toLowerCase().endsWith('.'+BASE_DOMAIN)&&location.hostname.toLowerCase()!=='www.'+BASE_DOMAIN;
+const SITE_PAGE=(()=>{ const q=new URLSearchParams(location.search); if(q.get('site')) return true; if(!HTTP) return false; if(SITE_HOST) return true; const seg=location.pathname.split('/').filter(s=>s&&!/\.html?$/i.test(s)); return seg[0]==='site'||seg[1]==='site'; })();
 const PORTAL=(()=>{ const q=new URLSearchParams(location.search); if(q.get('portal')) return true; if(!HTTP) return false;
   return HOSTNAME==='app.'+BASE_DOMAIN; })();   // only app.<domain>: the bare domain and www belong to the marketing website
 const TENANT_HINT=new URLSearchParams(location.search).get('tenant')||HOSTNAME||'';
