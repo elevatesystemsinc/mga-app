@@ -160,6 +160,45 @@ async def main():
     await pm.evaluate("()=>document.getElementById('smsTog').click()"); await pm.wait_for_function("()=>ME.sms.status==='out'",timeout=8000)
     c1row=next(c for c in fdb._rows('sms_consent') if c['phone']=='+18065000001' and c['tenant']=='wccc')
     bad+=check('she turns them off: the consent row flips to out, source portal',c1row['status']=='out' and c1row['source']=='portal',(c1row['status'],c1row['source']))
+    # ---- 7. API keys entered in the software (integrations-setup.sql): no Render / Supabase secret per club
+    fdb.twilio=False   # the function has no TWILIO_* secrets any more: everything comes from the integrations table
+    fdb.me='u-zach@flagstick.test'; fdb.admin=True
+    await pp.evaluate("()=>{ PS.cm.house=null; document.querySelector('[data-pv=comms]').click(); }"); await pp.wait_for_function("()=>PS.cm.house&&PS.cm.keys",timeout=8000); await pp.wait_for_timeout(300)
+    r=await pp.evaluate("()=>[...document.querySelectorAll('.kv')].map(k=>k.textContent.replace(/\\s+/g,' ').trim())")
+    bad+=check('the portal’s API keys card: nothing entered, the house number reads not configured',any(x.startswith('Resend (e-mail)Not entered') for x in r) and any(x.startswith('Twilio (texting)Not entered') for x in r) and any('TwilioNot configured' in x and 'API keys above' in x for x in r),r)
+    await pp.evaluate("()=>{ document.querySelector('[data-key=resend]').click(); ik_api_key.value='re_badkey_0000'; document.getElementById('dSave').click(); }"); await pp.wait_for_timeout(500)
+    k=next((x for x in fdb._rows('integrations') if x['scope']=='flagstick' and x['provider']=='resend'),None)
+    bad+=check('a Resend key that fails the live check is kept and marked failed, with the provider’s word',k and k['status']=='failed' and 'refused' in k['message'] and k['label']=='re_…0000',k)
+    await pp.evaluate("()=>{ document.querySelector('[data-key=resend]').click(); ik_api_key.value='re_live_7Hq2ab12'; document.getElementById('dSave').click(); }"); await pp.wait_for_timeout(500)
+    await pp.evaluate("()=>{ document.querySelector('[data-key=twilio]').click(); ik_account_sid.value='AC'+'0123456789abcdef'.repeat(2); ik_auth_token.value='tok_0123456789abcdef'; document.getElementById('dSave').click(); }"); await pp.wait_for_timeout(600)
+    r=await pp.evaluate("()=>[...document.querySelectorAll('.kv')].map(k=>k.textContent.replace(/\\s+/g,' ').trim())")
+    keys={(x['scope'],x['provider']):x for x in fdb._rows('integrations')}
+    bad+=check('the house keys are in: Resend and Twilio connected, the house number configured again, only the masked label on the page',keys[('flagstick','resend')]['status']=='ok' and keys[('flagstick','twilio')]['status']=='ok' and any('Resend (e-mail)re_…ab12 Connected' in x for x in r) and any('Twilio (texting)AC…cdef Connected' in x for x in r) and any('TwilioConnected' in x for x in r) and 're_live_7Hq2ab12' not in ' '.join(r) and 'tok_0123' not in ' '.join(r),r)
+    # the MGA board: its own Microsoft 365 — the secret goes through the function, never into mail_settings
+    fdb.me='u-mgaboard@x.org'; fdb.admin=False
+    c7=await b.new_context(); await cloud(c7,fdb)
+    p7,e7=await open_page(c7,'?org=mga&tenant=wccc')
+    await p7.evaluate("()=>go('comms')"); await p7.wait_for_function("()=>MAILS.allLoaded&&INTEG.loaded&&!INTEG.loading",timeout=8000); await p7.wait_for_timeout(200)
+    await p7.evaluate("""()=>{ document.getElementById('cmMail').click(); document.querySelector('#mlMode [data-v=own]').click(); mlP.value='m365'; mlP.onchange(); mlBox.value='board@wcccmga.org'; mlT.value='tenant-guid'; mlC.value='client-guid'; mlS.value='bad-secret-9f3Q'; mlN.value='WCCC MGA'; mlF.value='board@wcccmga.org'; document.getElementById('dSave').click(); }"""); await p7.wait_for_timeout(600)
+    ms=next(x for x in fdb._rows('mail_settings') if x['tenant']=='wccc' and x['org']=='mga'); k=next((x for x in fdb._rows('integrations') if x['scope']=='wccc' and x['org']=='mga' and x['provider']=='m365'),None)
+    bad+=check('the secret is on the server, not on the mail row; the ids are; Microsoft refused this one',k and k['data']['secret']=='bad-secret-9f3Q' and k['status']=='failed' and 'Invalid client secret' in k['message'] and ms['m365_secret'] is None and ms['m365_tenant']=='tenant-guid' and ms['provider']=='m365' and ms['mode']=='own',(k and k['status'],ms))
+    r=await p7.evaluate("()=>[...document.querySelectorAll('.kv')].map(k=>k.textContent.replace(/\\s+/g,' ').trim())")
+    bad+=check('the page says so',any(x.startswith('Microsoft 365Secret on file') and 'Not connected' in x for x in r),r)
+    await p7.evaluate("""()=>{ document.getElementById('cmMail').click(); mlS.value='good-secret-Z8kq'; document.getElementById('dSave').click(); }"""); await p7.wait_for_timeout(600)
+    r=await p7.evaluate("async()=>{ const m=await sendMail({to:'ann@x.org',subject:'Minutes',text:'hi'}); return {m, kv:[...document.querySelectorAll('.kv')].map(k=>k.textContent.replace(/\\s+/g,' ').trim()), ph:(document.getElementById('cmMail').click(), mlS.placeholder)}; }")
+    k=next(x for x in fdb._rows('integrations') if x['scope']=='wccc' and x['org']=='mga' and x['provider']=='m365')
+    bad+=check('a new secret replaces it, connects, and the MGA’s mail goes out through its Microsoft 365',k['status']=='ok' and k['data']['secret']=='good-secret-Z8kq' and r['m'].get('via')=='m365' and fdb.mails[-1]['via']=='m365' and any('Microsoft 365Secret on file · Connected' in x for x in r['kv']) and 'saved · secret ending Z8kq' in r['ph'] and not e7,(k['status'],r['m'],r['ph'],e7))
+    # the club: its own Twilio account from the hub; a number bought afterwards sits on it
+    fdb.me='u-pro@wccc.org'
+    await p1.evaluate("()=>{ INTEG.loaded=false; MAILS.allLoaded=false; go('comms'); }"); await p1.wait_for_function("()=>MAILS.allLoaded&&INTEG.loaded&&!INTEG.loading",timeout=8000); await p1.wait_for_timeout(200)
+    r=await p1.evaluate("()=>[...document.querySelectorAll('.kv')].map(k=>k.textContent.replace(/\\s+/g,' ').trim())")
+    bad+=check('the club hub: texting rides Flagstick’s Twilio account, nothing to set up',any(x.startswith('Twilio accountFlagstick’s — nothing to set up') for x in r),[x for x in r if 'Twilio' in x])
+    await p1.evaluate("()=>{ document.getElementById('cmTw').click(); ik_account_sid.value='AC'+'fedcba9876543210'.repeat(2); ik_auth_token.value='tok_fedcba9876543210'; document.getElementById('dSave').click(); }"); await p1.wait_for_timeout(600)
+    r=await p1.evaluate("()=>[...document.querySelectorAll('.kv')].map(k=>k.textContent.replace(/\\s+/g,' ').trim())")
+    k=next((x for x in fdb._rows('integrations') if x['scope']=='wccc' and x['provider']=='twilio'),None)
+    bad+=check('the club’s own Twilio account is in and connected',k and k['status']=='ok' and k['org']=='club' and any('Twilio accountOur own · AC…3210 Connected' in x for x in r),(k and k['status'],[x for x in r if 'Twilio' in x]))
+    wn=next(x for x in fdb._rows('sms_numbers') if x['tenant']=='wccc')
+    bad+=check('the number bought earlier stays on the account that bought it (Flagstick’s)',wn.get('account_sid')=='ACenv',wn.get('account_sid'))
     await b.close()
   print('ALL OK' if not bad else '%d FAILED'%bad); sys.exit(1 if bad else 0)
 asyncio.run(main())

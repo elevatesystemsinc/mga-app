@@ -2,7 +2,9 @@
 //
 // A club texts from its own verified toll-free number, else from Flagstick's house number (tenant null in sms_numbers);
 // every message opens with the organization's name. Consent is per club per phone (sms_consent): nothing goes to a phone
-// without an 'in' row, except a reply to someone who texted us. Secrets: TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN.
+// without an 'in' row, except a reply to someone who texted us. Credentials (integrations-setup.sql, entered in the software):
+// a club's own Twilio account (its 'twilio' row) for its own number, else Flagstick's house account (scope 'flagstick'), else
+// the TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN secrets; a number remembers the account that holds it (sms_numbers.account_sid).
 //
 //   POST {action, tenant?, org?, …} — the caller is a Flagstick admin, a staff login of the club, a board login of the
 //   organization (send / reply / read within its organization), or a member of the club (consent, by the directory e-mail).
@@ -21,13 +23,14 @@ import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...cors, "Content-Type": "application/json" } });
 const e164 = (v: unknown) => { const d = String(v || "").replace(/\D/g, ""); if (d.length === 10) return "+1" + d; if (d.length === 11 && d[0] === "1") return "+" + d; if (d.length > 10 && String(v).trim().startsWith("+")) return "+" + d; return ""; };
-const SID = () => Deno.env.get("TWILIO_ACCOUNT_SID") || "", TOK = () => Deno.env.get("TWILIO_AUTH_TOKEN") || "";
-const configured = () => !!(SID() && TOK());
-async function twilio(path: string, form?: Record<string, string | string[]>, base = "https://api.twilio.com/2010-04-01/Accounts/" + SID()) {
-  const url = path.startsWith("https://") ? path : base + path;
+type Creds = { sid: string; tok: string; own: boolean } | null;
+const envCreds = (): Creds => { const sid = Deno.env.get("TWILIO_ACCOUNT_SID") || "", tok = Deno.env.get("TWILIO_AUTH_TOKEN") || ""; return sid && tok ? { sid, tok, own: false } : null; };
+async function twilio(c: Creds, path: string, form?: Record<string, string | string[]>) {
+  if (!c) throw new Error("not configured: add the Twilio account under Communications");
+  const url = path.startsWith("https://") ? path : "https://api.twilio.com/2010-04-01/Accounts/" + c.sid + path;
   const body = form ? new URLSearchParams() : undefined;
   if (form && body) for (const [k, v] of Object.entries(form)) { if (Array.isArray(v)) v.forEach((x) => body.append(k, x)); else if (v !== undefined && v !== null && v !== "") body.append(k, v); }
-  const r = await fetch(url, { method: form ? "POST" : "GET", headers: { Authorization: "Basic " + btoa(SID() + ":" + TOK()), ...(form ? { "Content-Type": "application/x-www-form-urlencoded" } : {}) }, body });
+  const r = await fetch(url, { method: form ? "POST" : "GET", headers: { Authorization: "Basic " + btoa(c.sid + ":" + c.tok), ...(form ? { "Content-Type": "application/x-www-form-urlencoded" } : {}) }, body });
   const out = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(out?.message || ("Twilio " + r.status));
   return out;
@@ -61,27 +64,33 @@ Deno.serve(async (req) => {
       const { data: h } = await admin.from("sms_numbers").select("*").is("tenant", null).eq("status", "verified").limit(1); return h && h[0] || null;
     };
     const inboundUrl = url + "/functions/v1/sms-inbound";
+    // the credentials: a club's own account (integrations, scope = the tenant), Flagstick's house account, else the function's secrets
+    const integ = async (scope: string) => { const { data } = await admin.from("integrations").select("data").eq("scope", scope).eq("org", "club").eq("provider", "twilio").maybeSingle(); const d = data?.data; return d?.account_sid && d?.auth_token ? { sid: String(d.account_sid), tok: String(d.auth_token), own: scope !== "flagstick" } as Creds : null; };
+    const houseCreds = async (): Promise<Creds> => (await integ("flagstick")) || envCreds();
+    const credsFor = async (t: string | null): Promise<Creds> => (t ? await integ(t) : null) || (await houseCreds());
+    const credsForNumber = async (n: any): Promise<Creds> => { const cands = [n?.tenant ? await integ(n.tenant) : null, await houseCreds()].filter(Boolean) as Creds[]; return cands.find((c) => c && n?.account_sid && c.sid === n.account_sid) || cands[0] || null; };
+    const configured = async (t: string | null = null) => !!(await credsFor(t));
 
-    if (action === "house") { if (!isAdmin) return json({ error: "Flagstick administrators only" }, 403); const { data } = await admin.from("sms_numbers").select("*").is("tenant", null).limit(1); return json({ ok: true, configured: configured(), number: data && data[0] || null }); }
+    if (action === "house") { if (!isAdmin) return json({ error: "Flagstick administrators only" }, 403); const { data } = await admin.from("sms_numbers").select("*").is("tenant", null).limit(1); return json({ ok: true, configured: await configured(null), number: data && data[0] || null }); }
 
     if (action === "buy") {
       if (!(isAdmin || (tenant && isStaff))) return json({ error: "Not allowed" }, 403);
-      if (!configured()) return json({ error: "not configured: set TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN" });
+      const c = await credsFor(tenant); if (!c) return json({ error: "not configured: add the Twilio account under Communications" + (tenant ? " in the Flagstick portal, or the club's own here" : "") });
       const have = await admin.from("sms_numbers").select("id").filter("tenant", tenant ? "eq" : "is", tenant).limit(1);
       if (have.data && have.data[0]) return json({ error: "There is already a number here" });
-      const avail = await twilio("/AvailablePhoneNumbers/US/TollFree.json?PageSize=1" + (b.contains ? "&Contains=" + encodeURIComponent(String(b.contains)) : ""));
+      const avail = await twilio(c, "/AvailablePhoneNumbers/US/TollFree.json?PageSize=1" + (b.contains ? "&Contains=" + encodeURIComponent(String(b.contains)) : ""));
       const pick = avail?.available_phone_numbers?.[0]; if (!pick) return json({ error: "No toll-free number available right now" });
-      const bought = await twilio("/IncomingPhoneNumbers.json", { PhoneNumber: pick.phone_number, SmsUrl: inboundUrl, SmsMethod: "POST", FriendlyName: tenant ? "Flagstick · " + tenant : "Flagstick house" });
-      const row = { tenant, number: bought.phone_number, sid: bought.sid, kind: "tollfree", status: "unverified", note: "", created_at: now, updated_at: now };
+      const bought = await twilio(c, "/IncomingPhoneNumbers.json", { PhoneNumber: pick.phone_number, SmsUrl: inboundUrl, SmsMethod: "POST", FriendlyName: tenant ? "Flagstick · " + tenant : "Flagstick house" });
+      const row = { tenant, number: bought.phone_number, sid: bought.sid, account_sid: c.sid, kind: "tollfree", status: "unverified", note: "", created_at: now, updated_at: now };
       const { data, error } = await admin.from("sms_numbers").insert(row).select("*"); if (error) return json({ error: error.message });
       return json({ ok: true, number: data?.[0] || row });
     }
 
     if (action === "verify") {
       if (!(isAdmin || (tenant && isStaff))) return json({ error: "Not allowed" }, 403);
-      if (!configured()) return json({ error: "not configured: set TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN" });
       const { data: rows } = await admin.from("sms_numbers").select("*").filter("tenant", tenant ? "eq" : "is", tenant).limit(1); const n = rows?.[0];
       if (!n) return json({ error: "Buy a number first" });
+      const c = await credsForNumber(n); if (!c) return json({ error: "not configured: add the Twilio account under Communications" });
       const f = b.form || {};
       const form: Record<string, string | string[]> = {
         BusinessName: String(f.business_name || ""), BusinessWebsite: String(f.website || ""), NotificationEmail: String(f.contact_email || email),
@@ -94,7 +103,7 @@ Deno.serve(async (req) => {
         AdditionalInformation: String(f.additional || ""),
       };
       if (f.ein) { form.BusinessRegistrationNumber = String(f.ein).replace(/\D/g, ""); form.BusinessRegistrationAuthority = "EIN"; }
-      let out: any; try { out = await twilio("https://messaging.twilio.com/v1/Tollfree/Verifications", form); } catch (e) { return json({ error: String((e as Error).message || e) }); }
+      let out: any; try { out = await twilio(c, "https://messaging.twilio.com/v1/Tollfree/Verifications", form); } catch (e) { return json({ error: String((e as Error).message || e) }); }
       const status = STATUS_MAP[String(out.status || "")] || "pending";
       const patch = { status, verification_sid: out.sid || null, verification: { submitted: f, at: now, by: who, twilio: { sid: out.sid, status: out.status, rejection_reason: out.rejection_reason || null } }, updated_at: now };
       await admin.from("sms_numbers").update(patch).eq("id", n.id);
@@ -105,8 +114,8 @@ Deno.serve(async (req) => {
       if (!(isAdmin || (tenant && isStaff))) return json({ error: "Not allowed" }, 403);
       const { data: rows } = await admin.from("sms_numbers").select("*").filter("tenant", tenant ? "eq" : "is", tenant).limit(1); const n = rows?.[0];
       if (!n) return json({ ok: true, number: null });
-      if (!n.verification_sid || !configured()) return json({ ok: true, number: n });
-      let out: any; try { out = await twilio("https://messaging.twilio.com/v1/Tollfree/Verifications/" + n.verification_sid); } catch (e) { return json({ error: String((e as Error).message || e) }); }
+      const c = await credsForNumber(n); if (!n.verification_sid || !c) return json({ ok: true, number: n });
+      let out: any; try { out = await twilio(c, "https://messaging.twilio.com/v1/Tollfree/Verifications/" + n.verification_sid); } catch (e) { return json({ error: String((e as Error).message || e) }); }
       const status = STATUS_MAP[String(out.status || "")] || n.status;
       const patch = { status, verification: { ...(n.verification || {}), twilio: { sid: out.sid, status: out.status, rejection_reason: out.rejection_reason || null, edit_expiration: out.edit_expiration || null }, checked: now }, updated_at: now };
       await admin.from("sms_numbers").update(patch).eq("id", n.id);
@@ -123,12 +132,12 @@ Deno.serve(async (req) => {
       if (!to.length) return json({ error: "No one with a mobile number" });
       const { data: cons } = await admin.from("sms_consent").select("phone,status").eq("tenant", tenant).in("phone", to.map((x: any) => x.phone));
       const okPhones = new Set((cons || []).filter((c: any) => c.status === "in").map((c: any) => c.phone));
-      const results: any[] = []; let sent = 0, skipped = 0, failed = 0;
+      const results: any[] = []; let sent = 0, skipped = 0, failed = 0; const c = await credsForNumber(n);
       for (const r of to) {
         if (!b.test && !okPhones.has(r.phone)) { skipped++; continue; }
         const row: any = { tenant, org, person_id: r.person_id, dir: "out", from_n: n.number, to_n: r.phone, body: prefix + text, status: "queued", template: b.template || null, by: who, created_at: now };
-        if (configured()) {
-          try { const out = await twilio("/Messages.json", { From: n.number, To: r.phone, Body: prefix + text }); row.provider_sid = out.sid; row.status = out.status === "failed" || out.status === "undelivered" ? "failed" : "sent"; row.raw = { sid: out.sid, status: out.status, error_code: out.error_code || null }; }
+        if (c) {
+          try { const out = await twilio(c, "/Messages.json", { From: n.number, To: r.phone, Body: prefix + text }); row.provider_sid = out.sid; row.status = out.status === "failed" || out.status === "undelivered" ? "failed" : "sent"; row.raw = { sid: out.sid, status: out.status, error_code: out.error_code || null }; }
           catch (e) { row.status = "failed"; row.raw = { error: String((e as Error).message || e) }; }
         } else row.status = "sent";   // nothing configured: the row records it (local and test use)
         const { data } = await admin.from("sms_messages").insert(row).select("id,status"); results.push(data?.[0] || row); if (row.status === "failed") failed++; else sent++;
@@ -149,7 +158,8 @@ Deno.serve(async (req) => {
       const text = String(b.body || "").trim(); if (!text) return json({ error: "Nothing to send" });
       const from = m.dir === "in" ? m.to_n : m.from_n, toN = m.dir === "in" ? m.from_n : m.to_n;
       const row: any = { tenant: t, org: m.org || "club", person_id: m.person_id, dir: "out", from_n: from, to_n: toN, body: prefix + text, status: "queued", reply_to: m.id, by: who, created_at: now };
-      if (configured()) { try { const out = await twilio("/Messages.json", { From: from, To: toN, Body: prefix + text }); row.provider_sid = out.sid; row.status = "sent"; row.raw = { sid: out.sid, status: out.status }; } catch (e) { row.status = "failed"; row.raw = { error: String((e as Error).message || e) }; } }
+      const { data: nr } = await admin.from("sms_numbers").select("*").eq("number", from).limit(1); const c = await credsForNumber(nr?.[0] || { tenant: t });
+      if (c) { try { const out = await twilio(c, "/Messages.json", { From: from, To: toN, Body: prefix + text }); row.provider_sid = out.sid; row.status = "sent"; row.raw = { sid: out.sid, status: out.status }; } catch (e) { row.status = "failed"; row.raw = { error: String((e as Error).message || e) }; } }
       else row.status = "sent";
       const { data } = await admin.from("sms_messages").insert(row).select("*");
       await admin.from("sms_messages").update({ read_at: now }).eq("id", m.id);

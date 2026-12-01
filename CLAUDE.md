@@ -1429,6 +1429,22 @@ groups, printed scorecards — the printed cards include a live-scoring QR that 
   **Flagstick's inbox** (tenant null; the portal's Communications page routes it by hand — `route`) until a digit arrives. The fake emulates the
   `sms` actions, the inbound routing (`fdb.sms_inbound`) and the mail modes (`_mail` answers the resolved sender); `tests/test_comms.py`.
   Not built: notifications to the board when a reply arrives (the inbox shows it), quiet hours, a registration-page consent box.
+- **API keys entered in the software (Dec 1, 2026; the owner: "all the email integrations for Flagstick and for each MGA hub or club itself
+  needs the ability to throw API keys into the software itself… I also don't want to set up render variables for every single club whenever
+  they onboard"):** `integrations-setup.sql` (applied) — table **`integrations`** (scope `'flagstick'` | a tenant slug, org, provider
+  resend | twilio | m365, `data` jsonb = the secret, `label` masked, `status` ok | failed, `message`, `checked_at`; **no policies, the
+  service role only**) and `sms_numbers.account_sid` (the Twilio account that holds a number). The Edge Function **`integrations`** (JWT;
+  `list` / `set` / `test` / `clear`) stores a key and **checks it live** (Resend GET /domains, Twilio GET the account, a Microsoft
+  client-credentials token), answering the hub only the masked label and the status. Resolution in `mail`: a Resend key = the
+  organization's own row → the club's → Flagstick's house row → `RESEND_API_KEY`; an M365 secret = the organization's m365 row → the
+  legacy `mail_settings.m365_secret` (the hub no longer writes that column: `mailModeDrawer` saves the secret through the function, which
+  also writes the ids onto `mail_settings` and nulls the column). In `sms`: a club's own Twilio row → Flagstick's → `TWILIO_*`;
+  `credsForNumber(n)` picks the account whose SID is the number's `account_sid`; `sms-inbound` tries the number's account token, then
+  Flagstick's, then the secret. UI: the portal's Communications page leads with an **API keys** card (Resend, Twilio: Enter / Change,
+  status chip, the provider's message — `integKeyDrawer` in comms.js, shared with the hub); a club's Communications page has a **Twilio
+  account** line (Flagstick's, nothing to set up · Use our own Twilio account); the e-mail settings drawer's own-domain branch has
+  **Mailer** (Flagstick's mailer · Use our own Resend account) and the M365 secret is checked on Save. `INTEG` state, `integLoad` rides
+  `mailLoadAll`. The fake emulates the function (`_integ`: a key saying "bad" fails) and the resolution; `tests/test_comms.py` §7.
 - **The team's profiles and the house e-mail signature (Nov 30, 2026; the owner: "everyone should use this signature… they should be able to
   enter their profile info and copy the signature from there… a profile section"):** `flagstick_admins` carries `name`, `title`, `phone`, `photo`
   (a 256 px JPEG data URL, `photoFromFile`), `updated_at` (in `flagstick-office-setup.sql`, applied). The portal's rail ends with **My profile**

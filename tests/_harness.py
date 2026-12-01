@@ -1,6 +1,6 @@
 """Shared test setup. local(): run a page with no Supabase. FakeDB + cloud(): a shared in-memory stand-in for
 Postgres (atomic compare-and-swap, write counts per row) behind a fake supabase-js, for multi-device tests."""
-import os,json,copy,collections,hashlib,uuid,datetime
+import os,re,json,copy,collections,hashlib,uuid,datetime
 ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 XLSX=os.path.join(ROOT,'tests','node_modules','xlsx','dist','xlsx.full.min.js')
 FAKE=os.path.join(ROOT,'tests','fake_supabase.js')
@@ -549,6 +549,59 @@ class FakeDB:
             return json.dumps({'data':True,'error':None})
         if fn in('hub_key_golf_event','hub_key_golf_delete','hub_key_score','hub_key_share'): return json.dumps({'data':True,'error':None})
         return err('unknown function '+fn)
+    # ---- supabase/functions/integrations, in miniature (integrations-setup.sql): keys entered in the software, checked "live"
+    #      a Resend key is good when it starts re_ and does not say bad; a Twilio SID is AC + 32 hex with a token; an m365 secret
+    #      needs the ids (from the body or mail_settings) and must not say bad
+    def _integ_rows(self,scope,org,provider):
+        return [x for x in self._rows('integrations') if x['scope']==scope and x['org']==org and x['provider']==provider]
+    def _integ_data(self,scope,org,provider):
+        r=self._integ_rows(scope,org,provider); return (r[0]['data'] if r else None)
+    def _twilio_creds(self,tn):
+        for scope in ([tn] if tn else [])+['flagstick']:
+            d=self._integ_data(scope,'club','twilio')
+            if d: return {'sid':d['account_sid'],'own':scope!='flagstick'}
+        return {'sid':'ACenv','own':False} if self.twilio else None
+    def _integ(self,b):
+        ok=lambda d:json.dumps({'data':d,'error':None}); er=lambda m:json.dumps({'data':{'error':m},'error':None})
+        act=b.get('action'); tn=b.get('tenant') or ''; org=b.get('org') or 'club'; prov=b.get('provider') or ''; scope=tn or 'flagstick'; now=datetime.datetime.utcnow().isoformat()+'Z'
+        g=self._my_grant(tn) if tn else None; staff=self.admin or bool(g and g['role']=='staff'); can_org=lambda o:staff or bool(g and g['role']=='org' and o in g['orgs'])
+        if not tn and not self.admin: return er('Flagstick administrators only')
+        mask=lambda r:{k:r[k] for k in ('id','scope','org','provider','label','status','message','checked_at','updated_at','updated_by')}|{'has':True}
+        if act=='list':
+            rows=[mask(x) for x in self._rows('integrations') if x['scope']==scope and (staff or can_org(x['org']))]
+            house={x['provider']:x['status'] for x in self._rows('integrations') if x['scope']=='flagstick'} if tn else {}
+            if tn and 'twilio' not in house and self.twilio: house['twilio']='env'
+            if tn and 'resend' not in house: house['resend']='env'
+            return ok({'ok':True,'rows':rows,'house':house})
+        if prov not in ('resend','twilio','m365'): return er('Unknown provider')
+        if prov=='twilio' and org!='club': return er('A Twilio account belongs to the club')
+        if not can_org(org): return er("Your login may not change this organization's keys")
+        R=self._rows('integrations'); cur=next(iter(self._integ_rows(scope,org,prov)),None)
+        if act=='clear':
+            R[:]=[x for x in R if x is not cur]; return ok({'ok':True})
+        if act not in ('set','test'): return er('Unknown action')
+        if act=='test' and not cur: return er('Nothing saved to test')
+        d=dict(b.get('data') or {}) if act=='set' else dict(cur['data'])
+        if act=='set' and cur:
+            for k,v in cur['data'].items():
+                if not d.get(k): d[k]=v
+        okk=False; msg=''
+        if prov=='resend':
+            key=str(d.get('api_key','')); okk=key.startswith('re_') and 'bad' not in key and len(key)>=11; msg='Connected · 1 domain on the account' if okk else ('That does not look like a Resend API key (re_…)' if not key.startswith('re_') or len(key)<11 else 'Resend refused the key: API key is invalid'); label='re_…'+key[-4:]
+        elif prov=='twilio':
+            sid=str(d.get('account_sid','')); tok=str(d.get('auth_token','')); okk=bool(re.match(r'^AC[0-9a-f]{32}$',sid)) and len(tok)>=16 and 'bad' not in tok
+            msg='Connected · Flagstick Golf' if okk else ('The Account SID starts with AC and is 34 characters' if not re.match(r'^AC[0-9a-f]{32}$',sid) else 'The auth token is missing' if len(tok)<16 else 'Twilio refused the credentials: Authenticate'); label='AC…'+sid[-4:]
+        else:
+            ms=next((x for x in self._rows('mail_settings') if x['tenant']==tn and x['org']==org),None)
+            tid=str(d.get('tenant_id') or (ms or {}).get('m365_tenant') or ''); cid=str(d.get('client_id') or (ms or {}).get('m365_client') or ''); sec=str(d.get('secret',''))
+            if act=='set' and tn:
+                row=ms or {'tenant':tn,'org':org}; row.update({'provider':'m365','m365_tenant':tid or None,'m365_client':cid or None,'m365_secret':None,'updated_at':now})
+                if not ms: self._rows('mail_settings').append(row)
+            okk=bool(tid and cid and sec and 'bad' not in sec); msg='Connected · the app signs in (Mail.Send must be granted with admin consent)' if okk else ('The Azure tenant id and the app (client) id are needed first' if not (tid and cid) else 'The client secret is missing' if not sec else 'Microsoft 365 sign-in failed: AADSTS7000215: Invalid client secret'); label='secret ending '+sec[-4:]; d={'secret':sec}
+        row={'id':(cur or {}).get('id') or str(uuid.uuid4()),'scope':scope,'org':org,'provider':prov,'data':d,'label':label,'status':'ok' if okk else 'failed','message':msg,'checked_at':now,'updated_at':now,'updated_by':self.me}
+        if cur: cur.update(row)
+        else: R.append(row)
+        return ok({'ok':True,'row':mask(row),'connected':okk,'message':msg})
     # ---- supabase/functions/mail: the domain actions (Resend, in miniature) and where an organization sends from (comms-setup.sql)
     def _mail(self,b):
         ok=lambda d:json.dumps({'data':d,'error':None}); er=lambda m:json.dumps({'data':{'error':m},'error':None})
@@ -575,6 +628,11 @@ class FakeDB:
                 row.update({'domain_status':'verified' if self.domain_ok else 'pending','dns':dns(row['domain']),'updated_at':now}); return ok({'ok':True,'row':row})
             return er('Unknown action')
         own=next((x for x in M if x['tenant']==tn and x['org']==org),None); club=own if org=='club' else next((x for x in M if x['tenant']==tn and x['org']=='club'),None)
+        for r in (own,club):
+            if r and r.get('provider')=='m365' and not r.get('m365_secret'):
+                sec=self._integ_data(tn,r['org'],'m365'); r=dict(r); r['m365_secret']=(sec or {}).get('secret')
+                if r['org']==org: own=r
+                if r['org']=='club': club=r if org!='club' else own
         mode=lambda r:(r.get('mode') or ('own' if (r.get('from_email') or r.get('provider')=='m365') else 'flagstick')) if r else 'flagstick'
         ready=lambda r:bool(r) and ((r.get('provider')=='m365' and r.get('m365_tenant') and r.get('m365_client') and r.get('m365_secret') and r.get('mailbox')) or (r.get('provider')!='m365' and r.get('from_email') and (not r.get('domain') or r.get('domain_status')=='verified')))
         ms=None; via_club=False
@@ -583,7 +641,8 @@ class FakeDB:
             fe=(own or {}).get('from_email'); ms=dict(club,from_name=(own or {}).get('from_name') or club.get('from_name'),reply_to=(own or {}).get('reply_to') or club.get('reply_to'),from_email=fe if fe and fe.split('@')[1]==(club.get('from_email') or '').split('@')[1] else club.get('from_email')); via_club=True
         H=house() if not ms else {}
         frm=(ms['from_email'] if ms else ((H.get('from_email') if H.get('from_email') and (not H.get('domain') or H.get('domain_status')=='verified') else 'statements@flagstickhub.com')))
-        self.mails.append(dict(b,resolved_from=frm,via=('m365' if ms and ms.get('provider')=='m365' else 'resend'),via_club=via_club)); return ok({'ok':True,'id':'m-'+str(len(self.mails)),'via':'m365' if ms and ms.get('provider')=='m365' else 'resend','from':frm,'viaClub':via_club})
+        key_scope=('own' if ms and self._integ_data(tn,'club' if via_club else org,'resend') else 'club' if ms and org!='club' and self._integ_data(tn,'club','resend') else 'house' if self._integ_data('flagstick','club','resend') else 'env')
+        self.mails.append(dict(b,resolved_from=frm,via=('m365' if ms and ms.get('provider')=='m365' else 'resend'),via_club=via_club,resend_key=key_scope)); return ok({'ok':True,'id':'m-'+str(len(self.mails)),'via':'m365' if ms and ms.get('provider')=='m365' else 'resend','from':frm,'viaClub':via_club})
     # ---- supabase/functions/sms and sms-inbound, in miniature: numbers, verification, consent, sending with the prefix, the routing
     @staticmethod
     def _e164(v):
@@ -614,12 +673,13 @@ class FakeDB:
         N=self._rows('sms_numbers'); C=self._rows('sms_consent'); MS=self._rows('sms_messages')
         if act=='house':
             if not self.admin: return er('Flagstick administrators only')
-            return ok({'ok':True,'configured':self.twilio,'number':next((x for x in N if x.get('tenant') is None),None)})
+            return ok({'ok':True,'configured':bool(self._twilio_creds(None)),'number':next((x for x in N if x.get('tenant') is None),None)})
         if act=='buy':
             if not (self.admin or (tn and staff)): return er('Not allowed')
-            if not self.twilio: return er('not configured: set TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN')
+            cr=self._twilio_creds(tn)
+            if not cr: return er('not configured: add the Twilio account under Communications'+(' in the Flagstick portal, or the club\'s own here' if tn else ''))
             if any(x.get('tenant')==tn for x in N): return er('There is already a number here')
-            self.smsn+=1; row={'id':str(uuid.uuid4()),'tenant':tn,'number':'+1833555%04d'%self.smsn,'sid':'PN%d'%self.smsn,'kind':'tollfree','status':'unverified','verification_sid':None,'verification':None,'note':'','created_at':now,'updated_at':now}; N.append(row); return ok({'ok':True,'number':row})
+            self.smsn+=1; row={'id':str(uuid.uuid4()),'tenant':tn,'number':'+1833555%04d'%self.smsn,'sid':'PN%d'%self.smsn,'account_sid':cr['sid'],'kind':'tollfree','status':'unverified','verification_sid':None,'verification':None,'note':'','created_at':now,'updated_at':now}; N.append(row); return ok({'ok':True,'number':row})
         if act=='verify':
             if not (self.admin or (tn and staff)): return er('Not allowed')
             n=next((x for x in N if x.get('tenant')==tn),None)
@@ -871,6 +931,7 @@ class FakeDB:
     def _fn(self,name,b):   # supabase/functions/admin-users, in miniature; mail records what was sent; stripe is never configured here
         if name=='mail' and self.fn: return self._mail(b)
         if name=='sms' and self.fn: return self._sms(b)
+        if name=='integrations' and self.fn: return self._integ(b)
         if name=='stripe' and self.fn: return json.dumps({'data':{'error':'not configured: set STRIPE_SECRET_KEY'},'error':None})
         if name=='payments' and self.fn: return self._payments(b)
         if name!='admin-users' or not self.fn: return json.dumps({'data':None,'error':{'name':'FunctionsFetchError','message':'Failed to send a request to the Edge Function'}})

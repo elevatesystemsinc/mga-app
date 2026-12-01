@@ -24,15 +24,22 @@ async function validSignature(req: Request, params: Record<string, string>, toke
 Deno.serve(async (req) => {
   if (req.method !== "POST") return new Response("ok");
   try {
-    const url = Deno.env.get("SUPABASE_URL")!, svc = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, token = Deno.env.get("TWILIO_AUTH_TOKEN") || "";
+    const url = Deno.env.get("SUPABASE_URL")!, svc = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const admin = createClient(url, svc, { auth: { persistSession: false, autoRefreshToken: false } });
     const form = await req.formData(); const p: Record<string, string> = {}; form.forEach((v, k) => { p[k] = String(v); });
     const selfUrl = url + "/functions/v1/sms-inbound";
-    if (!(await validSignature(req, p, token, selfUrl)) && !(await validSignature(req, p, token, req.url))) return new Response("forbidden", { status: 403 });
+    // the auth token of the account that holds the number (integrations-setup.sql: the club's own, Flagstick's house account), else the secret
+    const { data: numRows } = await admin.from("sms_numbers").select("*").eq("number", String(p.To || "")).limit(1); const num = numRows?.[0] || null;
+    const tokens: string[] = [];
+    const integTok = async (scope: string) => { const { data } = await admin.from("integrations").select("data").eq("scope", scope).eq("org", "club").eq("provider", "twilio").maybeSingle(); const d = data?.data; if (d?.auth_token && (!num?.account_sid || d.account_sid === num.account_sid)) tokens.push(String(d.auth_token)); };
+    if (num?.tenant) await integTok(num.tenant);
+    await integTok("flagstick");
+    if (Deno.env.get("TWILIO_AUTH_TOKEN")) tokens.push(Deno.env.get("TWILIO_AUTH_TOKEN")!);
+    let signed = false; for (const token of tokens) { if ((await validSignature(req, p, token, selfUrl)) || (await validSignature(req, p, token, req.url))) { signed = true; break; } }
+    if (!signed) return new Response("forbidden", { status: 403 });
     const from = p.From || "", to = p.To || "", body = String(p.Body || "").trim(), now = new Date().toISOString();
     const media = Number(p.NumMedia || 0) > 0 ? Array.from({ length: Number(p.NumMedia) }, (_, i) => ({ url: p["MediaUrl" + i], type: p["MediaContentType" + i] })) : null;
     const raw = { sid: p.MessageSid, from, to, opt: p.OptOutType || null, city: p.FromCity || null, state: p.FromState || null };
-    const { data: numRows } = await admin.from("sms_numbers").select("*").eq("number", to).limit(1); const num = numRows?.[0] || null;
     const house = !num || !num.tenant; const digits = from.replace(/\D/g, "");
 
     // keywords: STOP / START / HELP — recorded on every club that holds this phone on this number
