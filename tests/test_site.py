@@ -104,6 +104,13 @@ async def main():
     await p1.evaluate("()=>{ db.seasons['2028']={dues:{amount:175,installments:1}}; db.tournaments.push({id:'T9',name:'Opening Day 2028',season:'2028',startDate:'2028-03-04',days:1,venue:'',field:[],sponsors:[],tiers:[],income:[],perPlayer:[],lines:[],dayItems:[[]],actuals:{},schedule:[],decisions:[]}); persist(); render(); stYear.value='2028'; document.getElementById('stSaveHost').click(); }"); await p1.wait_for_timeout(700)
     doc=next(x for x in fdb._rows('org_sites') if x['org']=='mga')['doc']
     bad+=check('the year switcher: the page shows 2028 — its tournament count and its dues — while the rail stays on 2027',doc['year']=='2028' and doc['season']=={'year':'2028','tournaments':1} and doc['join']['dues']==175,(doc.get('year'),doc.get('season'),doc.get('join')))
+    await p1.evaluate("()=>{ db.seasons['2029']={dues:{amount:0,installments:1}}; persist(); render(); stYear.value='2029'; document.getElementById('stSaveHost').click(); }"); await p1.wait_for_timeout(700)
+    doc=next(x for x in fdb._rows('org_sites') if x['org']=='mga')['doc']
+    bad+=check('a year with nothing loaded yet: no tournaments and no dues carried over from an earlier season',doc['year']=='2029' and doc['season']['tournaments']==0 and doc['join']['dues']==0,(doc.get('season'),doc.get('join')))
+    E=await b.new_context(); await cloud(E,fdb,no_session=True); ep=await E.new_page(); await ep.goto(page('index.html')+'?org=mga&tenant=wccc&site=1#season'); await ep.wait_for_function("()=>!!document.querySelector('#season .st-phead h1')",timeout=15000); await ep.wait_for_timeout(300)
+    r=await ep.evaluate("()=>({h1:document.querySelector('#season .st-phead h1').textContent, sub:document.querySelector('#season .st-phead .st-lede').textContent, marked:document.querySelectorAll('.st-mm-g a.on').length, later:[...document.querySelectorAll('#season .st-eyebrow')].map(x=>x.textContent), glance:[...document.querySelectorAll('#about .st-kv b')].map(x=>x.textContent)})")
+    bad+=check('the Season tab shows the page’s year even with nothing dated in it (an empty 2029 grid, the earlier years under Also on the calendar); At a glance says the calendar is being set',r['h1']=='The 2029 MGA calendar' and 'being set' in r['sub'] and r['marked']==0 and 'Also on the calendar' in r['later'] and any('being set' in g for g in r['glance']),r)
+    await E.close()
     await p1.evaluate("()=>{ stYear.value=''; document.getElementById('stSaveHost').click(); }"); await p1.wait_for_timeout(700)
     doc=next(x for x in fdb._rows('org_sites') if x['org']=='mga')['doc']
     bad+=check('Follow the hub’s season brings it back to 2027',doc['year']=='2027' and doc['join']['dues']==150,(doc.get('year'),doc.get('join')))
