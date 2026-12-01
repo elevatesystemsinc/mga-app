@@ -878,7 +878,21 @@ the extra dates; the club's public events only on the club hub) by month, every 
 the rounds' formats (`formatSummary`), the schedule (`schedDays` / `schedItems`), the notes and Register — **Documents**, **Members**, **How the MGA reaches
 you** (e-mail · texts · BAND tiles, associations only; Update your details → registration), **Join**, the footer. **Every in-page link carries the full
 path** (`spA(id)` = pathname + search + `#id`, `data-go` → `spGo`: scroll, open the row, `replaceState`) — head.html writes `<base href="/">` on http, so a
-bare `#calendar` sent the reader to the hub. Off → "This website is not published". **A bare domain works too** (the owner pointed wcccmga.org at the `mga-hub` Render site and saw "No club at this
+bare `#calendar` sent the reader to the hub. **The third cut (the owner, Dec 1, on the second: "so redundant… the season should have its own tab… the entire season at a glance… I like the tab bar up at
+the top title bar on the navy… the year doesn't end with awards and a banquet… About the MGA is something every MGA should fill out… At a glance should pull
+from the tournaments… the dues… the home course… the board from the active board members… the calendar from the events created within Flagstick"):** the
+page is **tabs** — Home · Season · The board · Documents · Members · Join (`SP_TABS`, `SP.tab`, `.st-pane` / `.hide`; the navy top bar is the nav on a
+desktop, the chip row only below 981 px; `spGo(id)` switches the pane for a tab, a month `m-YYYY-MM` or a date `ev-<id>`, opens the row and sets the hash;
+a link with `#board` opens on that tab); the stat tiles are gone. **Season** = the hub's season year (`Y()` → `doc.year`; the rail's Season → 2027 moves the
+whole page on the next republish) as a **12-month grid** (`miniMonth`: every month, event days marked — navy for a tournament or golf event, gold for a
+meeting or date, faded once played, today outlined; the month's dates listed under the grid; a day → its row, the month → its block), the legend, then
+every date in full (`<details>` rows), then "Also on the calendar" for other years. **Everything on the page comes from the hub**: the courses
+(`golfData().courses` → "Oak Course & Pecan Course at Walnut Creek Country Club"), this season's tournament count (`season.tournaments` by `tYear`), the dues,
+the filled board seats, and the calendar = the tournaments + **the organization's own golf events** (`golfData().events` with no `tournamentId` / `gameId`,
+kind `golf`, with `formatSummary`) + the extra dates. **The About box is the one piece the board writes** (Settings → Website, "About the MGA", the main copy
+on Home); until then `spDefaultAbout` says only where the organization plays and what is on the calendar — it claims nothing (the first default's "ends
+with awards and a banquet" was wrong for the MGA). The hub's global `.t` (tables) and `.empty` classes leak into any public page — the grid uses `tn` /
+`st-mm-none`. Off → "This website is not published". **A bare domain works too** (the owner pointed wcccmga.org at the `mga-hub` Render site and saw "No club at this
 address"): boot's no-tenant path asks `siteByHostPage()` → `site_by_host(TENANT_HINT)` first and renders the website when a row claims the host (www
 and the bare name match each other in SQL). **The hosting, checked against live DNS on Dec 1, 2026:** `mga-app.onrender.com` serves app.wcccmga.org,
 `mga-hub.onrender.com` serves hub.wcccmga.org and the wildcard `*.flagstickhub.com` (wccc., app., every client), `promotional-site.onrender.com`
