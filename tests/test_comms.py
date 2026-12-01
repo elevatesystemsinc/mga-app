@@ -211,6 +211,11 @@ async def main():
     await pp.evaluate("""()=>{ document.getElementById('cmMailEdit').click(); hmBox.value='noreply@flagstickhub.com'; hmT.value='fs-tenant-guid'; hmC.value='fs-client-guid'; hmS.value='house-secret-Q7pL'; hmN.value='Flagstick'; hmR.value='hello@flagstickhub.com'; document.getElementById('dSave').click(); }"""); await pp.wait_for_timeout(700)
     hm=next(x for x in fdb._rows('fs_settings') if x['key']=='mail')['value']; k=next((x for x in fdb._rows('integrations') if x['scope']=='flagstick' and x['provider']=='m365'),None)
     r=await pp.evaluate("()=>[...document.querySelectorAll('.kv')].map(k=>k.textContent.replace(/\\s+/g,' ').trim())")
+    await pp.evaluate("()=>{ document.getElementById('cmSmsTest').click(); stTo.value='(806) 500-5222'; document.getElementById('dSave').click(); }"); await pp.wait_for_timeout(500)
+    tm=[m for m in fdb._rows('sms_messages') if m.get('template')=='test']
+    r2=await pp.evaluate("()=>document.getElementById('stOut').textContent")
+    bad+=check('a test text goes out from the house number to the phone typed, and the drawer reports Twilio’s answer',len(tm)==1 and tm[0]['to_n']=='+18065005222' and tm[0]['from_n']=='+18335550000' and tm[0]['tenant'] is None and 'Flagstick: This is a test text' in tm[0]['body'] and 'Sent' in r2 and 'Twilio took it' in r2,(len(tm),r2))
+    await pp.evaluate("()=>document.getElementById('dCancel').click()")
     bad+=check('the house mailbox, the Azure ids and the secret (server-side, checked) are in',hm['provider']=='m365' and hm['mailbox']=='noreply@flagstickhub.com' and hm['m365_tenant']=='fs-tenant-guid' and k and k['status']=='ok' and k['data']['secret']=='house-secret-Q7pL' and any('Sent throughFlagstick’s Microsoft 365' in x for x in r) and any('Mailboxnoreply@flagstickhub.com' in x for x in r) and any('Azure appids on file · secret secret ending Q7pL Connected' in x for x in r),(hm,k and k['status'],r))
     # The Pines never set e-mail up: its mail now goes out of Flagstick's Microsoft 365 mailbox
     fdb.me='u-gm@pines.org'; fdb.admin=False

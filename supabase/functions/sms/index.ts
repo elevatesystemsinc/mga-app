@@ -12,6 +12,7 @@
 //   buy        {tenant|null}                admin, or staff for their club: buy a toll-free number (SmsUrl → sms-inbound)
 //   verify     {tenant|null, form}          submit the toll-free verification (Twilio Tollfree Verifications)
 //   status     {tenant|null}                refresh the verification's status
+//   test       {tenant|null, to}            admin / staff: one test text to one phone from the scope's number, verified or not (Twilio's answer comes back)
 //   send       {tenant, org, to:[{person_id, phone, name}], body, template?, test?}   one text per recipient, consent checked
 //   reply      {message_id, body}           answer an inbound text in its thread (consent not needed: they wrote to us)
 //   consent    {tenant, ok, phone?, person_id?, source?}   a member sets their own (by e-mail); staff set anyone's
@@ -131,6 +132,24 @@ Deno.serve(async (req) => {
       const patch = { status, verification_sid: out.sid || n.verification_sid || null, verification: { ...(n.verification || {}), twilio: { sid: out.sid, status: out.status, rejection_reason: out.rejection_reason || null, edit_expiration: out.edit_expiration || null }, checked: now }, updated_at: now };
       await admin.from("sms_numbers").update(patch).eq("id", n.id);
       return json({ ok: true, number: { ...n, ...patch } });
+    }
+
+    if (action === "test") {
+      if (!(isAdmin || (tenant && isStaff))) return json({ error: "Not allowed" }, 403);
+      const to = e164(b.to); if (!to) return json({ error: "A ten-digit mobile number is needed" });
+      // the scope's number whatever its status: a club's own, else the house number — an unverified toll-free may be refused by Twilio, and that answer is the point of the test
+      const { data: ownRows } = tenant ? await admin.from("sms_numbers").select("*").eq("tenant", tenant).limit(1) : { data: null };
+      const { data: houseRows } = await admin.from("sms_numbers").select("*").is("tenant", null).limit(1);
+      const n = (ownRows && ownRows[0]) || (houseRows && houseRows[0]); if (!n) return json({ error: "No number to test from yet" });
+      const c = await credsForNumber(n); if (!c) return json({ error: "not configured: add the Twilio account under Communications" });
+      const doc = tenant ? await clubDoc(tenant) : null; const name = doc ? (doc.short || doc.name || "Club") : "Flagstick";
+      const body = name + ": This is a test text from Flagstick — the number " + n.number + " is " + (n.status === "verified" ? "verified and " : "") + "working. Reply STOP to opt out.";
+      const row: any = { tenant, org: "club", person_id: null, dir: "out", from_n: n.number, to_n: to, body, status: "queued", template: "test", by: who, created_at: now };
+      try { const out = await twilio(c, "/Messages.json", { From: n.number, To: to, Body: body }); row.provider_sid = out.sid; row.status = out.status === "failed" || out.status === "undelivered" ? "failed" : "sent"; row.raw = { sid: out.sid, status: out.status, error_code: out.error_code || null, error_message: out.error_message || null, test: true }; }
+      catch (e) { row.status = "failed"; row.raw = { error: String((e as Error).message || e), test: true }; }
+      await admin.from("sms_messages").insert(row);
+      if (row.status === "failed") return json({ error: "Twilio did not take it: " + (row.raw.error || row.raw.error_message || "failed") + (n.status !== "verified" ? " — the number is " + n.status + "; carriers block toll-free traffic until the verification is approved" : ""), number: n.number, status: n.status });
+      return json({ ok: true, number: n.number, numberStatus: n.status, sid: row.provider_sid, twilio: row.raw.status, note: n.status !== "verified" ? "Accepted by Twilio; an unverified toll-free number may still be filtered by the carrier before it reaches the phone." : "" });
     }
 
     if (action === "send") {

@@ -686,6 +686,16 @@ class FakeDB:
         if act=='house':
             if not self.admin: return er('Flagstick administrators only')
             return ok({'ok':True,'configured':bool(self._twilio_creds(None)),'number':next((x for x in N if x.get('tenant') is None),None)})
+        if act=='test':
+            if not (self.admin or (tn and staff)): return er('Not allowed')
+            to=self._e164(b.get('to'))
+            if not to: return er('A ten-digit mobile number is needed')
+            n=(next((x for x in N if x.get('tenant')==tn),None) if tn else None) or next((x for x in N if x.get('tenant') is None),None)
+            if not n: return er('No number to test from yet')
+            if not self._twilio_creds(tn): return er('not configured: add the Twilio account under Communications')
+            name=((self.get('mga_hub','club',tn) or {}).get('short') or 'Club') if tn else 'Flagstick'
+            MS.append({'id':str(uuid.uuid4()),'tenant':tn,'org':'club','person_id':None,'dir':'out','from_n':n['number'],'to_n':to,'body':name+': This is a test text from Flagstick — the number '+n['number']+' is working. Reply STOP to opt out.','status':'sent','template':'test','by':em,'raw':{'test':True},'created_at':now})
+            return ok({'ok':True,'number':n['number'],'numberStatus':n['status'],'sid':'SM'+str(len(MS)),'twilio':'queued','note':'' if n['status']=='verified' else 'Accepted by Twilio; an unverified toll-free number may still be filtered by the carrier before it reaches the phone.'})
         if act=='buy':
             if not (self.admin or (tn and staff)): return er('Not allowed')
             cr=self._twilio_creds(tn)
