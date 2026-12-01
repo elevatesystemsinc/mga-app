@@ -106,56 +106,56 @@ function ntView(x){ if(!x) return; const ch=ntChannels(x), R=x.results||{};
       ${ch.includes('band')||x.band_text?`<p class="lbl" style="margin:12px 0 6px">BAND${R.band?(R.band.post_key?` · posted to ${esc(R.band.band_name||'')}`:` · <span class="neg">${esc(R.band.error||'failed')}</span>`):''}</p><div class="card pad" style="background:var(--ivory);white-space:pre-wrap">${esc(x.band_text||'')}</div>`:''}
       ${errs.length?`<p class="hint neg">Failed: ${errs.map(e=>esc((e.to||'')+' — '+(e.error||''))).join('; ')}</p>`:''}`,
     save:()=>{ NT.draft=ntNewDraft({ch:{email:ch.includes('email'),sms:ch.includes('sms'),band:ch.includes('band')},subject:x.subject||'',html:x.html||'',sms:x.sms_text||(ch.includes('sms')?x.text:'')||'',band:x.band_text||'',withSig:!!x.signature}); render(); }}); }
-/* ---------- the composer: a full page, the draft survives every render (NT.draft); one notice, one audience, the channels ticked ---------- */
+/* ---------- the composer: one column, three cards — who and how, the e-mail, then a box per extra channel; the draft survives every render (NT.draft) ---------- */
 function ntComposer(m){ const d=NT.draft, A=ntAudiences(); const opt=()=>({tid:d.tid,picked:d.picked});
   const {n:num}=typeof smsNumberInUse==='function'?smsNumberInUse():{n:null}, prefix=(db.short||db.name)+': ', canBand=bandOn();
   const tb=(cmd,label,title,arg)=>`<button type="button" class="btn sm" data-cmd="${cmd}"${arg?` data-arg="${esc(arg)}"`:''} title="${esc(title)}">${label}</button>`;
-  const chk=(k,label,sub,on,dis)=>`<label class="check chbox${on?' on':''}${dis?' dis':''}" style="margin:0"><input type="checkbox" id="ntCh_${k}"${on?' checked':''}${dis?' disabled':''}><span><b>${label}</b><small>${sub}</small></span></label>`;
-  m.innerHTML=head('New notice',`From ${esc(db.name)} — tick how it goes out; each channel has its own message.`,btn('Back','ntBack','')+btn('Preview','ntPrev','')+btn('Send to me','ntMe','')+btn('Send','ntSend','pri'))+
-    `<div class="card" style="padding:14px 22px;margin-bottom:16px"><span class="lbl">Send it by</span><div class="chrow" id="ntChs">${chk('email','E-mail','in the organization’s template, with your signature',d.ch.email)}${chk('sms','Text message',num?'from '+esc(smsPretty(num.number))+' to everyone who said yes':'no verified number yet',d.ch.sms&&!!num,!num)}${chk('band','BAND',canBand?'a post in '+esc(BAND.st.band_name):'not connected — Settings → Communications',d.ch.band&&canBand,!canBand)}</div></div>
-    <div class="grid g2" style="align-items:start;grid-template-columns:minmax(0,2fr) minmax(0,1fr)">
-      <div class="stack">
-        <div class="card" style="padding:18px 22px">
-          ${field('Subject','ntSub',d.subject,{ph:'Member-Member pairings are posted'})}
-          <div id="ntMailBox" class="fld"${d.ch.email?'':' hidden'}><span class="lbl">E-mail</span>
-            <div class="edtb" id="ntTb">${tb('bold','<b>B</b>','Bold')}${tb('italic','<i>I</i>','Italic')}${tb('underline','<u>U</u>','Underline')}<span class="sep"></span>${tb('formatBlock','Heading','Heading','h2')}${tb('formatBlock','Text','Normal text','p')}<span class="sep"></span>${tb('insertUnorderedList','• List','Bulleted list')}${tb('insertOrderedList','1. List','Numbered list')}<span class="sep"></span>${tb('justifyLeft','Left','Align left')}${tb('justifyCenter','Center','Centre')}<span class="sep"></span>${tb('link','Link','Insert a link')}<label class="btn sm" style="cursor:pointer" title="Insert a picture">Picture<input type="file" id="ntImg" accept="image/*" hidden></label>${tb('hr','—','A rule')}<span class="sep"></span>${tb('removeFormat','Clear','Clear formatting')}${tb('undo','Undo','Undo')}</div>
-            <div class="ed" id="ntEd" contenteditable="true" spellcheck="true">${d.html||''}</div>
-            <p class="hint">Write it as you would in Outlook. Pictures are uploaded and sized for e-mail; the message goes out in the organization’s template with the logo on top.</p></div>
-          <div id="ntSmsBox" class="fld"${d.ch.sms?'':' hidden'}><span class="lbl">Text message</span>
-            <div class="frow2" style="grid-template-columns:1fr auto;gap:8px;align-items:start"><textarea class="inp" id="ntSms" rows="3" placeholder="Short — a text, not the e-mail">${esc(d.sms)}</textarea><div class="stack" style="gap:6px"><select class="inp" id="ntSmsTpl" title="Template"><option value="">Template…</option>${(typeof smsTemplates==='function'?smsTemplates():[]).map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}</select><button type="button" class="btn sm" id="ntSmsFromMail" title="The subject and the first lines of the e-mail">From the e-mail</button></div></div>
-            <div class="card pad" style="background:var(--ivory);margin-top:8px"><div id="ntSmsPrev" style="font-size:14px;white-space:pre-wrap"></div><p class="hint" id="ntSmsCount" style="margin:6px 0 0"></p></div></div>
-          <div id="ntBandBox" class="fld"${d.ch.band?'':' hidden'}><span class="lbl">BAND post${canBand?' · '+esc(BAND.st.band_name):''}</span>
-            <textarea class="inp" id="ntBand" rows="5" placeholder="Leave it empty to post the subject and the e-mail’s text">${esc(d.band)}</textarea>
-            <div class="frow2" style="grid-template-columns:auto 1fr;gap:12px;align-items:center;margin-top:6px"><button type="button" class="btn sm" id="ntBandFromMail">From the e-mail</button><label class="check" style="margin:0"><input type="checkbox" id="ntPush"${d.push?' checked':''}>Push notification to the band’s members</label></div>
-            <p class="hint">Plain text — BAND posts carry no formatting; links are kept as addresses. Your signature is added when the e-mail is signed.</p></div>
-        </div>
+  const chk=(k,label,sub,on,dis)=>`<label class="chbox${on?' on':''}${dis?' dis':''}"><input type="checkbox" id="ntCh_${k}"${on?' checked':''}${dis?' disabled':''}><span><b>${label}</b><small>${sub}</small></span></label>`;
+  const sigLine=()=>{ const s=d.sig||{}; const who=[s.name,s.title].filter(Boolean).join(', '); return d.withSig?(who?`Signed <b>${esc(who)}</b>${s.org?', '+esc(s.org):''}`:'<span class="neg">Your name is not on the directory</span> — add it to the signature'):'No signature on this one'; };
+  m.innerHTML=head('New notice',`From ${esc(db.name)} — pick who gets it and how, then write it.`,btn('Back','ntBack','')+btn('Preview','ntPrev','')+btn('Send to me','ntMe','')+btn('Send','ntSend','pri'))+
+    `<div class="ntc">
+      <div class="card" style="padding:18px 22px">
+        <div class="frow2 ntrow"><div><span class="lbl">To</span>${field('','ntAud',d.aud,{type:'select',options:[['all','Everyone ('+A.all.length+')'],['active','Active members ('+A.active.length+')'],['board','The board ('+A.board.length+')'],['field','A tournament’s field'],['pick','Pick people']]})}
+            <div id="ntFieldBox"${d.aud==='field'?'':' hidden'}>${field('Tournament','ntTid',d.tid,{type:'select',options:A.tournaments.map(t=>[t.id,t.name+(t.season?' ('+t.season+')':'')])})}</div>
+            <div id="ntPickBox"${d.aud==='pick'?'':' hidden'}><input class="inp" id="ntQ" placeholder="Type a name" autocomplete="off"><div class="mini" style="max-height:200px;overflow:auto;margin-top:6px" id="ntL"></div><div class="chips" id="ntChosen" style="margin-top:6px"></div></div></div>
+          <div><span class="lbl">Send it by</span><div class="chrow" id="ntChs">${chk('email','E-mail','the branded template',d.ch.email)}${chk('sms','Text message',num?'from '+esc(smsPretty(num.number)):'no number yet',d.ch.sms&&!!num,!num)}${chk('band','BAND',canBand?'a post in '+esc(BAND.st.band_name):'not connected',d.ch.band&&canBand,!canBand)}</div></div></div>
+        <p class="hint" id="ntCount" style="margin:10px 0 0"></p>
       </div>
-      <div class="stack">
-        <div class="card" style="padding:18px 22px"><span class="lbl">To</span>
-          ${field('','ntAud',d.aud,{type:'select',options:[['all','Everyone ('+A.all.length+')'],['active','Active members ('+A.active.length+')'],['board','The board ('+A.board.length+')'],['field','A tournament’s field'],['pick','Pick people']]})}
-          <div id="ntFieldBox"${d.aud==='field'?'':' hidden'}>${field('Tournament','ntTid',d.tid,{type:'select',options:A.tournaments.map(t=>[t.id,t.name+(t.season?' ('+t.season+')':'')])})}</div>
-          <div id="ntPickBox"${d.aud==='pick'?'':' hidden'}><input class="inp" id="ntQ" placeholder="Type a name" autocomplete="off"><div class="mini" style="max-height:200px;overflow:auto;margin-top:6px" id="ntL"></div><div class="chips" id="ntChosen" style="margin-top:6px"></div></div>
-          <p class="hint" id="ntCount"></p></div>
-        <div class="card" style="padding:18px 22px"><label class="check" style="margin:0 0 8px"><input type="checkbox" id="ntWithSig"${d.withSig?' checked':''}>Sign off with my signature</label>
-          <div id="ntSigBox"${d.withSig?'':' hidden'}>${field('Name','ntSN',d.sig.name)}${field('Title','ntST',d.sig.title,{ph:'President'})}${field('Phone','ntSP',d.sig.phone,{ph:'(806) 500-5222'})}${field('E-mail','ntSE',d.sig.email)}<p class="hint">Taken from your record on the directory and your seat on the Board page; change it here for this message.</p></div></div>
+      <div class="card" id="ntMailBox" style="padding:18px 22px"${d.ch.email?'':' hidden'}>
+        ${field('Subject','ntSub',d.subject,{ph:'Member-Member pairings are posted'})}
+        <div class="fld" style="margin-bottom:0"><span class="lbl">E-mail</span>
+          <div class="edtb" id="ntTb">${tb('bold','<b>B</b>','Bold')}${tb('italic','<i>I</i>','Italic')}${tb('underline','<u>U</u>','Underline')}<span class="sep"></span>${tb('formatBlock','Heading','A heading','h2')}${tb('formatBlock','Text','Back to normal text','p')}${tb('insertUnorderedList','• List','A bulleted list')}<span class="sep"></span>${tb('link','Link','Insert a link')}<label class="btn sm" style="cursor:pointer" title="Insert a picture">Picture<input type="file" id="ntImg" accept="image/*" hidden></label><span class="sep"></span>${tb('undo','Undo','Undo')}</div>
+          <div class="ed" id="ntEd" contenteditable="true" spellcheck="true">${d.html||''}</div></div>
+        <div class="ntsig"><label class="check" style="margin:0"><input type="checkbox" id="ntWithSig"${d.withSig?' checked':''}>Sign off</label><span id="ntSigLine">${sigLine()}</span><button type="button" class="btn sm" id="ntSigEdit">${d.sig&&d.sig.name?'Change':'Add my name'}</button></div>
+      </div>
+      <div class="card" id="ntSmsBox" style="padding:18px 22px"${d.ch.sms?'':' hidden'}>
+        <div class="cardhead" style="padding:0 0 10px"><div><h2 class="h2">Text message</h2><span class="muted">Short — a text, not the e-mail. The organization’s name goes in front.</span></div><div class="actions"><select class="inp" id="ntSmsTpl" title="Template" style="width:auto"><option value="">Template…</option>${(typeof smsTemplates==='function'?smsTemplates():[]).map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}</select>${btn('From the e-mail','ntSmsFromMail','')}</div></div>
+        <textarea class="inp" id="ntSms" rows="3" placeholder="Pairings for Saturday are posted — see the hub">${esc(d.sms)}</textarea>
+        <div class="smsprev"><div id="ntSmsPrev"></div><p class="hint" id="ntSmsCount" style="margin:6px 0 0"></p></div>
+      </div>
+      <div class="card" id="ntBandBox" style="padding:18px 22px"${d.ch.band?'':' hidden'}>
+        <div class="cardhead" style="padding:0 0 10px"><div><h2 class="h2">BAND post${canBand?' <span class="muted" style="font-weight:400;font-size:14px">· '+esc(BAND.st.band_name)+'</span>':''}</h2><span class="muted">Plain text. Leave it empty to post the subject and the e-mail’s text.</span></div><div class="actions">${btn('From the e-mail','ntBandFromMail','')}</div></div>
+        <textarea class="inp" id="ntBand" rows="5" placeholder="Leave it empty to post the subject and the e-mail’s text">${esc(d.band)}</textarea>
+        <label class="check" style="margin:8px 0 0"><input type="checkbox" id="ntPush"${d.push?' checked':''}>Send a push notification to the band’s members</label>
       </div>
     </div>`;
-  const ed=$('ntEd'); const save=()=>{ d.subject=fv('ntSub'); d.html=ed.innerHTML; d.sms=fv('ntSms'); d.band=fv('ntBand'); d.push=$('ntPush').checked; d.aud=fv('ntAud'); d.tid=fv('ntTid')||d.tid; d.withSig=$('ntWithSig').checked; d.sig={name:fv('ntSN'),title:fv('ntST'),phone:fv('ntSP'),email:fv('ntSE'),org:db.name}; ['email','sms','band'].forEach(k=>{ const c=$('ntCh_'+k); d.ch[k]=!!(c&&c.checked&&!c.disabled); }); };
+  const ed=$('ntEd'); const save=()=>{ d.subject=fv('ntSub'); d.html=ed.innerHTML; d.sms=fv('ntSms'); d.band=fv('ntBand'); d.push=$('ntPush').checked; d.aud=fv('ntAud'); d.tid=fv('ntTid')||d.tid; d.withSig=$('ntWithSig').checked; ['email','sms','band'].forEach(k=>{ const c=$('ntCh_'+k); d.ch[k]=!!(c&&c.checked&&!c.disabled); }); };
   const sigOf=()=>d.withSig?Object.assign({},d.sig,{org:db.name}):null;
   const paintCount=()=>{ save(); const parts=[]; if(d.ch.email){ const n=ntRecipients(d.aud,opt()).length; parts.push(`<b>${n}</b> by e-mail`); } if(d.ch.sms){ const t=ntTextRecipients(d.aud,opt()); parts.push(`<b>${t.to.length}</b> by text${t.noConsent?` (${t.noConsent} have not said yes)`:''}${t.noPhone?` (${t.noPhone} without a mobile)`:''}`); } if(d.ch.band) parts.push(`one post in <b>${esc(BAND.st.band_name)}</b>`);
-    $('ntCount').innerHTML=parts.length?parts.join(' · ')+'.':'Tick a channel above.'; };
-  const paintSms=()=>{ const full=prefix+fv('ntSms'); $('ntSmsPrev').textContent=full.trim()===prefix.trim()?prefix+'…':full; const n=full.length; $('ntSmsCount').textContent=`${n} characters · ${Math.max(1,Math.ceil(n/(n>160?153:160)))} segment${n>160?'s':''} — the organization’s name goes in front`; };
+    $('ntCount').innerHTML=parts.length?parts.join(' · ')+'.':'Tick e-mail, text message or BAND.'; };
+  const paintSms=()=>{ const full=prefix+fv('ntSms'); $('ntSmsPrev').textContent=full.trim()===prefix.trim()?prefix+'…':full; const n=full.length; $('ntSmsCount').textContent=`${n} characters · ${Math.max(1,Math.ceil(n/(n>160?153:160)))} text${n>160?' segments':''}`; };
   const paintCh=()=>{ save(); $('ntMailBox').hidden=!d.ch.email; $('ntSmsBox').hidden=!d.ch.sms; $('ntBandBox').hidden=!d.ch.band; m.querySelectorAll('#ntChs .chbox').forEach(l=>l.classList.toggle('on',l.querySelector('input').checked)); paintCount(); };
-  ['ntSub','ntSN','ntST','ntSP','ntSE','ntBand'].forEach(id=>{ const el=$(id); if(el) el.oninput=save; }); ed.oninput=save; $('ntSms').oninput=()=>{ save(); paintSms(); }; $('ntPush').onchange=save;
+  ['ntSub','ntBand'].forEach(id=>{ const el=$(id); if(el) el.oninput=save; }); ed.oninput=save; $('ntSms').oninput=()=>{ save(); paintSms(); }; $('ntPush').onchange=save;
   m.querySelectorAll('#ntChs input').forEach(c=>c.onchange=paintCh);
-  $('ntAud').onchange=()=>{ save(); $('ntFieldBox').hidden=d.aud!=='field'; $('ntPickBox').hidden=d.aud!=='pick'; paintCount(); }; $('ntTid').onchange=paintCount; $('ntWithSig').onchange=()=>{ save(); $('ntSigBox').hidden=!d.withSig; };
+  $('ntAud').onchange=()=>{ save(); $('ntFieldBox').hidden=d.aud!=='field'; $('ntPickBox').hidden=d.aud!=='pick'; paintCount(); }; $('ntTid').onchange=paintCount;
+  $('ntWithSig').onchange=()=>{ save(); $('ntSigLine').innerHTML=sigLine(); };
+  $('ntSigEdit').onclick=()=>ntSignatureDrawer(d,()=>{ $('ntSigLine').innerHTML=sigLine(); $('ntSigEdit').textContent=d.sig.name?'Change':'Add my name'; });
   const L=$('ntL'), Q=$('ntQ'), CH=$('ntChosen'); const paintChosen=()=>{ CH.innerHTML=d.picked.map(p=>`<span class="chip">${esc(memberName(p))} <button class="ib" data-rm="${esc(p.id)}" style="width:18px;height:18px">×</button></span>`).join(''); CH.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{ d.picked=d.picked.filter(p=>p.id!==b.dataset.rm); paintChosen(); paintCount(); }); };
   Q.oninput=()=>{ const q=Q.value.trim().toLowerCase(); L.innerHTML=q?A.people.filter(p=>memberName(p).toLowerCase().includes(q)&&!d.picked.some(x=>x.id===p.id)).slice(0,8).map(p=>`<div class="mr" style="grid-template-columns:1fr auto;cursor:pointer" data-add="${esc(p.id)}"><span>${esc(memberName(p))}</span><span class="muted" style="font-size:12px">${esc(p.email||(p.phone?smsPretty(p.phone):'no e-mail or mobile'))}</span></div>`).join('')||'<div class="mr muted">No one by that name</div>':''; L.querySelectorAll('[data-add]').forEach(x=>x.onclick=()=>{ const p=A.people.find(y=>y.id===x.dataset.add); if(p) d.picked.push(p); Q.value=''; L.innerHTML=''; paintChosen(); paintCount(); }); };
   paintChosen(); paintCount(); paintSms();
   // the toolbar: execCommand is what every browser still runs contenteditable on
   $('ntTb').querySelectorAll('[data-cmd]').forEach(b=>b.onmousedown=e=>{ e.preventDefault(); const c=b.dataset.cmd; ed.focus();
     if(c==='link'){ const u=prompt('Link address','https://'); if(u&&u!=='https://') document.execCommand('createLink',false,u); }
-    else if(c==='hr') document.execCommand('insertHorizontalRule');
     else if(c==='formatBlock') document.execCommand('formatBlock',false,'<'+b.dataset.arg+'>');
     else document.execCommand(c,false,null); save(); });
   $('ntImg').onchange=async()=>{ const f=$('ntImg').files[0]; if(!f) return; try{ const url=await ntUploadImage(f); ed.focus(); document.execCommand('insertHTML',false,`<img src="${esc(url)}" alt="" style="max-width:100%;height:auto"><p><br></p>`); save(); }catch(e){ toast(e.message||'Couldn’t add that picture'); } $('ntImg').value=''; };
@@ -188,6 +188,11 @@ function ntComposer(m){ const d=NT.draft, A=ntAudiences(); const opt=()=>({tid:d
     toast([R.email?`${R.email.sent} e-mailed${R.email.failed?' · '+R.email.failed+' failed':''}`:'',R.sms?`${R.sms.sent} texted${R.sms.skipped?' · '+R.sms.skipped+' skipped':''}`:'',R.band?(R.band.post_key?'posted to '+R.band.band_name:'BAND failed'):''].filter(Boolean).join(' · '));
     NT.draft=null; render(); if(failedAll.length||(R.email&&R.email.failed)) ntView(row); };
 }
+/* the signature, edited in a drawer so the page stays short: taken from the directory record and the board seat, changeable for this message */
+function ntSignatureDrawer(d,after){ const s=d.sig||{};
+  openDrawer({kicker:'Signature',title:'How the e-mail is signed',saveLabel:'Use this',
+    body:`<p class="hint" style="margin:0 0 10px">Taken from your record on the directory and your seat on the Board page. Change it here for this message.</p>${field('Name','ntSN',s.name||'',{ph:'Pat Prez'})}${field('Title','ntST',s.title||'',{ph:'President'})}${field('Phone','ntSP',s.phone||'',{ph:'(806) 500-5222'})}${field('E-mail','ntSE',s.email||'')}<p class="hint">Signed as: <b>${esc(s.name||'—')}</b>${s.title?', '+esc(s.title):''}, ${esc(db.name)}</p>`,
+    save:()=>{ d.sig={name:fv('ntSN').trim(),title:fv('ntST').trim(),phone:fv('ntSP').trim(),email:fv('ntSE').trim(),org:db.name}; if(d.sig.name) d.withSig=true; const c=$('ntWithSig'); if(c) c.checked=d.withSig; after&&after(); }}); }
 /* one call per chunk of recipients; the mail function sends one message each through the organization's sender */
 async function mailBroadcast(to,b){ if(!acctCloud()||!sb.functions){ return {sent:to.length,failed:0,local:true}; }
   let sent=0, failed=0, errors=[], from='', lastErr='';

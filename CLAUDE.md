@@ -1470,7 +1470,10 @@ groups, printed scorecards — the printed cards include a live-scoring QR that 
   subject + the e-mail's text + the signature; a push to the band's members). Send runs each channel and writes ONE row: `channels`,
   `results` {email:{sent,failed,errors}, sms:{sent,skipped,failed}, band:{post_key,band_name|error}}, `sms_text`, `band_text`
   (`notices-channels.sql`, applied; `kind` keeps them joined with +); the log shows a chip per channel and what each did; read-again shows all
-  three and Send again restores them. **BAND** (`supabase/functions/band`, deployed; comms.js from `const BAND=` down): Flagstick registers ONE
+  three and Send again restores them. **The page is one column for board members** (the owner, Dec 1, on the first cut: "cleaned up and optimized…
+  MGA board members using this, not tech gurus"): `.ntc` — card 1 is To + Send it by (the three boxes) + the count line; card 2 the e-mail with a
+  short toolbar (B / I / U · Heading / Text / List · Link / Picture · Undo) and a one-line signature footer ("Signed Pat Prez, President, …" ·
+  Sign off · Change → `ntSignatureDrawer`, the fields in a drawer, never on the page); cards 3 and 4 appear only when their channel is ticked. **BAND** (`supabase/functions/band`, deployed; comms.js from `const BAND=` down): Flagstick registers ONE
   app on developers.band.us (redirect domain `app.flagstickhub.com`) — its client id and secret are the house `band` row in `integrations`
   (the portal's API keys card; `integrations` takes provider 'band' for the house only). An organization connects **its own** BAND account on
   Settings → Communications (the BAND card): **Connect BAND** opens `auth.band.us/oauth2/authorize` in a popup with `redirect_uri` =
