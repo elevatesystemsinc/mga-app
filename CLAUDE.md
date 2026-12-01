@@ -883,8 +883,8 @@ the top title bar on the navy… the year doesn't end with awards and a banquet�
 from the tournaments… the dues… the home course… the board from the active board members… the calendar from the events created within Flagstick"):** the
 page is **tabs** — Home · Season · The board · Documents · Members · Join (`SP_TABS`, `SP.tab`, `.st-pane` / `.hide`; the navy top bar is the nav on a
 desktop, the chip row only below 981 px; `spGo(id)` switches the pane for a tab, a month `m-YYYY-MM` or a date `ev-<id>`, opens the row and sets the hash;
-a link with `#board` opens on that tab); the stat tiles are gone. **Season** = the hub's season year (`Y()` → `doc.year`; the rail's Season → 2027 moves the
-whole page on the next republish) as a **12-month grid** (`miniMonth`: every month, event days marked — navy for a tournament or golf event, gold for a
+a link with `#board` opens on that tab); the stat tiles are gone. **Season** = the year the website is set to (`db.site.year`, Settings → Website → "The year the page shows": Follow the hub's season, or any
+year with a season; `siteYear()` → `doc.year`, `siteDues(y)` the dues of that season, `season.tournaments` by `tYear`; the owner, Dec 1: "an active year for site switcher") as a **12-month grid** (`miniMonth`: every month, event days marked — navy for a tournament or golf event, gold for a
 meeting or date, faded once played, today outlined; the month's dates listed under the grid; a day → its row, the month → its block), the legend, then
 every date in full (`<details>` rows), then "Also on the calendar" for other years. **Everything on the page comes from the hub**: the courses
 (`golfData().courses` → "Oak Course & Pecan Course at Walnut Creek Country Club"), this season's tournament count (`season.tournaments` by `tYear`), the dues,

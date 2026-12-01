@@ -101,6 +101,12 @@ async def main():
     await pg.reload(); await pg.wait_for_function("()=>!!document.getElementById('members')",timeout=15000); await pg.evaluate("()=>spGo('members',true)")
     r=await pg.evaluate("()=>({names:[...document.querySelectorAll('.st-letter div')].map(x=>x.textContent), letters:[...document.querySelectorAll('.st-letter h4')].map(x=>x.textContent), mails:[...document.querySelectorAll('.st-mail')].map(x=>x.textContent)})")
     bad+=check('the Members tab lists the members by letter; the board e-mails show when ticked',r['names']==['Able, Ann','Prez, Pat'] and r['letters']==['A','P'] and r['mails']==['mgaboard@x.org','ann@x.org','bo@x.org'],r)
+    await p1.evaluate("()=>{ db.seasons['2028']={dues:{amount:175,installments:1}}; db.tournaments.push({id:'T9',name:'Opening Day 2028',season:'2028',startDate:'2028-03-04',days:1,venue:'',field:[],sponsors:[],tiers:[],income:[],perPlayer:[],lines:[],dayItems:[[]],actuals:{},schedule:[],decisions:[]}); persist(); render(); stYear.value='2028'; document.getElementById('stSaveHost').click(); }"); await p1.wait_for_timeout(700)
+    doc=next(x for x in fdb._rows('org_sites') if x['org']=='mga')['doc']
+    bad+=check('the year switcher: the page shows 2028 — its tournament count and its dues — while the rail stays on 2027',doc['year']=='2028' and doc['season']=={'year':'2028','tournaments':1} and doc['join']['dues']==175,(doc.get('year'),doc.get('season'),doc.get('join')))
+    await p1.evaluate("()=>{ stYear.value=''; document.getElementById('stSaveHost').click(); }"); await p1.wait_for_timeout(700)
+    doc=next(x for x in fdb._rows('org_sites') if x['org']=='mga')['doc']
+    bad+=check('Follow the hub’s season brings it back to 2027',doc['year']=='2027' and doc['join']['dues']==150,(doc.get('year'),doc.get('join')))
     await p1.evaluate("()=>document.getElementById('stOn').click()"); await p1.wait_for_timeout(700)
     row=next(x for x in fdb._rows('org_sites') if x['org']=='mga')
     await pg.reload(); await pg.wait_for_function("()=>!!document.querySelector('.st-hero h1')",timeout=15000)

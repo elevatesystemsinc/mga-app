@@ -16,11 +16,14 @@
    members and Join. */
 let SITE_SIG=null, SITE_BUSY=false, SITE_TIMER=null;
 const siteOn=()=>!!db&&!KEYMODE;
-const SITE_DEFAULT={on:false,hosts:'',tagline:'',about:'',email:'',phone:'',sections:{board:true,events:true,calendar:true,documents:true,members:false,join:true},boardEmails:false,docs:[],extra:[]};
+const SITE_DEFAULT={on:false,hosts:'',year:'',tagline:'',about:'',email:'',phone:'',sections:{board:true,events:true,calendar:true,documents:true,members:false,join:true},boardEmails:false,docs:[],extra:[]};
 const SITE_KINDS=[['bylaws','Bylaws'],['conduct','Code of conduct'],['directory','Membership directory'],['rules','Rules & policies'],['minutes','Meeting minutes'],['other','Other']];
-function siteSettings(){ const s=db.site||{}; return {on:!!s.on,hosts:s.hosts||'',tagline:s.tagline||'',about:s.about||'',email:s.email||'',phone:s.phone||'',sections:Object.assign({},SITE_DEFAULT.sections,s.sections||{}),boardEmails:!!s.boardEmails,docs:Array.isArray(s.docs)?s.docs:[],extra:Array.isArray(s.extra)?s.extra:[]}; }
+function siteSettings(){ const s=db.site||{}; return {on:!!s.on,hosts:s.hosts||'',year:String(s.year||''),tagline:s.tagline||'',about:s.about||'',email:s.email||'',phone:s.phone||'',sections:Object.assign({},SITE_DEFAULT.sections,s.sections||{}),boardEmails:!!s.boardEmails,docs:Array.isArray(s.docs)?s.docs:[],extra:Array.isArray(s.extra)?s.extra:[]}; }
 const siteLink=()=>HTTP?SITE_BASE+(ORG_ID===HOST_ORG?'':encodeURIComponent(ORG_ID)+'/')+'site':location.href.split('#')[0].split('?')[0]+'?org='+encodeURIComponent(ORG_ID)+'&site=1';
 const siteHosts=S=>String((S||siteSettings()).hosts||'').split(/[\s,]+/).map(h=>h.trim().toLowerCase().replace(/^https?:\/\//,'').replace(/\/.*$/,'')).filter(h=>/^[a-z0-9.-]+\.[a-z]{2,}$/.test(h));
+/* the year the page shows: the website's own setting, else the hub's season */
+const siteYear=S=>{ const y=(S||siteSettings()).year; return /^\d{4}$/.test(y)?y:String(Y()); };
+const siteDues=y=>{ const s=db.seasons&&db.seasons[y]; return s&&s.dues?n0(s.dues.amount):(typeof regDues==='function'?regDues():0); };
 const siteCloud=()=>typeof acctCloud==='function'&&acctCloud()&&!KEYMODE;
 const siteWhere=t=>{ if(t.venue) return t.venue; const c=t.course&&typeof courseById==='function'?courseById(t.course):null; return (c&&c.name)||(CLUB&&CLUB.name)||''; };
 /* every dated thing the page shows, from this calendar year on: the tournaments (with the sign-up link while it is open), the club's public events, the extra dates */
@@ -35,9 +38,9 @@ function siteEvents(S){ S=S||siteSettings(); const y0=String(new Date().getFullY
   if(isClub()&&typeof clubEvents==='function') clubEvents().forEach(e=>{ if(!e.public||!e.date||e.date.slice(0,4)<y0) return; out.push({id:e.id,kind:'event',name:e.name,date:e.date,end:e.end||'',time:e.start||'',where:e.where||'',note:e.descr||''}); });   // the club's own events, on the club hub only — an association's calendar is its own
   S.extra.forEach(x=>{ if(!x.date||x.date.slice(0,4)<y0) return; out.push({id:x.id,kind:'date',name:x.name,date:x.date,end:'',time:x.time||'',where:x.where||'',note:x.note||''}); });
   return out.sort((a,b)=>(a.date||'9').localeCompare(b.date||'9')||a.name.localeCompare(b.name)); }
-function sitePub(){ const S=siteSettings(), y=Y();
+function sitePub(){ const S=siteSettings(), y=siteYear(S);
   const board=(db.board||[]).filter(b=>b.memberId).map(b=>{ const m=memberById(b.memberId)||personById(b.memberId); return m?{role:b.role||'',name:memberName(m),term:b.term||'',email:S.boardEmails?(m.email||''):''}:null; }).filter(Boolean);
-  const join=(typeof regOn==='function'&&regOn()&&regSettings().on)?{url:regLink(),dues:regDues(),intro:regSettings().intro||''}:null;
+  const join=(typeof regOn==='function'&&regOn()&&regSettings().on)?{url:regLink(),dues:siteDues(y),intro:regSettings().intro||''}:null;
   const band=(typeof regOn==='function'&&regOn()&&regSettings().band.link)||'';
   const members=S.sections.members?members_().filter(m=>m.status!=='Inactive'&&(m.first||m.last)).map(m=>({first:m.first||'',last:m.last||''})).sort((a,b)=>a.last.localeCompare(b.last)||a.first.localeCompare(b.first)):[];
   const courses=typeof golfData==='function'?golfData().courses.filter(c=>!c.placeholder).map(c=>c.name).filter(Boolean):[];
@@ -71,6 +74,7 @@ function vSiteSettings(m,opt){ const S=siteSettings(), hosts=siteHosts(S), ev=si
       <div style="padding:0 22px 18px"><div class="kv"><span class="muted">Status</span><span>${S.on?'<span class="chip ok">On</span> — anyone with the address can read it':'<span class="chip">Off</span> — the address says the page is not published'}</span></div>
         <div class="kv"><span class="muted">Address</span><span><b style="word-break:break-all">${esc(siteLink())}</b><div class="actions" style="margin-top:6px">${btn('Copy address','stCopy','')}<a class="btn" href="${esc(siteLink())}" target="_blank" rel="noopener">Open the page</a></div></span></div>
         <div class="kv"><span class="muted">Shows</span><span>${[S.sections.board&&'the board',S.sections.events&&'upcoming events',S.sections.calendar&&'the calendar',S.sections.documents&&'documents',S.sections.members&&'the members',S.sections.join&&'how to join'].filter(Boolean).join(' · ')||'nothing yet'}${ev.length?` · ${ev.length} date${ev.length===1?'':'s'} on the calendar`:''}</span></div>
+        ${field('The year the page shows','stYear',S.year,{type:'select',options:[['',`Follow the hub’s season (${Y()})`]].concat((typeof hubYears==='function'?hubYears():[String(Y())]).map(y=>[y,y])),hint:`The Season tab, this season’s tournaments and the dues all read this year. “Follow” moves with the rail’s Season; pick a year to show next season before the rail moves.`})}
         ${field('Your own domain (optional)','stHosts',S.hosts,{ph:'www.wcccmga.org',hint:`Point the domain at Flagstick and the page answers there too. At your registrar add a <b>CNAME</b> record for <b>www</b> → <b>app.${esc(BASE_DOMAIN)}</b> (and forward the bare domain to www), then tell Flagstick the domain so it goes on the site's certificate. The Flagstick address above always works.`})}
         ${hosts.length?`<p class="hint">Answering on ${hosts.map(h=>`<b>${esc(h)}</b>`).join(', ')} once the DNS is in place.</p>`:''}
         <div class="actions">${btn('Save','stSaveHost','pri')}</div></div></div>
@@ -104,7 +108,7 @@ function vSiteSettings(m,opt){ const S=siteSettings(), hosts=siteHosts(S), ev=si
   const set=o=>{ db.site=Object.assign({},db.site||{},o); persist(); SITE_SIG=null; sitePublishIfChanged(); };
   $('stCopy').onclick=()=>{ navigator.clipboard&&navigator.clipboard.writeText(siteLink()); toast('Address copied'); };
   $('stOn').onclick=()=>{ db.site=Object.assign({},db.site||{},{on:!S.on}); persist(); SITE_SIG=null; if(S.on){ SITE_SIG='off'; sitePush(); } else sitePublishIfChanged(); toast(S.on?'The website is off':'The website is on'); render(); };
-  $('stSaveHost').onclick=()=>{ set({hosts:fv('stHosts')}); toast('Saved'); render(); };
+  $('stSaveHost').onclick=()=>{ set({hosts:fv('stHosts'),year:fv('stYear')}); toast('Saved'); render(); };
   $('stSave').onclick=()=>{ set({tagline:fv('stTag'),about:fv('stAbout'),email:fv('stEmail'),phone:fv('stPhone'),boardEmails:$('stBoardEmails').checked,sections:{board:$('stSecBoard').checked,events:$('stSecEvents').checked,calendar:$('stSecCal').checked,documents:$('stSecDocs').checked,members:$('stSecMembers').checked,join:$('stSecJoin').checked}}); toast('Saved'); render(); };
   $('stDocUp').onclick=async()=>{ const f=$('stDocFile').files&&$('stDocFile').files[0]; if(!f){ toast('Choose a file first'); return; } $('stDocUp').disabled=true; try{ await siteUpload(f,fv('stDocKind'),fv('stDocTitle')); } finally{ const b=$('stDocUp'); if(b) b.disabled=false; } };
   m.querySelectorAll('[data-sdx]').forEach(b=>b.onclick=()=>siteRemoveDoc(b.dataset.sdx));
