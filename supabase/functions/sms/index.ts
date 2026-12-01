@@ -188,6 +188,17 @@ Deno.serve(async (req) => {
       return json({ ok: true });
     }
 
+    // the opt-in confirmation (what the carriers expect to see go out the moment someone says yes)
+    const confirmOptIn = async (t: string, phone: string, personId: string | null, source: string) => {
+      const n = await numberFor(t); if (!n) return;
+      const doc = await clubDoc(t); const name = doc?.short || doc?.name || "The club";
+      const body = name + ": You're signed up for texts from " + name + " and its organizations. Msg & data rates may apply, frequency varies. Reply STOP to opt out, HELP for help.";
+      const row: any = { tenant: t, org: "club", person_id: personId, dir: "out", from_n: n.number, to_n: phone, body, status: "queued", template: "optin", by: source, created_at: now };
+      const c = await credsForNumber(n);
+      if (c) { try { const out = await twilio(c, "/Messages.json", { From: n.number, To: phone, Body: body }); row.provider_sid = out.sid; row.status = "sent"; row.raw = { sid: out.sid, status: out.status, optin: true }; } catch (e) { row.status = "failed"; row.raw = { error: String((e as Error).message || e), optin: true }; } }
+      else row.status = "sent";
+      await admin.from("sms_messages").insert(row);
+    };
     if (action === "my_consent" || (action === "consent" && !isStaff && !b.person_id)) {
       if (!tenant) return json({ error: "No club" });
       const doc = await clubDoc(tenant); const m = (doc?.members || []).find((x: any) => String(x.email || "").toLowerCase() === email && email);
@@ -195,16 +206,20 @@ Deno.serve(async (req) => {
       const phone = e164(b.phone || m.phone);
       if (action === "my_consent") { if (!phone) return json({ ok: true, phone: "", status: null, name: doc?.short || doc?.name }); const { data: c } = await admin.from("sms_consent").select("*").eq("tenant", tenant).eq("phone", phone).maybeSingle(); return json({ ok: true, phone, status: c?.status || null, name: doc?.short || doc?.name }); }
       if (!phone) return json({ error: "Add a mobile number to your record first — ask the office" });
+      const { data: before } = await admin.from("sms_consent").select("status").eq("tenant", tenant).eq("phone", phone).maybeSingle();
       const row = { tenant, phone, person_id: m.id, status: b.ok ? "in" : "out", source: "portal", org: "club", at: now };
       const { error } = await admin.from("sms_consent").upsert(row, { onConflict: "tenant,phone" }); if (error) return json({ error: error.message });
+      if (row.status === "in" && before?.status !== "in") await confirmOptIn(tenant, phone, m.id, "portal");
       return json({ ok: true, phone, status: row.status });
     }
 
     if (action === "consent") {
       if (!tenant || !canOrg(org)) return json({ error: "Not allowed" }, 403);
       const phone = e164(b.phone); if (!phone) return json({ error: "A ten-digit mobile number is needed" });
+      const { data: before } = await admin.from("sms_consent").select("status").eq("tenant", tenant).eq("phone", phone).maybeSingle();
       const row = { tenant, phone, person_id: b.person_id ? String(b.person_id) : null, status: b.ok ? "in" : "out", source: String(b.source || "staff"), org, at: now };
       const { error } = await admin.from("sms_consent").upsert(row, { onConflict: "tenant,phone" }); if (error) return json({ error: error.message });
+      if (row.status === "in" && before?.status !== "in") await confirmOptIn(tenant, phone, row.person_id, row.source);
       return json({ ok: true, phone, status: row.status });
     }
 

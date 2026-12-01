@@ -92,9 +92,11 @@ async def main():
     bad+=check('Texts OK on two directory records → two consent rows from staff',cons==[('+18065000001','in','staff'),('+18065000002','in','staff')],cons)
     await p1.evaluate("()=>go('comms')"); await p1.wait_for_timeout(900)
     await p1.evaluate("""()=>{ document.getElementById('cmSend').click(); smB.value='The course opens at 8 tomorrow.'; document.getElementById('dSave').click(); }"""); await p1.wait_for_timeout(600)
-    outs=[m for m in fdb._rows('sms_messages') if m['dir']=='out']
+    outs=[m for m in fdb._rows('sms_messages') if m['dir']=='out' and m.get('template')!='optin']
+    conf=[m for m in fdb._rows('sms_messages') if m.get('template')=='optin']
+    bad+=check('each opt-in got a confirmation text at once, from the club’s number',len(conf)==2 and all(m['from_n']=='+18335550001' and m['body'].startswith('WCCC: You\'re signed up for texts from WCCC') and 'STOP' in m['body'] for m in conf),[(m['to_n'],m['body']) for m in conf])
     r=await p1.evaluate("()=>({toast:document.getElementById('toast').textContent, rows:document.querySelectorAll('[data-th]').length})")
-    bad+=check('Send a text: the two who said yes get it with the club’s prefix from the club’s number; Cy (no consent) is skipped',len(outs)==2 and all(m['body']=='WCCC: The course opens at 8 tomorrow.' and m['from_n']==n['number'] and m['org']=='club' for m in outs) and sorted(m['to_n'] for m in outs)==['+18065000001','+18065000002'] and 'Sent to 2' in r['toast'] and r['rows']==2,(len(outs),r))
+    bad+=check('Send a text: the two who said yes get it with the club’s prefix from the club’s number; Cy (no consent) is skipped',len(outs)==2 and all(m['body']=='WCCC: The course opens at 8 tomorrow.' and m['from_n']==n['number'] and m['org']=='club' for m in outs) and sorted(m['to_n'] for m in outs)==['+18065000001','+18065000002'] and 'Sent to 2' in r['toast'] and r['rows']==4,(len(outs),r))
     # ---- 4. the MGA texts from the club's number with its own prefix; a reply routes to the MGA; the thread; STOP
     fdb.me='u-mgaboard@x.org'
     await p2.evaluate("async()=>{ await smsLoad(true); render(); }"); await p2.wait_for_timeout(300)
@@ -126,7 +128,7 @@ async def main():
     await p3.evaluate("(pid)=>{ editMember(personById(pid)); }",'q2'); await p3.wait_for_timeout(200); await p3.evaluate("()=>{ document.getElementById('mfSms').checked=true; document.getElementById('dSave').click(); }"); await p3.wait_for_timeout(400)
     await p3.evaluate("""()=>{ go('comms'); return new Promise(res=>setTimeout(res,600)); }""")
     await p3.evaluate("""()=>{ document.getElementById('cmSend').click(); smB.value='Frost delay until 9.'; document.getElementById('dSave').click(); }"""); await p3.wait_for_timeout(600)
-    outs=[m for m in fdb._rows('sms_messages') if m['dir']=='out' and m.get('tenant')=='pines']
+    outs=[m for m in fdb._rows('sms_messages') if m['dir']=='out' and m.get('tenant')=='pines' and m.get('template')!='optin']
     bad+=check('the Pines text from Flagstick’s house number with their own prefix',len(outs)==1 and outs[0]['from_n']=='+18335550000' and outs[0]['body']=='Pines: Frost delay until 9.' and not e3,(outs and (outs[0]['from_n'],outs[0]['body']),e3))
     fdb.sms_inbound('+18065000009','+18335550000','Thanks!')
     inb=[m for m in fdb._rows('sms_messages') if m['dir']=='in'][-1]

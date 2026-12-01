@@ -1428,6 +1428,13 @@ groups, printed scorecards — the printed cards include a live-scoring QR that 
   to the one club directory that knows it (`sms_phone_lookup`); a phone two clubs know gets "Reply 1 for X, 2 for Y" and waits in
   **Flagstick's inbox** (tenant null; the portal's Communications page routes it by hand — `route`) until a digit arrives. The fake emulates the
   `sms` actions, the inbound routing (`fdb.sms_inbound`) and the mail modes (`_mail` answers the resolved sender); `tests/test_comms.py`.
+  **Opt-in confirmation and the disclosures (Dec 1, for the toll-free verification):** the moment a phone opts in — the portal's
+  Turn on, the editor's Texts OK, a registration source — the `sms` function texts the confirmation (`confirmOptIn`: "<Club>: You're
+  signed up for texts from <Club> and its organizations. Msg & data rates may apply, frequency varies. Reply STOP to opt out, HELP for
+  help.", `template 'optin'`, never twice for a phone already in); the portal card and the editor's checkbox carry the disclosure
+  (frequency varies, rates may apply, STOP / HELP, never shared). **`site/sms-opt-in.html`** is the hosted opt-in documentation the
+  carriers ask for (the program, the three ways in with screenshots `site/img/sms-portal-*.jpg` / `sms-staff.jpg` from a fictional
+  club, the confirmation / STOP / HELP texts, privacy); submit it as the opt-in URL on every toll-free verification.
   Not built: notifications to the board when a reply arrives (the inbox shows it), quiet hours, a registration-page consent box.
 - **API keys entered in the software (Dec 1, 2026; the owner: "all the email integrations for Flagstick and for each MGA hub or club itself
   needs the ability to throw API keys into the software itself… I also don't want to set up render variables for every single club whenever

@@ -753,13 +753,24 @@ class FakeDB:
             if act=='my_consent':
                 c=next((x for x in C if x['tenant']==tn and x['phone']==ph),None) if ph else None; return ok({'ok':True,'phone':ph,'status':(c or {}).get('status'),'name':club.get('short') or club.get('name')})
             if not ph: return er('Add a mobile number to your record first — ask the office')
-            C[:]=[x for x in C if not(x['tenant']==tn and x['phone']==ph)]; row={'id':str(uuid.uuid4()),'tenant':tn,'phone':ph,'person_id':m['id'],'status':'in' if b.get('ok') else 'out','source':'portal','org':'club','at':now}; C.append(row); return ok({'ok':True,'phone':ph,'status':row['status']})
+            was=next((x['status'] for x in C if x['tenant']==tn and x['phone']==ph),None)
+            C[:]=[x for x in C if not(x['tenant']==tn and x['phone']==ph)]; row={'id':str(uuid.uuid4()),'tenant':tn,'phone':ph,'person_id':m['id'],'status':'in' if b.get('ok') else 'out','source':'portal','org':'club','at':now}; C.append(row)
+            if row['status']=='in' and was!='in': self._optin_confirm(tn,ph,m['id'],'portal')
+            return ok({'ok':True,'phone':ph,'status':row['status']})
         if act=='consent':
             if not tn or not can_org(org): return er('Not allowed')
             ph=self._e164(b.get('phone'))
             if not ph: return er('A ten-digit mobile number is needed')
-            C[:]=[x for x in C if not(x['tenant']==tn and x['phone']==ph)]; row={'id':str(uuid.uuid4()),'tenant':tn,'phone':ph,'person_id':b.get('person_id'),'status':'in' if b.get('ok') else 'out','source':b.get('source') or 'staff','org':org,'at':now}; C.append(row); return ok({'ok':True,'phone':ph,'status':row['status']})
+            was=next((x['status'] for x in C if x['tenant']==tn and x['phone']==ph),None)
+            C[:]=[x for x in C if not(x['tenant']==tn and x['phone']==ph)]; row={'id':str(uuid.uuid4()),'tenant':tn,'phone':ph,'person_id':b.get('person_id'),'status':'in' if b.get('ok') else 'out','source':b.get('source') or 'staff','org':org,'at':now}; C.append(row)
+            if row['status']=='in' and was!='in': self._optin_confirm(tn,ph,row['person_id'],row['source'])
+            return ok({'ok':True,'phone':ph,'status':row['status']})
         return er('Unknown action')
+    def _optin_confirm(self,tn,ph,pid,source):   # the confirmation text the moment a phone opts in (sms function confirmOptIn)
+        N=self._rows('sms_numbers'); n=next((x for x in N if x.get('tenant')==tn and x['status']=='verified'),None) or next((x for x in N if x.get('tenant') is None and x['status']=='verified'),None)
+        if not n: return
+        club=self.get('mga_hub','club',tn) or {}; name=club.get('short') or club.get('name') or 'The club'
+        self._rows('sms_messages').append({'id':str(uuid.uuid4()),'tenant':tn,'org':'club','person_id':pid,'dir':'out','from_n':n['number'],'to_n':ph,'body':name+": You're signed up for texts from "+name+" and its organizations. Msg & data rates may apply, frequency varies. Reply STOP to opt out, HELP for help.",'status':'sent','template':'optin','by':source,'raw':{'optin':True},'created_at':datetime.datetime.utcnow().isoformat()+'Z'})
     def sms_inbound(self,frm,to,body):
         """Twilio's webhook (sms-inbound), in miniature: keywords, then the routing. Returns the TwiML reply text ('' for none)."""
         now=datetime.datetime.utcnow().isoformat()+'Z'; N=self._rows('sms_numbers'); C=self._rows('sms_consent'); MS=self._rows('sms_messages')
