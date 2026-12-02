@@ -57,8 +57,9 @@ and it is there a moment later. Nothing else about a member is ever on it.
 
 An association's **Members** page has a second tab, **Top 50** (the number follows your rules). It ranks every member by season points:
 so many for each tournament played, so many for a win, so many for each membership meeting — set under **Rules**, with how many qualify.
-**Import from Golf Genius** takes the season points standings export as it comes (the totals per player); every name is matched to a
-member, a name on two Golf Genius profiles is combined, and anything that does not match is linked by hand from the list. From the export's
+**Import from Golf Genius** takes either file Golf Genius exports: an event's golfer spreadsheet (the roster becomes an event worth its
+points to everyone on it, matched by GHIN, e-mail, then name; tick *members only* to leave guests out) or the season points standings
+(the totals per player, matched by name, two Golf Genius profiles combined). Anything that does not match is linked by hand from the list. From the export's
 date on, the hub counts its own tournaments (everyone in the field of a played tournament, the winners once the results are final) and the
 meetings you record (**Record a meeting**: the date and who signed in). Tap a player for where the points came from, or to adjust them with
 a reason. The website gets a **Top 50** tab with the same list (names and figures only) when that section is on under Settings → Website.

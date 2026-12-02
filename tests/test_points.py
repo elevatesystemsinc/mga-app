@@ -21,7 +21,7 @@ async def main():
   bad=0; Y='2026'
   fdb=FakeDB()
   fdb.seed_tenant('wccc','Walnut Creek Country Club',{'golf':True,'club':True,'billing':True},login_email='pro@wccc.org',plan='club')
-  people=[{'id':'p%d'%i,'first':FIRST[i],'last':LAST[i],'email':'m%d@x.org'%i,'status':'Active'} for i in range(56)]
+  people=[{'id':'p%d'%i,'first':FIRST[i],'last':LAST[i],'email':'m%d@x.org'%i,'ghin':str(1000+i),'status':'Active'} for i in range(56)]
   people+=[{'id':'kw','first':'Kellen','last':'Woodfield','status':'Active'},{'id':'rc','first':'Reese','last':'Carson','status':'Active'},{'id':'zz','first':'Zed','last':'Zulu','status':'Active'},
            {'id':'ss1','first':'Sam','last':'Same','status':'Active'},{'id':'ss2','first':'Sam','last':'Same','status':'Active'},{'id':'pp','first':'Pat','last':'Prez','email':'mgaboard@x.org','status':'Active'}]
   mem=[{'id':p['id'],'status':'Active','joined':'2026-01-01'} for p in people if p['id'] not in ('zz',)]   # Zed Zulu is in the directory, not the MGA; both Sams are members
@@ -91,7 +91,7 @@ async def main():
     await p1.evaluate("()=>document.getElementById('stOn').click()"); await p1.wait_for_timeout(2200)
     row=next((x for x in fdb._rows('org_sites') if x['org']=='mga'),None); doc=(row or {}).get('doc') or {}; PT=doc.get('points') or {}
     bad+=check('the org_sites document carries the standings: year, top 10, the line, the rules, the note, through Nov 15, 1 tournament and 1 meeting counted, every player as rank / name / figures and nothing else',
-      row and row['status']=='on' and PT.get('year')=='2026' and PT.get('top')==10 and PT.get('cut')>0 and PT.get('rules')=={'play':20,'win':0,'meeting':15} and PT.get('note')=='Points decide the Top 50 field.' and PT.get('through')=='2026-11-15' and PT.get('counted')=={'tournaments':1,'meetings':1}
+      row and row['status']=='on' and PT.get('year')=='2026' and PT.get('top')==10 and PT.get('cut')>0 and PT.get('rules')=={'play':20,'win':0,'meeting':15} and PT.get('note')=='Points decide the Top 50 field.' and PT.get('through')=='2026-11-15' and PT.get('counted')=={'tournaments':1,'events':0,'meetings':1}
       and len(PT.get('rows',[]))==62 and PT['rows'][0]['name']=='Lewis Howard' and PT['rows'][0]['points']==295 and set(PT['rows'][0].keys())=={'rank','rankTxt','name','tournaments','wins','meetings','points'},(PT.get('top'),PT.get('cut'),PT.get('counted'),len(PT.get('rows',[]))))
     M=await b.new_context(); await cloud(M,fdb,no_session=True)
     pg=await M.new_page(); perr=[]; pg.on('pageerror',lambda e:perr.append(str(e)))
@@ -121,7 +121,36 @@ async def main():
     # ---- 6. CSV, remove the import
     await p1.evaluate("()=>{ go('members'); view.mseg='points'; render(); }"); await p1.wait_for_timeout(300)
     r=await p1.evaluate("()=>{ document.getElementById('ptDrop').click(); return new Promise(res=>setTimeout(()=>{ const S=pointsStandings('2026'); res({n:S.rows.length, imported:S.imported, counted:S.counted.map(t=>t.name)}); },400)); }")
-    bad+=check('the import removed: the hub counts the October Scramble too (nothing covers it now), the Turkey Shoot, the meeting, the adjustment',r['imported']==0 and r['counted']==['October Scramble','Turkey Shoot'] and r['n']>=5,r)
+    bad+=check('the import removed: the count-from date (a season setting now) still keeps the October Scramble out; the Turkey Shoot, the meeting and the adjustment stay',r['imported']==0 and r['counted']==['Turkey Shoot'] and r['n']>=5,r)
+    await p1.evaluate("()=>document.getElementById('ptRules').click()"); await p1.wait_for_timeout(200)
+    r=await p1.evaluate("()=>{ const v=document.getElementById('prThrough').value; document.getElementById('prThrough').value=''; document.getElementById('dSave').click(); return v; }"); await p1.wait_for_timeout(400)
+    r2=await p1.evaluate("()=>pointsStandings('2026').counted.map(t=>t.name)")
+    bad+=check('Rules → the count-from date cleared: every played tournament of the season counts',r=='2026-11-15' and r2==['October Scramble','Turkey Shoot'],(r,r2))
+    # ---- 7. an event roster (a Golf Genius golfer spreadsheet): matched by GHIN, e-mail, then name; guests left out on a members-only event
+    ro=[['','2026 Two Man Chapman, Version 1, created on 12/01/2026 10:04 PM'],['id (1 1)','Email','Email Subscription','First Name','Last Name','Handle','Index','GHIN Id','Registration Status','Affiliation','Date of Birth','Gender'],
+        ['1','other@x.org','Subscribed','Lew','Howard','Howard, Lew','6.0','1000','Confirmed','Walnut Creek Country Club','','M'],['2','m1@x.org','Subscribed','Mike','Brown','Brown, Mike','8.1','99999','Confirmed','Walnut Creek Country Club','','M'],
+        ['3','','','Tom','Duell','Duell, Tom','9.9','','Confirmed','Walnut Creek Country Club','','M'],['4','zed@x.org','','Zed','Zulu','Zulu, Zed','12.0','','Confirmed','Walnut Creek Country Club','','M'],
+        ['5','gary@guest.org','','Gary','Guest','Guest, Gary','14.0','555','Confirmed','','','M'],['6','m3@x.org','','Paul','Faidley','Faidley, Paul','5.0','1003','Withdrawn','Walnut Creek Country Club','','M']]
+    rcsv=os.path.join(tempfile.gettempdir(),'gg-roster.csv'); open(rcsv,'w').write('\n'.join(','.join('"%s"'%c for c in r) for r in ro))
+    base=await p1.evaluate("()=>{ const S=pointsStandings('2026'); const by=n=>S.rows.find(r=>r.name===n); return {n:S.rows.length, lewis:by('Lewis Howard').points, lt:by('Lewis Howard').tournaments, mike:by('Michael Brown').points, tom:(by('Tom Duell')||{}).points||0, tt:(by('Tom Duell')||{}).tournaments||0}; }")
+    await p1.evaluate("()=>document.getElementById('ptImport').click()"); await p1.wait_for_timeout(200)
+    await p1.set_input_files('#piFile',rcsv); await p1.wait_for_timeout(1200)
+    r=await p1.evaluate("()=>({name:document.getElementById('piName').value, pts:document.getElementById('piPts').value, mem:document.getElementById('piMem').checked, prev:document.getElementById('piPrev').innerText})")
+    bad+=check('a roster: the event named from the title (year dropped), the points from the rules, members-only off (no “guest” in the name); the preview counts by GHIN (Lew Howard → Lewis, the GHIN on file), e-mail (Mike Brown → Michael), name (Tom Duell); the withdrawn row left out; Gary Guest not matched; Zed Zulu a directory-only name',
+      r['name']=='Two Man Chapman' and r['pts']=='20' and r['mem']==False and '5 on the roster' in r['prev'] and '1 withdrawn' in r['prev'] and '1 by GHIN, 1 by e-mail, 2 by name' in r['prev'] and 'Zed Zulu' in r['prev'] and 'Gary Guest' in r['prev'],r)
+    await p1.evaluate("()=>{ document.getElementById('piMem').checked=true; document.getElementById('piMem').onchange(); piPts.value='30'; piDate.value='2026-05-09'; }"); await p1.wait_for_timeout(100)
+    r=await p1.evaluate("()=>document.getElementById('piPrev').innerText")
+    bad+=check('members only: three counted, Zed Zulu and Gary Guest left out as guests','Counted\n3' in r.replace('\t','\n') and 'Left out' in r and 'Zed Zulu' in r and 'Gary Guest' in r,r)
+    await p1.evaluate("()=>document.getElementById('dSave').click()"); await p1.wait_for_timeout(500)
+    r=await p1.evaluate("()=>{ const S=pointsStandings('2026'); const by=n=>S.rows.find(r=>r.name===n); const ev=db.seasons['2026'].points.events[0]; return {n:S.rows.length, events:S.events, lewis:[by('Lewis Howard').points,by('Lewis Howard').tournaments], mike:by('Michael Brown').points, tom:[by('Tom Duell').points,by('Tom Duell').tournaments], gary:!!by('Gary Guest'), zed:(by('Zed Zulu')||{}).points||0, ev:[ev.name,ev.date,ev.points,ev.memberOnly,ev.rows.length,ev.rows.map(x=>x.how)], card:[...document.querySelectorAll('#main .h2')].map(x=>x.textContent), row:(document.querySelector('[data-pe]')||{}).textContent}; }")
+    bad+=check('the event counted: +30 and a tournament to Lewis, Michael and Tom; nothing to the guests; the Events card lists it with 3 players and 2 guests left out',
+      r['events']==1 and r['lewis']==[base['lewis']+30,base['lt']+1] and r['mike']==base['mike']+30 and r['tom']==[base['tom']+30,base['tt']+1] and not r['gary'] and r['zed']==0 and r['ev'][:5]==['Two Man Chapman','2026-05-09',30,True,5] and r['ev'][5]==['ghin','email','member','directory',''] and 'Events' in r['card'] and '3 players' in r['row'] and '2 guests left out' in r['row'],(r,base))
+    await p1.evaluate("()=>{ document.querySelector('[data-pe]').click(); setTimeout(()=>{ document.getElementById('peMem').checked=false; pePts.value='25'; document.getElementById('dSave').click(); },200); }"); await p1.wait_for_timeout(500)
+    r=await p1.evaluate("()=>{ const S=pointsStandings('2026'); const by=n=>S.rows.find(r=>r.name===n); return {lewis:by('Lewis Howard').points, zed:(by('Zed Zulu')||{}).points||0, gary:[(by('Gary Guest')||{}).points||0,(by('Gary Guest')||{}).memberId], unmatched:S.unmatched, row:(document.querySelector('[data-pe]')||{}).textContent}; }")
+    bad+=check('the event drawer: members-only off and 25 points → Zed Zulu (directory) gets 25, Gary Guest shows as an unmatched name-only line, Lewis 25',r['lewis']==base['lewis']+25 and r['zed']==25 and r['gary']==[25,''] and r['unmatched']==1 and '1 not matched' in r['row'],r)
+    await p1.evaluate("()=>{ document.querySelector('[data-pe]').click(); setTimeout(()=>document.getElementById('dDel').click(),200); }"); await p1.wait_for_timeout(500)
+    r=await p1.evaluate("()=>({events:pointsStandings('2026').events, n:pointsStandings('2026').rows.length})")
+    bad+=check('the event removed',r['events']==0 and r['n']==base['n'],r)
     bad+=check('no script errors (hub, public page)',not e1 and not perr,(e1,perr))
     await b.close()
   print('ALL OK' if not bad else f'{bad} FAILED'); sys.exit(1 if bad else 0)

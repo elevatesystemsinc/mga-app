@@ -946,13 +946,25 @@ points came from, **Link to a member** for an unmatched name — remembered on t
 with its reason), **Export CSV**. **The website**: `sections.top` (on by default, Settings → Website), `sitePub().points = pointsPub()` — names
 and figures only, for `pointsPubYear()` = the page's year when it has points, else the latest earlier season that does (the page is set to 2027,
 the 2026 standings decide its Top 50) — and the page's **Top N** tab (`SP_TABS` 'top', the label from `D.points.top`; `.st-tbl`): the rules as
-tiles, the qualifiers highlighted, the line, "Everyone else" folded away, the optional Wins / Meetings columns hidden on a phone. **Walnut Creek's
-2026 standings were loaded in SQL on Dec 2** (the same matching, the row's `_rev` bumped; the website document too, until the hub republishes):
-195 players, 192 matched — 13 of them in the club directory but not MGA members (Raymond Scott, Marshall Jones, Bobby Hayes, Mason Hooper,
-Garrett Swaldi, Garrett Howze, Paul Beaney, Reese Carson, Billy Cooper, Brady High, Scott Petrencik, Lynn Rollins, Daniel Thompson) —, 3 to link
-by hand (Robert Pernell and Daniel Munoz are in no directory; Kellen Woodfield has two directory records); 51 qualify at the 140-point line.
-The Member-Member and the Turkey Shoot sit inside the import's date and are not counted twice. Not built: an event-by-event import (Golf
-Genius's per-event report), points for finishes.
+tiles, the qualifiers highlighted, the line, "Everyone else" folded away, the optional Wins / Meetings columns hidden on a phone. **Event rosters, the second pass the same day** (the owner: "Attached are the rosters from all 13 tournaments. The point allotments for each
+tournament are as follows…" and, before that, "keep these in a spot for now, as these are placeholders, but the spreadsheet I give you later
+will be the live information"): a Golf Genius **golfer spreadsheet** (First Name, Last Name, Email, GHIN Id, Registration Status, Affiliation)
+imports as an **event** — `s.points.events = [{id, name, date, points, memberOnly, source, at, rows:[{id, memberId, how ghin|email|member|
+directory|several|hand|'', name}]}]` (`pointsParseRoster`: the title row "2026 Two Man Chapman, Version 1, created on …" names it, withdrawn /
+wait-listed rows are left out; `pointsMatchRow`: the GHIN on file, then the e-mail, then the name) worth its points to everyone on it who is
+matched; **members only** (`memberOnly`, on by default when the name says Guest — the owner: "Member Guest 20 - Only to the MGA member") leaves
+guests and directory-only names out; the Events card on the Top 50 page, `pointsEventDrawer` (name, date, points, the switch, who was left out,
+Remove); an unmatched roster name shows as a name-only line in the Everyone list and the player drawer links every row of that name at once.
+**The count-from date is a season setting** (`s.points.through`, Rules → "Count the hub's own tournaments from"; set by a standings import):
+the hub's own tournaments dated after it earn `play` on their own. A standings import and rosters both count when both are present — the page
+warns ("Both count"). **Walnut Creek's 2026 season was loaded in SQL on Dec 2** (matched in SQL the same way, `_rev` bumped, `org_sites.doc`
+updated): the 12 rosters (the Individual Match Play file came twice) at the owner's allotments — Two Man Shamble 30 · Turkey Shoot 30 · Frostbite
+20 · Two Man Chapman 20 · Individual Match Play 20 · Two Man Hole Improvement 30 · Stag Day Morning 20 · Stag Day Afternoon 20 · 27 Hole
+Member/Guest 20 (members only, 38 guests left out) · Three-Man Stableford 30 · Member Member 30 · **One-Man Hole Improvement 20 (no allotment was
+given; my assumption, editable on the event)** —, `through` 2026-12-02 so the hub's Member-Member and Turkey Shoot are not counted twice, the
+earlier Golf Genius totals import removed (it would double count). 1,115 roster rows, 2 unmatched (Daniel Munoz, Robert Pernell — in no
+directory). The owner's "Two Man Match Play 20" has no roster yet. These are placeholders until his accurate spreadsheet arrives. Not built: an
+event-by-event report import, points for finishes.
 
 ### Contacts — the CRM layer (`crm.js`, `crm-setup.sql`, `tests/test_crm.py`)
 **The nonprofit pass (Nov 20; the owner: "a company that sponsors the event has a billing lady or an HR director who is the primary point of
