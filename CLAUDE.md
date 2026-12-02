@@ -963,7 +963,7 @@ updated): the 12 rosters (the Individual Match Play file came twice) at the owne
 Member/Guest 20 (members only, 38 guests left out) · Three-Man Stableford 30 · Member Member 30 · **One-Man Hole Improvement 20 (no allotment was
 given; my assumption, editable on the event)** —, `through` 2026-12-02 so the hub's Member-Member and Turkey Shoot are not counted twice, the
 earlier Golf Genius totals import removed (it would double count). 1,115 roster rows, 2 unmatched (Daniel Munoz, Robert Pernell — in no
-directory). The owner's "Two Man Match Play 20" has no roster yet. These are placeholders until his accurate spreadsheet arrives. Not built: an
+directory). The owner's "Two Man Match Play 20" has no roster yet; his last line, "Individual Match Play - 20", was meant to read One-Man Hole Improvement (confirmed the same day — both are 20). These are placeholders until his accurate spreadsheet arrives. **Meetings pay two ways** (the owner: "Meeting + golf is 20 pts and meeting only is 10 pts"; a meetings spreadsheet is coming, from which only the meeting attendance is taken — the rosters stay the source of truth for tournaments): `db.pointsRules.meeting` (10, attended) and `meetingGolf` (20, attended and played the golf after it); a meeting record carries `attendees` and `golfers` (the drawer's two boxes per member; ticking golf ticks attended), a golfer's line reads "… · meeting + golf". Not built: an
 event-by-event report import, points for finishes.
 
 ### Contacts — the CRM layer (`crm.js`, `crm-setup.sql`, `tests/test_crm.py`)
