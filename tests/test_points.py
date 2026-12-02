@@ -151,6 +151,22 @@ async def main():
     await p1.evaluate("()=>{ document.querySelector('[data-pe]').click(); setTimeout(()=>document.getElementById('dDel').click(),200); }"); await p1.wait_for_timeout(500)
     r=await p1.evaluate("()=>({events:pointsStandings('2026').events, n:pointsStandings('2026').rows.length})")
     bad+=check('the event removed',r['events']==0 and r['n']==base['n'],r)
+    # ---- 8. a meeting sign-in sheet (the same Golf Genius file, titled "… Meeting"): everyone attended and played the golf after it
+    mo=[['','2026 MGA April 16 Meeting, Version 1, created on 12/02/2026 9:00 PM'],['id (2 1)','Email','Email Subscription','First Name','Last Name','Handle','Index','GHIN Id','Registration Status','Affiliation','Date of Birth','Gender'],
+        ['1','','','Lewis','Howard','Howard, Lewis','6.0','1000','Confirmed','Walnut Creek Country Club','','M'],['2','m1@x.org','','Michael','Brown','Brown, Michael','8.1','','Confirmed','Walnut Creek Country Club','','M'],['3','','','Nobody','Here','Here, Nobody','9.9','','Confirmed','','','M']]
+    mcsv=os.path.join(tempfile.gettempdir(),'gg-meeting.csv'); open(mcsv,'w').write('\n'.join(','.join('"%s"'%c for c in r) for r in mo))
+    base=await p1.evaluate("()=>{ const S=pointsStandings('2026'); const by=n=>S.rows.find(r=>r.name===n); return {lewis:[by('Lewis Howard').points,by('Lewis Howard').meetings], mike:by('Michael Brown').points, meetings:S.meetings}; }")
+    await p1.evaluate("()=>document.getElementById('ptImport').click()"); await p1.wait_for_timeout(200)
+    await p1.set_input_files('#piFile',mcsv); await p1.wait_for_timeout(1200)
+    r=await p1.evaluate("()=>({kind:document.getElementById('piKind').value, name:document.getElementById('piMName').value, date:document.getElementById('piMDate').value, golf:document.getElementById('piGolf').checked, evHidden:document.getElementById('piEv').hidden})")
+    bad+=check('a "Meeting" title: the import offers it as a meeting, named and dated from the title (April 16 → 2026-04-16), everyone played golf ticked, the event fields hidden',r['kind']=='meeting' and r['name']=='MGA April 16 Meeting' and r['date']=='2026-04-16' and r['golf'] and r['evHidden'],r)
+    await p1.evaluate("()=>document.getElementById('dSave').click()"); await p1.wait_for_timeout(500)
+    r=await p1.evaluate("()=>{ const S=pointsStandings('2026'); const by=n=>S.rows.find(r=>r.name===n); const mt=db.seasons['2026'].points.meetings.slice(-1)[0]; return {lewis:[by('Lewis Howard').points,by('Lewis Howard').meetings], mike:by('Michael Brown').points, nobody:(by('Nobody Here')||{}).points, meetings:S.meetings, mt:[mt.name,mt.date,mt.attendees.length,mt.golfers.length,mt.golfAll,mt.rows.map(x=>x.name)], row:[...document.querySelectorAll('[data-pm]')].map(x=>x.textContent).find(t=>t.includes('April 16'))}; }")
+    bad+=check('the meeting imported: Lewis (by GHIN) and Michael (by e-mail) +25 each (meeting + golf at the test rules), Nobody Here a name-only line at 25 until linked; the card line reads everyone played golf and 1 not matched',
+      r['lewis']==[base['lewis'][0]+25,base['lewis'][1]+1] and r['mike']==base['mike']+25 and r['nobody']==25 and r['meetings']==base['meetings']+1 and r['mt']==['MGA April 16 Meeting','2026-04-16',2,2,True,['Nobody Here']] and 'everyone played golf' in r['row'] and '1 not matched' in r['row'],(r,base))
+    await p1.evaluate("()=>{ [...document.querySelectorAll('[data-pm]')].find(x=>x.textContent.includes('April 16')).click(); setTimeout(()=>{ const g=document.querySelector('[data-pg=p0]'); g.checked=false; g.onchange(); document.getElementById('dSave').click(); },200); }"); await p1.wait_for_timeout(500)
+    r=await p1.evaluate("()=>{ const S=pointsStandings('2026'); const by=n=>S.rows.find(r=>r.name===n); const mt=db.seasons['2026'].points.meetings.slice(-1)[0]; return {lewis:by('Lewis Howard').points, mike:by('Michael Brown').points, golfers:mt.golfers.length, golfAll:!!mt.golfAll, rows:mt.rows.length}; }")
+    bad+=check('opened and saved from the drawer: Lewis unticked from the golf → 15 (attended only), Michael keeps 25; the unmatched name kept on the meeting',r['lewis']==base['lewis'][0]+15 and r['mike']==base['mike']+25 and r['golfers']==1 and not r['golfAll'] and r['rows']==1,r)
     bad+=check('no script errors (hub, public page)',not e1 and not perr,(e1,perr))
     await b.close()
   print('ALL OK' if not bad else f'{bad} FAILED'); sys.exit(1 if bad else 0)
