@@ -544,8 +544,11 @@ function matchBoard(pub,scores,opt){
         pts:sc==='nassau'?nassauPts(sign):sc==='hilo'?(st.over?(sign*up>0?1:sign*up<0?0:0.5):0):(st.over?(sign*up>0?1:sign*up<0?0:0.5):0),holesWon:won,holesLost:lost,gross:0,toPar:0,net:null,netToPar:null,holesUp:sign*lead,segs:sideSegs(sign),by,flight:[...new Set(S.members.map(p=>p.flight).filter(Boolean))].join('/'),team:S.members.length>1,unit:'match',over:st.over,holes}; };
       rows.push(mk(A,B,1,wA,wB),mk(B,A,-1,wB,wA)); } }
   const pool=opt.flight?rows.filter(r=>r.flight===opt.flight):rows;
-  const played=pool.filter(r=>r.n>0).sort((a,b)=>b.pts-a.pts||b.holesUp-a.holesUp||a.name.localeCompare(b.name)), idle=pool.filter(r=>!r.n).sort((a,b)=>a.name.localeCompare(b.name));
-  let pos=0,prev=null; played.forEach((r,i)=>{ const k=r.pts*100+r.holesUp; if(prev===null||k!==prev){ pos=i+1; prev=k; } r.pos=pos; });
+  // a Nassau by total score (the waltzes) ranks on the 18 — the column the board shows — not on bets already settled:
+  // a side that took the front but trails the 18 is not leading (Dec 2, 2026: −11 sat above −12 at 16 holes)
+  const rankK=r=>r.by==='strokes'&&r.segs?r.holesUp*100+r.pts:r.pts*100+r.holesUp;
+  const played=pool.filter(r=>r.n>0).sort((a,b)=>rankK(b)-rankK(a)||a.name.localeCompare(b.name)), idle=pool.filter(r=>!r.n).sort((a,b)=>a.name.localeCompare(b.name));
+  let pos=0,prev=null; played.forEach((r,i)=>{ const k=rankK(r); if(prev===null||k!==prev){ pos=i+1; prev=k; } r.pos=pos; });
   played.forEach(r=>{ r.posTxt=(played.filter(x=>x.pos===r.pos).length>1?'T':'')+r.pos; }); idle.forEach(r=>{ r.posTxt='—'; });
   return played.concat(idle);
 }
