@@ -88,7 +88,8 @@ function pointsStandings(y){ y=String(y||Y()); const R=pointsRules(), P=pointsOf
 function pointsPubYear(){ const y0=typeof siteYear==='function'?siteYear():String(Y()); const has=y=>{ const P=pointsOf(y); return !!(P.import||P.meetings.length||P.adj.length); };
   if(has(y0)||pointsStandings(y0).rows.length) return y0; const ys=Object.keys(db.seasons||{}).filter(y=>/^\d{4}$/.test(y)&&y<y0&&has(y)).sort(); return ys.length?ys[ys.length-1]:y0; }
 function pointsPub(){ if(!pointsOn()) return null; const y=pointsPubYear(), S=pointsStandings(y); if(!S.rows.length) return null;
-  return {year:y,top:S.top,cut:S.cut,qualified:S.qualified,rules:{play:S.rules.play,win:S.rules.win,meeting:S.rules.meeting},note:S.rules.note,through:S.through,counted:{tournaments:S.counted.length,events:S.events,meetings:S.meetings},at:S.at,
+  const evp=pointsOf(y).events.map(e=>n0(e.points)).filter(Boolean), lo=evp.length?Math.min(...evp):S.rules.play, hi=evp.length?Math.max(...evp):S.rules.play;
+  return {year:y,top:S.top,cut:S.cut,qualified:S.qualified,rules:{play:S.rules.play,playMin:Math.min(lo,hi),playMax:Math.max(lo,hi),win:S.rules.win,meeting:S.rules.meeting},note:S.rules.note,through:S.through,counted:{tournaments:S.counted.length,events:S.events,meetings:S.meetings},at:S.at,
     rows:S.rows.map(r=>({rank:r.rank,rankTxt:r.rankTxt,name:r.name,tournaments:r.tournaments,wins:r.wins,meetings:r.meetings,points:r.points}))}; }
 /* ---------- the Members page's tab ---------- */
 function pointsSegHTML(){ if(!pointsOn()) return ''; const R=pointsRules(); return `<div class="seg" id="mseg" style="margin-bottom:16px"><button type="button" data-mseg="members" class="${view.mseg==='points'?'':'on'}">Members</button><button type="button" data-mseg="points" class="${view.mseg==='points'?'on':''}">Top ${R.top}</button></div>`; }
