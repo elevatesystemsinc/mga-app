@@ -61,6 +61,8 @@ src/
   signup.js            Player registration: a tournament's public sign-up page (the Field tab's card, the published copy, entries → the field)
   memreg.js            New member registration for an association: Settings → Member registration, the public page /<org>/register, the Members page's
                        approvals — member-reg-setup.sql, tests/test_memreg.py                                                   [after signup]
+  points.js            Season points — the Top 50: the rules, the Golf Genius standings imported and matched to members, meetings, the Members page's
+                       Top N tab, `pointsPub()` for the website's tab — tests/test_points.py                                              [after site]
   site.js              The organization's website: Settings → Website (on / off, the Flagstick address and the organization's own domain, the welcome, sections,
                        documents uploaded to the public bucket `sites`, extra dates), `sitePub()` → `org_sites`, the public page /<org>/site or www.<domain> — org-site-setup.sql,
                        tests/test_site.py                                                                                                   [after memreg]
@@ -136,6 +138,7 @@ python3 tests/test_allow.py   # a game at 90% with its skins at 85%: the day's a
 python3 tests/test_memreg.py  # new member registration against the fake: Settings on, the public page, a roster name unlocked by the e-mail on file (the wrong one refused), a new person, approve (directory, membership, dues, consent, the BAND text), decline, off
 python3 tests/test_notices.py # the Communications hub against the fake: the composer, the signature from the board seat, the audiences, the branded preview, a broadcast, the log; the Settings tab; the club hub
 python3 tests/test_site.py    # the organization's website against the fake: Settings → Website (host, welcome, a document upload, an extra date, on), the org_sites row (board as names and roles, events with an open sign-up link, no members), the public page on desktop and a phone, site_by_host, Members on → names only, off
+python3 tests/test_points.py  # season points against the fake: the Golf Genius export imported and matched, the hub's own tournaments and meetings counted, a hand link, an adjustment, the rules, the website's Top N tab on a desktop and a phone, off
 python3 tests/test_site_server.py # the site server for an organization's own domain: the branded title / icons / Open Graph tags, /site-icon.png, Flagstick hosts untouched, the rewrite
 git add -A && git commit && git push origin main  # Render deploys main to app.wcccmga.org
 ```
@@ -919,6 +922,37 @@ serves www.flagstickhub.com — all three on `main`. A club's own domain is a CN
 Custom Domains.
 The fake answers `site_get` / `site_by_host` from `org_sites` rows; `tests/test_site.py` runs set-up → row → page (desktop and 390 px) → host lookup →
 members on → off. Not built: photos, a news feed, per-seat portraits, member-only documents.
+
+### Season points — the Top 50 (`points.js`, `tests/test_points.py`)
+The owner, Dec 2, 2026, with the MGA's Golf Genius "2026 Season Points Final Standings" (a cleaned export: 195 players, season totals only):
+"a point-based system to determine eligibility for their top 50 tournament… associate each one of those entries with the members… publish a
+top 50 list accessible from a tab from the Members nav rail item, as well as a top 50 tab on the website." The export has no event-by-event
+breakdown and no rule sheet; 109 of its 216 rows are exactly 20 points a tournament and the rest sit ±10 / ±20, which fits tournaments at 20
+and meetings at 10 — so the rules are settings and the standings are imported. **Associations only** (`pointsOn()`). `db.pointsRules =
+{play:20, win:0, meeting:10, top:50, note}` (`pointsRules()`; Members → Top 50 → **Rules**); per season `s.points = {import:{at, through,
+source, combined, rows:[{id, memberId, how member|directory|several|hand|'', name, tournaments, wins, points, dup}]}, meetings:[{id, date, name,
+attendees:[member ids]}], adj:[{id, memberId, points, note, at}]}` (`pointsOf(y)` reads without writing; `pointsW(y)` for writers).
+`pointsStandings(y)` is the one list: the import's totals, plus — for every tournament of the season dated after the import's `through`
+(never a future one, never a cancelled one) — `play` points per field entry with a member and `win` points to the winners once
+`tournamentResults` is final, `meeting` points per attendee, the adjustments; ranks with T for ties (points, then name), `inTop` = rank ≤
+`top` (ties at the line all make it), `cut` = the last qualifier's points, `parts` per row for the drawer. **Members → Top 50** (`view.mseg`
+'points' on the Members page; `pointsSegHTML` / `vPoints`): KPIs, the Golf Genius card (through, imported, duplicates combined, not matched),
+the Meetings card, the table (search, Top N · Everyone, the line drawn, rows past it dimmed), **Import from Golf Genius** (`pointsImportDrawer`
+→ `readRosterFile` → `pointsParse`: the header row that names Player and Points, the effective date above it, a name on two Golf Genius
+profiles combined, a stray digit dropped, a lower-case surname capitalised; `pointsMatch` by `pointsKey` — this organization's members first,
+then the club directory, two people with one name left for a hand pick; the preview says what matched), **Record a meeting**
+(`pointsMeetingDrawer`: date, name, the active members as a checklist with a name filter), a player's drawer (`pointsPlayerDrawer`: where the
+points came from, **Link to a member** for an unmatched name — remembered on the import row as `how:'hand'` —, Not this person?, an adjustment
+with its reason), **Export CSV**. **The website**: `sections.top` (on by default, Settings → Website), `sitePub().points = pointsPub()` — names
+and figures only, for `pointsPubYear()` = the page's year when it has points, else the latest earlier season that does (the page is set to 2027,
+the 2026 standings decide its Top 50) — and the page's **Top N** tab (`SP_TABS` 'top', the label from `D.points.top`; `.st-tbl`): the rules as
+tiles, the qualifiers highlighted, the line, "Everyone else" folded away, the optional Wins / Meetings columns hidden on a phone. **Walnut Creek's
+2026 standings were loaded in SQL on Dec 2** (the same matching, the row's `_rev` bumped; the website document too, until the hub republishes):
+195 players, 192 matched — 13 of them in the club directory but not MGA members (Raymond Scott, Marshall Jones, Bobby Hayes, Mason Hooper,
+Garrett Swaldi, Garrett Howze, Paul Beaney, Reese Carson, Billy Cooper, Brady High, Scott Petrencik, Lynn Rollins, Daniel Thompson) —, 3 to link
+by hand (Robert Pernell and Daniel Munoz are in no directory; Kellen Woodfield has two directory records); 51 qualify at the 140-point line.
+The Member-Member and the Turkey Shoot sit inside the import's date and are not counted twice. Not built: an event-by-event import (Golf
+Genius's per-event report), points for finishes.
 
 ### Contacts — the CRM layer (`crm.js`, `crm-setup.sql`, `tests/test_crm.py`)
 **The nonprofit pass (Nov 20; the owner: "a company that sponsors the event has a billing lady or an HR director who is the primary point of

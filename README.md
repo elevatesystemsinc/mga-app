@@ -53,6 +53,16 @@ conduct, the directory; anything uploaded here is public), the members as first 
 (the new-member registration link with this season's dues, and the BAND invite). The page follows the hub: fill a seat or date a tournament
 and it is there a moment later. Nothing else about a member is ever on it.
 
+## Season points — the Top 50
+
+An association's **Members** page has a second tab, **Top 50** (the number follows your rules). It ranks every member by season points:
+so many for each tournament played, so many for a win, so many for each membership meeting — set under **Rules**, with how many qualify.
+**Import from Golf Genius** takes the season points standings export as it comes (the totals per player); every name is matched to a
+member, a name on two Golf Genius profiles is combined, and anything that does not match is linked by hand from the list. From the export's
+date on, the hub counts its own tournaments (everyone in the field of a played tournament, the winners once the results are final) and the
+meetings you record (**Record a meeting**: the date and who signed in). Tap a player for where the points came from, or to adjust them with
+a reason. The website gets a **Top 50** tab with the same list (names and figures only) when that section is on under Settings → Website.
+
 ## Player registration
 A tournament's Field tab has **Player registration**: open it and share the link (`register.html?k=…`). The page carries the
 organization's own crest, the date, course and schedule, the entry fee, the format in plain words with the points table, the handicap
