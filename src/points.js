@@ -91,7 +91,7 @@ function pointsPubYear(){ const y0=typeof siteYear==='function'?siteYear():Strin
 function pointsPub(){ if(!pointsOn()) return null; const y=pointsPubYear(), S=pointsStandings(y); if(!S.rows.length) return null;
   const evp=pointsOf(y).events.map(e=>n0(e.points)).filter(Boolean), lo=evp.length?Math.min(...evp):S.rules.play, hi=evp.length?Math.max(...evp):S.rules.play;
   return {year:y,top:S.top,cut:S.cut,qualified:S.qualified,rules:{play:S.rules.play,playMin:Math.min(lo,hi),playMax:Math.max(lo,hi),win:S.rules.win,meeting:S.rules.meeting,meetingGolf:S.rules.meetingGolf},note:S.rules.note,through:S.through,counted:{tournaments:S.counted.length,events:S.events,meetings:S.meetings},at:S.at,
-    rows:S.rows.map(r=>({rank:r.rank,rankTxt:r.rankTxt,name:r.name,tournaments:r.tournaments,wins:r.wins,meetings:r.meetings,points:r.points}))}; }
+    rows:S.rows.map(r=>({rank:r.rank,rankTxt:r.rankTxt,name:r.name,tournaments:r.tournaments,wins:r.wins,meetings:r.meetings,points:r.points,parts:r.parts.map(p=>({kind:p.kind,label:p.label,date:p.date||'',points:p.points,tournaments:p.tournaments||0,wins:p.wins||0}))}))}; }
 /* ---------- the Members page's tab ---------- */
 function pointsSegHTML(){ if(!pointsOn()) return ''; const R=pointsRules(); return `<div class="seg" id="mseg" style="margin-bottom:16px"><button type="button" data-mseg="members" class="${view.mseg==='points'?'':'on'}">Members</button><button type="button" data-mseg="points" class="${view.mseg==='points'?'on':''}">Top ${R.top}</button></div>`; }
 function wirePointsSeg(m){ m.querySelectorAll('[data-mseg]').forEach(b=>b.onclick=()=>{ view.mseg=b.dataset.mseg; render(); window.scrollTo(0,0); }); }
