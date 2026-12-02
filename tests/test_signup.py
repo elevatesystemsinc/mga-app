@@ -17,7 +17,7 @@ async def main():
     hub,herr=await open_hub(A,'mga'); await settled([hub])
     # --- 1. a 3-player Stableford tournament with places paid and a rule sheet; registration opened from the Field tab
     r=await hub.evaluate("""async()=>{ [['Pat','Quinn'],['Lee','Rivera'],['Sam','Osei'],['Kim','Takahashi']].forEach(([f,l])=>upsertMember(null,{first:f,last:l,email:'',status:'Active'},{noBill:true}));
-      const t=newTournament({season:Y(),name:'Turkey Shoot',startDate:'2026-11-21',days:1,teamSize:3,entryFee:50,hcpDiff:10}); t.venue='Pecan Course'; t.placesPaid=2; t.payoutNote='1st and 2nd net'; t.rules='Ten-shot rule applies\\nPlay it as it lies';
+      const t=newTournament({season:Y(),name:'Turkey Shoot',startDate:'2027-11-20',days:1,teamSize:3,entryFee:50,hcpDiff:10}); t.venue='Pecan Course'; t.placesPaid=2; t.payoutNote='1st and 2nd net'; t.rules='Ten-shot rule applies\\nPlay it as it lies';
       t.schedule=[{day:0,label:'',items:[{id:'s1',time:'9:00 AM',event:'Players meeting',notes:''},{id:'s2',time:'10:00 AM',event:'Shotgun start',notes:'Weather permitting'}]}];
       db.tournaments.push(t); persist(); view.tid=t.id; view.page='tournament'; view.ttab='field'; render();
       Object.assign(t.rounds[0],{game:'teamstable',format:'teamstable',count:2,scoring:'net',points:{stableford:{'-3':8,'-2':6,'-1':4,'0':2,'1':1,'2':0}}}); persist(); render();
@@ -34,7 +34,7 @@ async def main():
     ph=await M.new_page(); perr=[]; ph.on('pageerror',lambda e:perr.append(str(e)))
     await ph.goto(page('register.html')+'?k='+tok); await ph.wait_for_function("()=>!!D&&!!document.getElementById('enter')")
     txt=await ph.evaluate("()=>document.body.innerText")
-    for needle in ['Turkey Shoot','Saturday, November 21, 2026','Pecan Course','$50','3-player','Team Stableford (best 2 of 3)','Players meeting','Shotgun start','Weather permitting','best 2 of 3 net scores count','Albatross','90% of course handicap','Partner differential cap: 10 strokes','2 places paid','1st and 2nd net','Ten-shot rule applies','Play it as it lies','Nobody yet']:
+    for needle in ['Turkey Shoot','Saturday, November 20, 2027','Pecan Course','$50','3-player','Team Stableford (best 2 of 3)','Players meeting','Shotgun start','Weather permitting','best 2 of 3 net scores count','Albatross','90% of course handicap','Partner differential cap: 10 strokes','2 places paid','1st and 2nd net','Ten-shot rule applies','Play it as it lies','Nobody yet']:
       check('page shows: '+needle,needle in txt)
     check('page: header carries the organization, the Enter button waits',await ph.evaluate("()=>document.getElementById('hTitle').textContent")!='Registration' and await ph.evaluate("()=>document.getElementById('go').disabled"))
     # --- 3. me + a partner + "need help finding a third"

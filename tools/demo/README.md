@@ -32,3 +32,24 @@ TENANT=shadyvalley DEMO_EMAIL=demo@shadyvalleycc.com DEMO_PW=… SEED=tools/demo
 ```
 Before the first load: the `tenants` row, four empty `mga_hub` rows (club, mga, lga, czerviks) and the demo staff login in SQL (see
 CLAUDE.md §6). The portal's **Demo** button on the client record opens the hub with the guided walkthrough (`src/tour.js`).
+
+## Battle of the Nines — the nonprofit demo
+
+`botn.flagstickhub.com` is a 501(c)(3) that runs one day a year: 27 foursomes at Walnut Creek Country Club, then the gala that night.
+`seed_botn.js` is its own generator (the same approach, a nonprofit's shape): a directory of 274 donors, players, sponsor contacts and
+volunteers; 26 companies and 6 households in the CRM with their primary and billing contacts; the 12 users (board, committees, staff,
+volunteers, register PINs); the **2026 Battle, complete** — the sponsors by tier (the packages' seats in the field), a 108-player
+scramble with its scores and results, the 50/50 at lunch, the gala with 22 tables and 226 guests, 26 silent items with the bids from
+58 phones, 8 live lots sold from the stage, three raffles locked and drawn, the paddle raise, checkout with 77 payments and three still
+owing, the register's 214 tickets at the tent and the bar with the day closed — and the **2027 Battle in planning**: sponsors pledging
+(the packages' TBD seats in the field, the presenting sponsor's team named), registration open with five paid teams and two entries
+waiting, the first auction items and lots, two RSVPs on the event page. Plus the year's own lines and treasury (the grants and
+scholarships paid out in November), a closed post-event survey with 61 answers, five notices in the Communications hub, the calendar,
+and the website on.
+
+```
+cd tests && python3 ../tools/demo/run_seed.py --seed seed_botn.js --out ../tools/demo/seed-botn.json
+TENANT=botn DEMO_EMAIL=demo@battleofthenines.org DEMO_PW=… SEED=tools/demo/seed-botn.json python3 -I tools/demo/reseed_rest.py
+```
+The loader skips the tables this tenant has nothing for and loads the fundraising rows (`fund_share`, `fund_bidders`, `fund_bids`,
+`fund_rsvps`), the notices and the website. The demo login (`demo@battleofthenines.org`, a staff login) was made once in SQL on Dec 2, 2026.

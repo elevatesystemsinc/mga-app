@@ -1691,6 +1691,16 @@ admin})` in logins.js is what every Reset button calls (the hub's staff and boar
   row, the four empty `mga_hub` rows and the demo staff login (`auth.users` + `auth.identities` + `tenant_users`; the token columns
   must be `''`, not null, or GoTrue answers "Database error querying schema") are made once in SQL; Bushwood's `payment_accounts` row
   was copied so the Deluxe sandbox works there too. The Caddyshack cast stays; only the club's own names change.
+- **The nonprofit demo, seeded (Dec 2, 2026; the owner: "build in demo seed data for battle of the nines. They are a non profit charity. make it fit
+  accordingly"):** `tools/demo/seed_botn.js` is the `botn` tenant's own generator — a charity's year, not a club's: the 2026 Battle complete (sponsors
+  by tier with the packages' seats in the field, a 108-player scramble scored on the captains' cards, the 50/50 at lunch, the gala with 22 tables,
+  silent bids from 58 phones as `fund_bidders` / `fund_bids` rows, lots sold, raffles locked and drawn, the paddle raise, checkout, the tent's
+  register with the day closed), the 2027 Battle in planning (sponsors pledging, TBD seats, registration open with entries waiting, RSVPs on the
+  page), the CRM (companies, households, contacts with roles), the Users list with PINs, the organization's lines and treasury (the grants paid
+  out), a closed survey, five notices, the calendar and the website. `run_seed.py --seed seed_botn.js --out seed-botn.json`, then `reseed_rest.py`
+  with `TENANT=botn DEMO_EMAIL=demo@battleofthenines.org` — the loader now takes whatever keys a seed carries and loads the fund tables, notices and
+  `org_sites` too. The demo staff login was made in SQL that day (the Shady Valley recipe). Found seeding it: the Field tab threw on a short team
+  whenever the tournament also had field questions (`ansLine` on an empty seat — fixed in ui.js).
 - **The demo tenant (Nov 2026):** `bushwood.flagstickhub.com` — Bushwood Country Club, a private club seeded with six months of
   activity across every module for presentations (`tools/demo/`: the generator runs inside the hub in local mode, the loader
   goes through the REST API as the demo staff login). Re-seed it from there rather than by hand. Found while seeding: group

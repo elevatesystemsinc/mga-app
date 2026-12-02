@@ -531,7 +531,7 @@ function tField(el,t){
   const paid=t.field.filter(p=>p.paid).length, skins=t.field.filter(p=>p.skins).length;
   const cols=`grid-template-columns:80px repeat(${size},minmax(0,1fr)) 120px 40px`;
   const rs=fieldRSVP(t), qs=t.fieldQuestions||[];
-  const ansLine=p=>qs.filter(q=>yes((p.answers||{})[q.key])).map(q=>q.short||qShort(q.label)).join(' · ');
+  const ansLine=p=>p?qs.filter(q=>yes((p.answers||{})[q.key])).map(q=>q.short||qShort(q.label)).join(' · '):'';   // an open seat on a short team has no entry (it threw whenever the tournament also had field questions)
   const nInact=t.field.filter(p=>{const m=memberById(p.memberId);return m&&m.status==='Inactive';}).length;
   const seats=fieldSeats(t), tbdOn=tbdSeatsOn(t)&&size>1, nTbd=seats-t.field.filter(p=>!p.tbd).length;
   el.innerHTML=`<div class="grid g4">${kpi('Players in field',String(seats),(size>1?`${nums.length} team${nums.length===1?'':'s'} of ${size}`:'individual')+(nTbd?` · ${seats-nTbd} named · ${nTbd} TBD`:'')+(nInact?` · ${nInact} not active`:''))}${kpi('Entry fee',fmt(t.entryFee),'per player')}${kpi('Entry fees paid',String(paid),`of ${t.field.length} · ${fmt(paid*n0(t.entryFee))} collected`)}${rs.headcount!=null?kpi('Dinner headcount',String(rs.headcount),`${rs.dinner} players${rs.guests!=null?' + '+rs.guests+' plus-ones':''}`):kpi('Skins entered',String(skins),n0(t.skinsFee)?'× '+fmt(t.skinsFee):'no skins fee set')}</div>
