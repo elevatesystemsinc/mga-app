@@ -112,7 +112,7 @@ async def main():
     doc=next(x for x in fdb._rows('org_sites') if x['org']=='mga')['doc']
     pg3=await M.new_page(); await pg3.goto(page('index.html')+'?org=mga&tenant=wccc&site=1#top'); await pg3.wait_for_function("()=>!!document.querySelector('#top .st-phead h1')",timeout=15000); await pg3.wait_for_timeout(300)
     r=await pg3.evaluate("()=>({h1:document.querySelector('#top .st-phead h1').textContent, lede:document.querySelector('#top .st-lede').textContent, season:document.querySelector('#season .st-phead h1').textContent})")
-    bad+=check('the website set to 2027 keeps the 2026 standings: "The 2026 Top 10", earned in 2026, for the 2027 Top 10; the Season tab is 2027',doc['year']=='2027' and doc['points']['year']=='2026' and r['h1']=='The 2026 Top 10' and 'earned points in 2026' in r['lede'] and 'for the 2027 Top 10' in r['lede'] and '2027' in r['season'],(doc['year'],doc['points']['year'],r))
+    bad+=check('the website set to 2027 keeps the 2026 standings: "The 2026 Top 10", earned in 2026, for the 2026 Top 10 Tournament; the Season tab is 2027',doc['year']=='2027' and doc['points']['year']=='2026' and r['h1']=='The 2026 Top 10' and 'earned points in 2026' in r['lede'] and 'for the 2026 Top 10 Tournament' in r['lede'] and '2027' in r['season'],(doc['year'],doc['points']['year'],r))
     await p1.evaluate("()=>{ db.site=Object.assign({},db.site,{year:''}); persist(); SITE_SIG=null; }")
     # off
     await p1.evaluate("()=>{ document.getElementById('stSecTop').checked=false; document.getElementById('stSave').click(); }"); await p1.wait_for_timeout(2200)
