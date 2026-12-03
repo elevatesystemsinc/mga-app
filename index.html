@@ -1929,7 +1929,7 @@ function vMembers(m){
     const mid=np?`<span class="muted trunc">${esc(x.city||'')}</span><span class="muted">${x.joined?esc(String(x.joined).slice(0,4)):''}</span>`:simple?`<span class="muted">${esc(x.memberNo||'')}</span><span class="muted">${esc(x.ghin||'')}</span>`:`<span>${br.map(r=>`<span class="chip navy">${esc(r)}</span>`).join(' ')}</span><span><span class="chip ${du[1]}">${du[0]}</span></span>`;
     return `<div class="tr num click" data-m="${x.id}" style="${cols}"><span class="av">${initials(x)}</span><div class="cell2"><b class="trunc">${esc(memberName(x))}</b>${typeof isSubAccount==='function'&&isSubAccount(x)?`<small class="trunc">${esc(familyLabel(x))}</small>`:''}${x.company&&companyName(x.company)?`<small class="trunc">${esc([companyName(x.company),x.title].filter(Boolean).join(' · '))}</small>`:!simple&&(x.ghin||x.memberNo)?`<small>${x.ghin?'GHIN '+esc(x.ghin):'#'+esc(x.memberNo)}</small>`:''}</div><span class="trunc muted">${esc(x.email||'')}</span><span class="muted">${esc(x.phone||'')}</span><span>${esc(x.hcp??'')}</span>${mid}<span><span class="chip ${x.status==='Inactive'?'':'ok'}">${esc(x.status||'Active')}</span></span><span class="ib">${I.edit}</span></div>`; };
   m.innerHTML=head(np?'Contacts':club?'Directory':'Members',np?`Everyone ${esc(CLUB.name||CLUB_META.name)} knows — donors, guests, sponsors’ people and players. Event guest lists and tournament fields are picked from here; nobody is a “member”.`:club?`Every member of ${esc(CLUB.name||CLUB_META.name)}. Associations and small groups pick their members from this list.`:`Everyone in the ${esc(short)}. Board seats and tournament fields are picked from this list.`,
-      (simple?'':btn('Dues settings','mDues','')+btn('Bill dues','mBill',''))+(KEYMODE||SCOPED?'':btn(np?'Import a list':club?'Import club roster':'Import member list','mCsv','',I.down))+btn(np?'Add a person':'Add member','mAdd','pri',I.plus))+`
+      (simple?'':btn('Dues settings','mDues','')+btn('Bill dues','mBill',''))+(KEYMODE||SCOPED?'':(club&&!np?btn('Update indexes','mHcp','',I.down):'')+btn(np?'Import a list':club?'Import club roster':'Import member list','mCsv','',I.down))+btn(np?'Add a person':'Add member','mAdd','pri',I.plus))+`
   ${typeof pointsSegHTML==='function'?pointsSegHTML():''}${typeof regCard==='function'?regCard():''}
   <div class="toolbar"><div class="search">${I.search}<input class="inp" id="mq" placeholder="${np?'Search name, email, phone or city':'Search name, email, phone, member # or GHIN'}" value="${esc(view.mq)}" aria-label="Search members"></div>
     <div class="seg">${filters.map(x=>`<button class="${f===x?'on':''}" data-mf="${x}">${x}</button>`).join('')}</div>
@@ -1940,7 +1940,7 @@ function vMembers(m){
   const qi=$('mq'); qi.oninput=()=>{ view.mq=qi.value; const pos=qi.selectionStart; render(); const n=$('mq'); n.focus(); n.setSelectionRange(pos,pos); };
   m.querySelectorAll('[data-mf]').forEach(b=>b.onclick=()=>{view.mfilter=b.dataset.mf;render();});
   m.querySelectorAll('[data-m]').forEach(r=>r.onclick=()=>editMember(memberById(r.dataset.m)));
-  $('mAdd').onclick=()=>editMember(null); const md=$('mDues'); if(md) md.onclick=editDues; const mb=$('mBill'); if(mb) mb.onclick=billDues; const mc=$('mCsv'); if(mc) mc.onclick=importRoster;
+  $('mAdd').onclick=()=>editMember(null); const md=$('mDues'); if(md) md.onclick=editDues; const mb=$('mBill'); if(mb) mb.onclick=billDues; const mc=$('mCsv'); if(mc) mc.onclick=importRoster; const mh=$('mHcp'); if(mh) mh.onclick=updateIndexes;
   if(typeof wireRegCard==='function'){ wireRegCard(m); regSync(); }
   if(typeof wirePointsSeg==='function') wirePointsSeg(m);
 }
@@ -2229,6 +2229,56 @@ function previewRoster(res,fname){
       if(inact) plan.missing.forEach(x=>upsertMember(x.id,{status:'Inactive'}));
       db.rosterImportedAt=new Date().toISOString(); db.rosterFile=fname;
       toast(`${plan.add.length+asNew} added${plan.join.length?` · ${plan.join.length} joined`:''} · ${plan.update.length+plan.conflict.length-asNew} updated${inact?` · ${plan.missing.length} marked inactive`:''}`,()=>{ memberRestore(before); persist(); render(); });
+    }});
+}
+/* ---------- Update indexes only (the club Directory) ----------
+   The owner, Dec 3, 2026: "a button on the club directory side… to update indexes only. The system's going to start managing its
+   own information, so this should be an index update only. It shouldn't try to overwrite addresses and birthdays." The file is any
+   spreadsheet with names and an Index / Handicap column (the Golf Genius golfer export, a GHIN export); people are matched the
+   same way as the roster import; only hcp / hcpAt change. Nobody is added, nothing else is read. */
+function updateIndexes(){
+  openDrawer({kicker:'Directory',title:'Update handicap indexes',
+    body:`<p style="margin:0">Upload a spreadsheet (<b>.xlsx</b> or <b>.csv</b>) with names and a <b>Handicap Index</b> column — the Golf Genius golfer export or a GHIN export.</p>
+      <p class="hint">Only the handicap index is read and only the handicap index changes. People are matched by member number, Golf Genius ID, GHIN, e-mail, then name. Addresses, phones, birthdays, e-mails and everything else in the file are ignored; nobody is added or removed. You’ll see a preview before anything is saved.</p>
+      <input type="file" id="hcpF" accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" class="inp" style="padding-top:8px"><p class="hint" id="hcpMsg" aria-live="polite"></p>`,
+    wire:r=>{ r.querySelector('#hcpF').onchange=async e=>{ const f=e.target.files[0]; if(!f) return; const msg=r.querySelector('#hcpMsg'); msg.style.color=''; msg.textContent='Reading '+f.name+'…';
+      try{ const res=mapRoster(await readRosterFile(f)); if(!res.columns.includes('hcp')) throw new Error('No Handicap Index column found (a column headed Index, Handicap Index, HCP or HI)');
+        if(!res.people.length) throw new Error('No people found under the header row');
+        closeDrawer(); previewIndexes(res,f.name); }
+      catch(err){ msg.style.color='var(--neg)'; msg.textContent=err.message||'Couldn’t read that file'; } }; }});
+}
+function planIndexes(people,fileDate){
+  const used=new Set(), plan={change:[],same:[],older:[],blank:[],unmatched:[]};
+  const norm=v=>{ const n=parseIndex(v); return n==null?'':(n<0?'+'+Math.abs(n).toFixed(1):n.toFixed(1)); };
+  for(const p of people){
+    const r=matchPerson(p,used); if(!r){ plan.unmatched.push(p); continue; }
+    const m=r.m; used.add(m.id);
+    const to=norm(p.hcp); if(!to){ plan.blank.push({m,p}); continue; }
+    const from=norm(m.hcp);
+    if(from===to){ plan.same.push({m,p,to}); continue; }
+    if(m.hcpAt&&fileDate<m.hcpAt){ plan.older.push({m,p,from,to}); continue; }
+    plan.change.push({m,p,from,to,how:r.how});
+  }
+  return plan;
+}
+function previewIndexes(res,fname){
+  const plan=planIndexes(res.people,res.fileDate), SHOW=10;
+  const li=(t,sub)=>`<div class="mr" style="grid-template-columns:minmax(0,1fr)"><div class="cell2"><b>${t}</b>${sub?`<small>${sub}</small>`:''}</div></div>`;
+  const more=(n,shown)=>n>shown?`<div class="mr"><span class="muted">+ ${n-shown} more</span></div>`:'';
+  const kp=[['Updated',plan.change.length],['No change',plan.same.length],['Not matched',plan.unmatched.length]].concat(plan.older.length?[['Newer in the hub',plan.older.length]]:[]);
+  const when=new Date(res.fileDate);
+  openDrawer({kicker:'Update indexes · '+fname,title:'Review index update',saveLabel:`Update ${plan.change.length} ${plan.change.length===1?'index':'indexes'}`,
+    body:`<div class="grid g3" style="gap:10px">${kp.map(([l,v])=>`<div class="card pad kpi" style="padding:14px"><span class="lbl">${l}</span><span class="v num" style="font-size:30px">${v}</span></div>`).join('')}</div>
+      <p class="hint">${res.people.length} people read from the file${res.skippedGuests?` · ${res.skippedGuests} guests skipped`:''}${plan.blank.length?` · ${plan.blank.length} with no index in the file (left as they are)`:''}. Index date: ${when.toLocaleDateString()}. Only the handicap index changes — nothing else in the directory is touched.</p>
+      ${plan.change.length?`<div class="fld"><span class="lbl">Index changes</span><div class="mini">${plan.change.slice(0,SHOW).map(u=>li(esc(memberName(u.m)),(u.from?esc(u.from)+' → ':'')+esc(u.to)+(u.how==='name'?' · matched by name':''))).join('')}${more(plan.change.length,SHOW)}</div></div>`:''}
+      ${plan.older.length?`<div class="fld"><span class="lbl">Skipped — the hub’s index is newer than this file</span><div class="mini">${plan.older.slice(0,SHOW).map(u=>li(esc(memberName(u.m)),esc(u.from)+' in the hub · '+esc(u.to)+' in the file')).join('')}${more(plan.older.length,SHOW)}</div></div>`:''}
+      ${plan.unmatched.length?`<div class="fld"><span class="lbl">Not in the directory (left out)</span><div class="mini">${plan.unmatched.slice(0,SHOW).map(p=>li(esc(p.first+' '+p.last),esc([p.ggId&&'GG '+p.ggId,p.ghin&&'GHIN '+p.ghin,p.hcp&&'Index '+p.hcp].filter(Boolean).join(' · ')))).join('')}${more(plan.unmatched.length,SHOW)}</div><p class="hint">Add them from the roster import if they belong in the directory.</p></div>`:''}`,
+    save:()=>{
+      if(!plan.change.length){ toast('Nothing to change — every index already matches this file'); return; }
+      const before=memberSnapshot();
+      plan.change.forEach(u=>upsertMember(u.m.id,{hcp:u.to,hcpAt:res.fileDate}));
+      db.hcpUpdatedAt=new Date().toISOString(); db.hcpFile=fname;
+      toast(`${plan.change.length} ${plan.change.length===1?'index':'indexes'} updated`,()=>{ memberRestore(before); persist(); render(); });
     }});
 }
 function parseCSV(txt){ const rows=[]; let row=[],cur='',q=false;
@@ -12343,7 +12393,7 @@ if(tourWanted()) setInterval(tourAuto,500);
    page counts, and a reload is tried once per build — if the page that comes back is still the old one, the CDN
    hasn't caught up; wait a while before trying that build again. */
 (function(){
-  const ME='20261203165056', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
+  const ME='20261203171944', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
   const typing=()=>{ const a=document.activeElement; return a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value&&a.type!=='search'; };
   const safe=()=>!typing()&&(typeof window.__canReload!=='function'||window.__canReload());
   const tried=()=>{ try{ const [b,t]=(sessionStorage.getItem(KEY)||'').split('|'); return b?{build:b,at:+t||0}:null; }catch(_){ return null; } };

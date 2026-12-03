@@ -979,6 +979,17 @@ tile); a tournament whose rounds carry `onlyQ` pays its points **per session** a
 morning and the afternoon 20 each). Not built: the MGA Match Play brackets (solo and team) — the owner asked for a bracket system with
 registrations for both, as tabs on the tournament page; design to be talked through first.
 
+### Update indexes only — the club Directory (Dec 3, 2026)
+The owner: "a button on the club directory side… to update indexes only. The system's going to start managing its own information,
+so this should be an index update only. It shouldn't try to overwrite addresses and birthdays." Directory → **Update indexes** (`mHcp`,
+club hub only, never an admin link or a scoped login) → `updateIndexes()` (ui.js): any spreadsheet with names and an Index / Handicap
+column (`mapRoster` + `readRosterFile`, the same reader as the roster import; refused without an index column) → `planIndexes` matches
+each row through `matchPerson` (member number → Golf Genius ID → GHIN → e-mail → name) and compares the normalised index (`parseIndex`,
+one decimal, plus handicaps as "+1.2"): change · same · older (the hub's `hcpAt` is newer than the file) · blank · unmatched → `previewIndexes`
+(KPIs, the changes with from → to, the skipped and the unmatched) → Save writes **only `hcp` and `hcpAt`** through `upsertMember`, nobody
+is added or removed, every other column in the file is ignored; undo through `memberSnapshot`; `db.hcpUpdatedAt` / `db.hcpFile`.
+The roster import still updates everything — it is for a club software export, not the weekly index run.
+
 ### Contacts — the CRM layer (`crm.js`, `crm-setup.sql`, `tests/test_crm.py`)
 **The nonprofit pass (Nov 20; the owner: "a company that sponsors the event has a billing lady or an HR director who is the primary point of
 contact… but also four golfers playing with them as part of their sponsorship level… an individual becomes a sponsor, not tied to a company…
