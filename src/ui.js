@@ -426,11 +426,12 @@ function editTournament(t){
       field('Open seats on a team','eTbd',tbdSeatsOn(t)?'tbd':'open',{type:'select',options:[['tbd','Count as TBD players — teams are sold whole (sponsor packages)'],['open','Open — the shop pairs singles and the registration page fills them']],hint:'TBD: every seat of every team is a player in the field and the budget, named or not. Open: a short team is still looking for players.'})+
       field('Partner handicap differential cap','eDiff',t.hcpDiff||0,{type:'select',options:[[0,'Off'],[8,'8 strokes'],[10,'10 strokes'],[12,'12 strokes']],hint:'The higher partner’s index is pulled down to the lower index + cap before course handicaps are worked out.'})+
       pair(field('Places paid','ePlaces',t.placesPaid||0,{type:'number',hint:'How many places pay out.'}),field('How it pays','ePayHow',t.payoutNote||'',{ph:'e.g. 1st and 2nd net, per flight'}))+
+      field('Sign-up questions','eQs',(t.fieldQuestions||[]).map(q=>q.label).join('\n'),{type:'textarea',hint:'One question per line, answered yes / no by each player on the registration page and kept on the field (e.g. "Playing the morning blind draw?"). A round can be limited to the players who said yes.'})+
       (typeof pointsOn==='function'&&pointsOn()?field('Season points',"ePoints",t.points==null?'':t.points,{type:'number',ph:String(pointsRules().play),hint:`What playing this tournament is worth toward the Top ${pointsRules().top}. Blank = the rule's ${pointsRules().play}; a major pays more; 0 = not a points event (the Top ${pointsRules().top} itself).`}):'')+field('Rule sheet','eRules',t.rules||'',{type:'textarea',hint:'One rule per line. The registration page shows these with the format, the handicap rules and the payouts.'})+
       featuresHTML('ef',tFeatures(t))+field('Golf Genius event','eGG',t.ggEvent)+field('Notes','eNotes',t.notes,{type:'textarea'}),
     wire:r=>{ wireSeg(r,'eDays'); wireCourseSelect(r.querySelector('#eCourse')); },
     save:()=>{ Object.assign(t,{name:fv('eName')||t.name,days:+$('eDays').dataset.val||t.days,startDate:fv('eStart'),venue:fv('eVenue'),course:fv('eCourse')||t.course||'',entryFee:fnum('eFee'),skinsFee:fnum('eSkins'),
-      plannedPlayers:fnum('ePlayers'),budgetBasis:fv('eBasis'),teamSize:+fv('eTeam'),status:fv('eStatus'),goal:fnum('eGoal'),ggEvent:fv('eGG'),notes:fv('eNotes'),features:readFeatures('ef'),hcpDiff:+fv('eDiff')||0,placesPaid:fnum('ePlaces'),payoutNote:fv('ePayHow'),rules:fv('eRules'),tbdSeats:fv('eTbd')==='tbd'}); if($('ePoints')) t.points=fv('ePoints')===''?null:fnum('ePoints'); if(isClub()&&/^\d{4}-/.test(t.startDate)) t.season=t.startDate.slice(0,4); toast('Saved'); },
+      plannedPlayers:fnum('ePlayers'),budgetBasis:fv('eBasis'),teamSize:+fv('eTeam'),status:fv('eStatus'),goal:fnum('eGoal'),ggEvent:fv('eGG'),notes:fv('eNotes'),features:readFeatures('ef'),hcpDiff:+fv('eDiff')||0,placesPaid:fnum('ePlaces'),payoutNote:fv('ePayHow'),rules:fv('eRules'),tbdSeats:fv('eTbd')==='tbd'}); if($('ePoints')) t.points=fv('ePoints')===''?null:fnum('ePoints'); setFieldQuestions(t,fv('eQs')); if(isClub()&&/^\d{4}-/.test(t.startDate)) t.season=t.startDate.slice(0,4); toast('Saved'); },
     del:()=>{ if(!confirm(`Delete ${t.name} and everything in it?`)) return false; const i=db.tournaments.indexOf(t), copy=clone(t);
       db.tournaments.splice(i,1); view.page='tournaments'; toast('Tournament deleted',()=>{db.tournaments.splice(i,0,copy);persist();render();}); },delLabel:'Delete tournament'});
 }
@@ -838,6 +839,9 @@ function qKind(label){ const l=label.toLowerCase(); return /plus ?1|plus one|\+ 
 function qShort(label){ const k=qKind(label); if(k==='plus1') return '+1'; if(k==='dinner') return 'Dinner'; if(k==='par3') return 'Par 3';
   const s=label.replace(/^(are|will|do|did|would) you\s+/i,'').replace(/\?\s*$/,'').trim(); return s.length>18?s.slice(0,17)+'…':s; }
 const yes=v=>/^(y|yes|true|1|x)$/i.test(String(v||'').trim());
+/* the sign-up questions typed in Tournament details: one per line; a question already there keeps its key (and the answers on the field) */
+function setFieldQuestions(t,text){ const labels=String(text||'').split('\n').map(x=>x.trim()).filter(Boolean), old=new Map((t.fieldQuestions||[]).map(q=>[q.label,q]));
+  t.fieldQuestions=labels.map(l=>old.get(l)||{key:uid(),label:l,short:qShort(l),kind:qKind(l)}); }
 function fieldRSVP(t){
   const qs=t.fieldQuestions||[], d=qs.find(q=>q.kind==='dinner'), p1=qs.find(q=>q.kind==='plus1'), p3=qs.find(q=>q.kind==='par3');
   const cnt=q=>q?t.field.filter(p=>yes((p.answers||{})[q.key])).length:null;

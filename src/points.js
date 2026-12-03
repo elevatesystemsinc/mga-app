@@ -77,7 +77,10 @@ function pointsStandings(y){ y=String(y||Y()); const R=pointsRules(), P=pointsOf
   const through=P.through||'', counted=[];
   (typeof seasonTournaments==='function'?seasonTournaments(y):[]).forEach(t=>{ const d=t.startDate||''; if(!d||d>today||(through&&d<=through)||/cancel/i.test(t.status||'')) return;
     const ids=[...new Set((t.field||[]).filter(p=>p.memberId&&!p.tbd).map(p=>p.memberId))]; if(!ids.length) return; const tp=tournamentPoints(t,R); if(!tp) return; counted.push({id:t.id,name:t.name,date:d,players:ids.length,points:tp});
-    ids.forEach(id=>add(rowOf(id,''),{kind:'tournament',label:t.name,date:d,points:tp,tournaments:1}));
+    const sessions=(t.rounds||[]).filter(r=>r.onlyQ&&(t.fieldQuestions||[]).some(q=>q.key===r.onlyQ));   // a tournament of sessions (Stag Day's morning and afternoon): each session a player signed up for pays
+    ids.forEach(id=>{ if(!sessions.length){ add(rowOf(id,''),{kind:'tournament',label:t.name,date:d,points:tp,tournaments:1}); return; }
+      const fp=(t.field||[]).find(p=>p.memberId===id), inS=sessions.filter(r=>fp&&/^(y|yes|true|1|x)$/i.test(String((fp.answers||{})[r.onlyQ]||'').trim()));
+      inS.forEach(r=>add(rowOf(id,''),{kind:'tournament',label:t.name+(r.name?' · '+r.name:''),date:d,points:tp,tournaments:1})); });
     if(R.win||true){ let Rz=null; try{ Rz=typeof tournamentResults==='function'?tournamentResults(t,'net'):null; }catch(_){ Rz=null; }
       if(Rz&&Rz.final){ const won=new Set(); Rz.list.filter(u=>u.pos===1).forEach(u=>{ if(u.isTeam) (t.field||[]).filter(p=>p.memberId&&'T'+(p.team||0)===u.key).forEach(p=>won.add(p.memberId)); else if(u.key&&ids.includes(u.key)) won.add(u.key); });
         won.forEach(id=>add(rowOf(id,''),{kind:'win',label:`Won ${t.name}`,date:d,points:R.win,wins:1})); } } });

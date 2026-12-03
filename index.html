@@ -1626,11 +1626,12 @@ function editTournament(t){
       field('Open seats on a team','eTbd',tbdSeatsOn(t)?'tbd':'open',{type:'select',options:[['tbd','Count as TBD players — teams are sold whole (sponsor packages)'],['open','Open — the shop pairs singles and the registration page fills them']],hint:'TBD: every seat of every team is a player in the field and the budget, named or not. Open: a short team is still looking for players.'})+
       field('Partner handicap differential cap','eDiff',t.hcpDiff||0,{type:'select',options:[[0,'Off'],[8,'8 strokes'],[10,'10 strokes'],[12,'12 strokes']],hint:'The higher partner’s index is pulled down to the lower index + cap before course handicaps are worked out.'})+
       pair(field('Places paid','ePlaces',t.placesPaid||0,{type:'number',hint:'How many places pay out.'}),field('How it pays','ePayHow',t.payoutNote||'',{ph:'e.g. 1st and 2nd net, per flight'}))+
+      field('Sign-up questions','eQs',(t.fieldQuestions||[]).map(q=>q.label).join('\n'),{type:'textarea',hint:'One question per line, answered yes / no by each player on the registration page and kept on the field (e.g. "Playing the morning blind draw?"). A round can be limited to the players who said yes.'})+
       (typeof pointsOn==='function'&&pointsOn()?field('Season points',"ePoints",t.points==null?'':t.points,{type:'number',ph:String(pointsRules().play),hint:`What playing this tournament is worth toward the Top ${pointsRules().top}. Blank = the rule's ${pointsRules().play}; a major pays more; 0 = not a points event (the Top ${pointsRules().top} itself).`}):'')+field('Rule sheet','eRules',t.rules||'',{type:'textarea',hint:'One rule per line. The registration page shows these with the format, the handicap rules and the payouts.'})+
       featuresHTML('ef',tFeatures(t))+field('Golf Genius event','eGG',t.ggEvent)+field('Notes','eNotes',t.notes,{type:'textarea'}),
     wire:r=>{ wireSeg(r,'eDays'); wireCourseSelect(r.querySelector('#eCourse')); },
     save:()=>{ Object.assign(t,{name:fv('eName')||t.name,days:+$('eDays').dataset.val||t.days,startDate:fv('eStart'),venue:fv('eVenue'),course:fv('eCourse')||t.course||'',entryFee:fnum('eFee'),skinsFee:fnum('eSkins'),
-      plannedPlayers:fnum('ePlayers'),budgetBasis:fv('eBasis'),teamSize:+fv('eTeam'),status:fv('eStatus'),goal:fnum('eGoal'),ggEvent:fv('eGG'),notes:fv('eNotes'),features:readFeatures('ef'),hcpDiff:+fv('eDiff')||0,placesPaid:fnum('ePlaces'),payoutNote:fv('ePayHow'),rules:fv('eRules'),tbdSeats:fv('eTbd')==='tbd'}); if($('ePoints')) t.points=fv('ePoints')===''?null:fnum('ePoints'); if(isClub()&&/^\d{4}-/.test(t.startDate)) t.season=t.startDate.slice(0,4); toast('Saved'); },
+      plannedPlayers:fnum('ePlayers'),budgetBasis:fv('eBasis'),teamSize:+fv('eTeam'),status:fv('eStatus'),goal:fnum('eGoal'),ggEvent:fv('eGG'),notes:fv('eNotes'),features:readFeatures('ef'),hcpDiff:+fv('eDiff')||0,placesPaid:fnum('ePlaces'),payoutNote:fv('ePayHow'),rules:fv('eRules'),tbdSeats:fv('eTbd')==='tbd'}); if($('ePoints')) t.points=fv('ePoints')===''?null:fnum('ePoints'); setFieldQuestions(t,fv('eQs')); if(isClub()&&/^\d{4}-/.test(t.startDate)) t.season=t.startDate.slice(0,4); toast('Saved'); },
     del:()=>{ if(!confirm(`Delete ${t.name} and everything in it?`)) return false; const i=db.tournaments.indexOf(t), copy=clone(t);
       db.tournaments.splice(i,1); view.page='tournaments'; toast('Tournament deleted',()=>{db.tournaments.splice(i,0,copy);persist();render();}); },delLabel:'Delete tournament'});
 }
@@ -2038,6 +2039,9 @@ function qKind(label){ const l=label.toLowerCase(); return /plus ?1|plus one|\+ 
 function qShort(label){ const k=qKind(label); if(k==='plus1') return '+1'; if(k==='dinner') return 'Dinner'; if(k==='par3') return 'Par 3';
   const s=label.replace(/^(are|will|do|did|would) you\s+/i,'').replace(/\?\s*$/,'').trim(); return s.length>18?s.slice(0,17)+'…':s; }
 const yes=v=>/^(y|yes|true|1|x)$/i.test(String(v||'').trim());
+/* the sign-up questions typed in Tournament details: one per line; a question already there keeps its key (and the answers on the field) */
+function setFieldQuestions(t,text){ const labels=String(text||'').split('\n').map(x=>x.trim()).filter(Boolean), old=new Map((t.fieldQuestions||[]).map(q=>[q.label,q]));
+  t.fieldQuestions=labels.map(l=>old.get(l)||{key:uid(),label:l,short:qShort(l),kind:qKind(l)}); }
 function fieldRSVP(t){
   const qs=t.fieldQuestions||[], d=qs.find(q=>q.kind==='dinner'), p1=qs.find(q=>q.kind==='plus1'), p3=qs.find(q=>q.kind==='par3');
   const cnt=q=>q?t.field.filter(p=>yes((p.answers||{})[q.key])).length:null;
@@ -11258,7 +11262,7 @@ function tRounds(el,t){
   const R=tournamentResults(t,t.resultsBasis||'net');
   rs.forEach(r=>{ const ev=roundEvent(r); if(ev&&CLOUD&&sessionOK&&!golfScores[ev.id]) setTimeout(()=>loadScores(ev),0); publishIfChanged(ev); });
   const rrow=r=>{ const ev=roundEvent(r), n=ev?evPlayers(ev).length:0;
-    return `<div class="tr click" data-rnd="${r.id}" style="grid-template-columns:110px minmax(0,1.6fr) minmax(0,1fr) 120px 40px"><span><b>${esc(dayLabel(t,r.day).split(' · ')[0])}</b><br><small class="muted">${esc(dayShort(t,r.day))}</small></span><div class="cell2"><b class="trunc">${esc(roundLabel(t,r))}</b><small>${esc(formatSummary(r))} · ${r.scoring==='net'?'net':'gross'}</small></div>
+    return `<div class="tr click" data-rnd="${r.id}" style="grid-template-columns:110px minmax(0,1.6fr) minmax(0,1fr) 120px 40px"><span><b>${esc(dayLabel(t,r.day).split(' · ')[0])}</b><br><small class="muted">${esc(dayShort(t,r.day))}</small></span><div class="cell2"><b class="trunc">${esc(roundLabel(t,r))}</b><small>${esc(formatSummary(r))} · ${r.scoring==='net'?'net':'gross'}${r.onlyQ&&(t.fieldQuestions||[]).some(q=>q.key===r.onlyQ)?' · '+esc((t.fieldQuestions||[]).find(q=>q.key===r.onlyQ).short||qShort((t.fieldQuestions||[]).find(q=>q.key===r.onlyQ).label))+' players only':''}</small></div>
       <span class="muted" style="font-size:13px">${ev?`${n} players · ${ev.groups.length} groups${ev.flights&&ev.flights.count?' · '+ev.flights.count+' flights':''}`:'Building the scoring event…'}</span><span>${ev?evStatusChip(ev):'<span class="chip">Building…</span>'}</span><span class="ib">${I.edit}</span></div>`; };
   const firstDay=rs.length?Math.min(...rs.map(x=>x.day)):0;
   const act=r=>{ const ev=roundEvent(r); if(!ev) return ''; const first=rs.find(x=>roundEvent(x)&&x!==r), earlier=rs.some(x=>x.day<r.day&&roundEvent(x)), hasF=t.flights&&t.flights.count;
@@ -11306,6 +11310,7 @@ function editRound(t,r){
        <div id="rdSplit" style="display:${cur.format==='split'?'grid':'none'};grid-template-columns:repeat(2,minmax(0,1fr));gap:12px">${field('Front nine (1–9)','rdFr',cur.front,{type:'select',options:TEAM_FORMATS.map(f=>[f,FORMAT_LABEL[f]])})}${field('Back nine (10–18)','rdBk',cur.back,{type:'select',options:TEAM_FORMATS.map(f=>[f,FORMAT_LABEL[f]])})}</div>
        <div id="rdTeam" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px">${field('Team size','rdTS',cur.teamSize||ts,{type:'select',options:[2,3,4,5,6].map(n=>[n,n+' players'])})}${field('Balls that count','rdCnt',cur.count||1,{type:'select',options:[1,2,3,4,5].map(n=>[n,'Best '+n])})}</div>
        <p class="hint" id="rdHint"></p><div id="rdPts"></div>`+field('Scored','rdSc',cur.scoring||'net',{type:'select',options:[['net','Net (handicaps)'],['gross','Gross']]})+noPar3Box('rdNP3',cur.noPar3)+
+      ((t.fieldQuestions||[]).length?field('Who plays this round','rdQ',cur.onlyQ||'',{type:'select',options:[['','Everyone in the field']].concat((t.fieldQuestions||[]).map(q=>[q.key,'Those who said yes to: '+q.label])),hint:'A morning and an afternoon session can be two rounds of one tournament, each for the players who signed up for it.'}):'')+
       (ev?`<p class="hint">Changes apply to its scoring event too (${esc(ev.name)}). Allowances are edited on the event.</p>`:`<p class="hint">${ts>=2?`Teams come from the field (${ts} players).`:'An individual tournament: team formats form teams in the groups.'}</p>`),
     wire:x=>{ const PT=clone(cur.points||{}); x._pts=PT; const upd=()=>{ const C=catalogById(x.querySelector('#rdF').value)||catalogById('stroke'), f=C.engine.format, sizes=C.sizes||null, team=!!sizes||f==='split'; x.querySelector('#rdSplit').style.display=f==='split'?'grid':'none'; x.querySelector('#rdTeam').style.display=team?'grid':'none';
         const tsSel=x.querySelector('#rdTS'); [...tsSel.options].forEach(o=>{ o.hidden=sizes?!sizes.includes(+o.value):false; });
@@ -11315,7 +11320,7 @@ function editRound(t,r){
         const pe=x.querySelector('#rdPts'); if(!POINT_FORMATS.includes(f)){ pe.innerHTML=''; delete pe.dataset.f; } else if(pe.dataset.f!==f){ pe.dataset.f=f; pe.innerHTML=pointsEditor('rdPt',f,PT[f]); pe.querySelectorAll('input').forEach(i=>i.oninput=()=>{ const t=readPoints(pe,'rdPt',f); if(t) PT[f]=t; else delete PT[f]; }); wirePointsReset(pe,'rdPt',f); } };
       ['#rdF','#rdTS','#rdFr','#rdBk'].forEach(id=>x.querySelector(id).onchange=upd); upd(); },
     save:()=>{ const C=catalogById(fv('rdF'))||catalogById('stroke'), E=engineFrom(C,+fv('rdTS'),+fv('rdCnt')); if(E.format==='split'){ if(fv('rdFr')===fv('rdBk')){ toast('Front and back use the same format — pick it as the game instead'); return false; } E.teamSize=+fv('rdTS')||2; }
-      const d=Object.assign({day:+fv('rdD')||0,name:fv('rdN'),front:fv('rdFr'),back:fv('rdBk'),scoring:fv('rdSc')},E,{noPar3:$('rdNP3').checked,points:clone($('dBody')._pts||{})});
+      const d=Object.assign({day:+fv('rdD')||0,name:fv('rdN'),front:fv('rdFr'),back:fv('rdBk'),scoring:fv('rdSc'),onlyQ:$('rdQ')?fv('rdQ'):''},E,{noPar3:$('rdNP3').checked,points:clone($('dBody')._pts||{})});
       if(r){ Object.assign(r,d); const e=roundEvent(r); if(e){ roundToEvent(r,e); e.date=roundDate(t,r.day)||e.date; golfSave(e); } } else tournamentRounds(t).push(Object.assign({id:uid(),eventId:''},d)); },
     del:r?()=>{ const e=roundEvent(r); if(e&&!confirm(`Remove this round? Its scoring event (${e.name}) stays in Golf.`)) return false; t.rounds=t.rounds.filter(x=>x!==r); }:null,delLabel:'Remove round'});
 }
@@ -11335,9 +11340,11 @@ function buildRoundEvent(t,r,rs){
 /* field → event: new players join the pool with their team; team codes follow the field; players who left the field
    leave the event unless they already have scores */
 function syncRoundEvent(t,ev){
-  const inField=new Map(t.field.map(fp=>[fp.memberId,fp])), team=fp=>(t.teamSize||1)>1?'T'+(fp.team||0):''; let changed=false;
+  const r0=(t.rounds||[]).find(x=>x.id===ev.roundId), q=r0&&r0.onlyQ&&(t.fieldQuestions||[]).some(x=>x.key===r0.onlyQ)?r0.onlyQ:'';   // a round for the players who said yes to a sign-up question (Stag Day's morning and afternoon)
+  const fieldIn=q?t.field.filter(fp=>yes((fp.answers||{})[q])):t.field;
+  const inField=new Map(fieldIn.map(fp=>[fp.memberId,fp])), team=fp=>(t.teamSize||1)>1?'T'+(fp.team||0):''; let changed=false;
   const have=new Set(evPlayers(ev).map(x=>x.p.memberId).filter(Boolean));
-  for(const fp of t.field){ if(!fp.memberId||have.has(fp.memberId)) continue; const m=memberById(fp.memberId);
+  for(const fp of fieldIn){ if(!fp.memberId||have.has(fp.memberId)) continue; const m=memberById(fp.memberId);
     ev.pool.push({id:uid(),memberId:fp.memberId,name:m?memberName(m):(fp.name||'Player'),tee:ev.defaultTee||'White',set:'M',team:team(fp),index:'',flight:''}); have.add(fp.memberId); changed=true; }
   for(const {p,grp} of evPlayers(ev)){ if(!p.memberId) continue; const fp=inField.get(p.memberId);
     if(fp){ if(p.team!==team(fp)){ p.team=team(fp); changed=true; } }
@@ -12062,7 +12069,10 @@ function pointsStandings(y){ y=String(y||Y()); const R=pointsRules(), P=pointsOf
   const through=P.through||'', counted=[];
   (typeof seasonTournaments==='function'?seasonTournaments(y):[]).forEach(t=>{ const d=t.startDate||''; if(!d||d>today||(through&&d<=through)||/cancel/i.test(t.status||'')) return;
     const ids=[...new Set((t.field||[]).filter(p=>p.memberId&&!p.tbd).map(p=>p.memberId))]; if(!ids.length) return; const tp=tournamentPoints(t,R); if(!tp) return; counted.push({id:t.id,name:t.name,date:d,players:ids.length,points:tp});
-    ids.forEach(id=>add(rowOf(id,''),{kind:'tournament',label:t.name,date:d,points:tp,tournaments:1}));
+    const sessions=(t.rounds||[]).filter(r=>r.onlyQ&&(t.fieldQuestions||[]).some(q=>q.key===r.onlyQ));   // a tournament of sessions (Stag Day's morning and afternoon): each session a player signed up for pays
+    ids.forEach(id=>{ if(!sessions.length){ add(rowOf(id,''),{kind:'tournament',label:t.name,date:d,points:tp,tournaments:1}); return; }
+      const fp=(t.field||[]).find(p=>p.memberId===id), inS=sessions.filter(r=>fp&&/^(y|yes|true|1|x)$/i.test(String((fp.answers||{})[r.onlyQ]||'').trim()));
+      inS.forEach(r=>add(rowOf(id,''),{kind:'tournament',label:t.name+(r.name?' · '+r.name:''),date:d,points:tp,tournaments:1})); });
     if(R.win||true){ let Rz=null; try{ Rz=typeof tournamentResults==='function'?tournamentResults(t,'net'):null; }catch(_){ Rz=null; }
       if(Rz&&Rz.final){ const won=new Set(); Rz.list.filter(u=>u.pos===1).forEach(u=>{ if(u.isTeam) (t.field||[]).filter(p=>p.memberId&&'T'+(p.team||0)===u.key).forEach(p=>won.add(p.memberId)); else if(u.key&&ids.includes(u.key)) won.add(u.key); });
         won.forEach(id=>add(rowOf(id,''),{kind:'win',label:`Won ${t.name}`,date:d,points:R.win,wins:1})); } } });
@@ -12333,7 +12343,7 @@ if(tourWanted()) setInterval(tourAuto,500);
    page counts, and a reload is tried once per build — if the page that comes back is still the old one, the CDN
    hasn't caught up; wait a while before trying that build again. */
 (function(){
-  const ME='20261203163711', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
+  const ME='20261203165056', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
   const typing=()=>{ const a=document.activeElement; return a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value&&a.type!=='search'; };
   const safe=()=>!typing()&&(typeof window.__canReload!=='function'||window.__canReload());
   const tried=()=>{ try{ const [b,t]=(sessionStorage.getItem(KEY)||'').split('|'); return b?{build:b,at:+t||0}:null; }catch(_){ return null; } };
