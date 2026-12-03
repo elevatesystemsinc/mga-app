@@ -64,6 +64,10 @@ function pointsMatchRow(x){ const digits=v=>String(v||'').replace(/\D/g,''), min
   if(x.email){ const r=pick(mine.filter(m=>(m.email||'').trim().toLowerCase()===x.email),'email')||pick(persons().filter(m=>(m.email||'').trim().toLowerCase()===x.email),'email'); if(r&&r.memberId) return r; }
   return pointsMatch(x.name); }
 async function pointsReadFile(f){ const rows=await readRosterFile(f); return pointsParse(rows); }
+/* a tournament's own points (Tournament details → Season points): blank = the rule's figure for every tournament, 0 = not a points event (the Top 50 itself) */
+function tournamentPoints(t,R){ R=R||pointsRules(); return (t.points==null||t.points==='')?n0(R.play):n0(t.points); }
+/* the range of points a tournament is worth this season: the imported events' and the hub's own tournaments' */
+function pointsRange(y,R){ R=R||pointsRules(); const P=pointsOf(y), v=P.events.map(e=>n0(e.points)).filter(Boolean); (typeof seasonTournaments==='function'?seasonTournaments(y):[]).forEach(t=>{ const p=tournamentPoints(t,R); if(p&&!/cancel/i.test(t.status||'')) v.push(p); }); const lo=v.length?Math.min(...v):n0(R.play), hi=v.length?Math.max(...v):n0(R.play); return {lo,hi}; }
 /* ---------- the standings ---------- */
 function pointsStandings(y){ y=String(y||Y()); const R=pointsRules(), P=pointsOf(y), rows=new Map(), today=todayISO();
   const rowOf=(memberId,name)=>{ const key=memberId?memberId:'n:'+pointsKey(name); let r=rows.get(key); if(!r){ const m=memberId?(memberById(memberId)||personById(memberId)):null; r={key,memberId:memberId||'',name:m?memberName(m):name,member:!!(memberId&&membershipOf(memberId)),tournaments:0,wins:0,meetings:0,points:0,parts:[]}; rows.set(key,r); } return r; };
@@ -72,8 +76,8 @@ function pointsStandings(y){ y=String(y||Y()); const R=pointsRules(), P=pointsOf
   P.events.forEach(ev=>{ (ev.rows||[]).forEach(x=>{ if(ev.memberOnly&&(!x.memberId||!membershipOf(x.memberId))) return; add(rowOf(x.memberId,x.name),{kind:'event',label:ev.name||'Event',date:ev.date||'',points:n0(ev.points),tournaments:1}); }); });
   const through=P.through||'', counted=[];
   (typeof seasonTournaments==='function'?seasonTournaments(y):[]).forEach(t=>{ const d=t.startDate||''; if(!d||d>today||(through&&d<=through)||/cancel/i.test(t.status||'')) return;
-    const ids=[...new Set((t.field||[]).filter(p=>p.memberId&&!p.tbd).map(p=>p.memberId))]; if(!ids.length) return; counted.push({id:t.id,name:t.name,date:d,players:ids.length});
-    ids.forEach(id=>add(rowOf(id,''),{kind:'tournament',label:t.name,date:d,points:R.play,tournaments:1}));
+    const ids=[...new Set((t.field||[]).filter(p=>p.memberId&&!p.tbd).map(p=>p.memberId))]; if(!ids.length) return; const tp=tournamentPoints(t,R); if(!tp) return; counted.push({id:t.id,name:t.name,date:d,players:ids.length,points:tp});
+    ids.forEach(id=>add(rowOf(id,''),{kind:'tournament',label:t.name,date:d,points:tp,tournaments:1}));
     if(R.win||true){ let Rz=null; try{ Rz=typeof tournamentResults==='function'?tournamentResults(t,'net'):null; }catch(_){ Rz=null; }
       if(Rz&&Rz.final){ const won=new Set(); Rz.list.filter(u=>u.pos===1).forEach(u=>{ if(u.isTeam) (t.field||[]).filter(p=>p.memberId&&'T'+(p.team||0)===u.key).forEach(p=>won.add(p.memberId)); else if(u.key&&ids.includes(u.key)) won.add(u.key); });
         won.forEach(id=>add(rowOf(id,''),{kind:'win',label:`Won ${t.name}`,date:d,points:R.win,wins:1})); } } });
@@ -89,15 +93,15 @@ function pointsStandings(y){ y=String(y||Y()); const R=pointsRules(), P=pointsOf
 function pointsPubYear(){ const y0=typeof siteYear==='function'?siteYear():String(Y()); const has=y=>{ const P=pointsOf(y); return !!(P.import||P.meetings.length||P.adj.length); };
   if(has(y0)||pointsStandings(y0).rows.length) return y0; const ys=Object.keys(db.seasons||{}).filter(y=>/^\d{4}$/.test(y)&&y<y0&&has(y)).sort(); return ys.length?ys[ys.length-1]:y0; }
 function pointsPub(){ if(!pointsOn()) return null; const y=pointsPubYear(), S=pointsStandings(y); if(!S.rows.length) return null;
-  const evp=pointsOf(y).events.map(e=>n0(e.points)).filter(Boolean), lo=evp.length?Math.min(...evp):S.rules.play, hi=evp.length?Math.max(...evp):S.rules.play;
-  return {year:y,top:S.top,cut:S.cut,qualified:S.qualified,rules:{play:S.rules.play,playMin:Math.min(lo,hi),playMax:Math.max(lo,hi),win:S.rules.win,meeting:S.rules.meeting,meetingGolf:S.rules.meetingGolf},note:S.rules.note,through:S.through,counted:{tournaments:S.counted.length,events:S.events,meetings:S.meetings},at:S.at,
+  const {lo,hi}=pointsRange(y,S.rules);
+  return {year:y,top:S.top,cut:S.cut,qualified:S.qualified,rules:{play:S.rules.play,playMin:lo,playMax:hi,win:S.rules.win,meeting:S.rules.meeting,meetingGolf:S.rules.meetingGolf},note:S.rules.note,through:S.through,counted:{tournaments:S.counted.length,events:S.events,meetings:S.meetings},at:S.at,
     rows:S.rows.map(r=>({rank:r.rank,rankTxt:r.rankTxt,name:r.name,tournaments:r.tournaments,wins:r.wins,meetings:r.meetings,points:r.points,parts:r.parts.map(p=>({kind:p.kind,label:p.label,date:p.date||'',points:p.points,tournaments:p.tournaments||0,wins:p.wins||0}))}))}; }
 /* ---------- the Members page's tab ---------- */
 function pointsSegHTML(){ if(!pointsOn()) return ''; const R=pointsRules(); return `<div class="seg" id="mseg" style="margin-bottom:16px"><button type="button" data-mseg="members" class="${view.mseg==='points'?'':'on'}">Members</button><button type="button" data-mseg="points" class="${view.mseg==='points'?'on':''}">Top ${R.top}</button></div>`; }
 function wirePointsSeg(m){ m.querySelectorAll('[data-mseg]').forEach(b=>b.onclick=()=>{ view.mseg=b.dataset.mseg; render(); window.scrollTo(0,0); }); }
 function vPoints(m){ const y=Y(), S=pointsStandings(y), R=S.rules, P=pointsOf(y), ro=KEYMODE;
   const q=(view.pq||'').toLowerCase(), f=view.pf||'top'; let list=S.rows; if(f==='top') list=list.filter(r=>r.inTop); if(q) list=list.filter(r=>r.name.toLowerCase().includes(q));
-  const evp=P.events.map(e=>n0(e.points)).filter(Boolean), lo=evp.length?Math.min(...evp):R.play, hi=evp.length?Math.max(...evp):R.play; const ruleTxt=[lo!==hi?`${lo} points for a standard tournament, ${hi} for a major`:`${R.play} points for every tournament played`,R.win?`${R.win} for a win`:'',R.meeting?`${R.meeting} for a membership meeting (${R.meetingGolf} with the golf after it)`:''].filter(Boolean).join(', ');
+  const {lo,hi}=pointsRange(y,R); const ruleTxt=[lo!==hi?`${lo} points for a standard tournament, ${hi} for a major`:`${R.play} points for every tournament played`,R.win?`${R.win} for a win`:'',R.meeting?`${R.meeting} for a membership meeting (${R.meetingGolf} with the golf after it)`:''].filter(Boolean).join(', ');
   const cols='grid-template-columns:64px minmax(0,2fr) 110px 70px 90px 90px 100px 40px';
   const row=r=>`<div class="tr num click${r.inTop?'':' dim'}" data-pr="${esc(r.key)}" style="${cols}"><span><b class="${r.inTop?'':'muted'}">${esc(r.rankTxt)}</b></span><div class="cell2"><b class="trunc">${esc(r.name)}</b>${r.memberId?(r.member?'':'<small>In the club directory, not an MGA member</small>'):'<small class="warn">Not matched to a member — tap to link</small>'}</div><span>${r.tournaments}</span><span>${r.wins||''}</span><span>${r.meetings||''}</span><span><b>${r.points}</b></span><span class="muted">${r.behind?'−'+r.behind:'leader'}</span><span>${I.chev||'›'}</span></div>`;
   const cutAt=list.findIndex(r=>!r.inTop);
