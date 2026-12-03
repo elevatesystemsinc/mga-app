@@ -1735,7 +1735,10 @@ admin})` in logins.js is what every Reset button calls (the hub's staff and boar
   line (mobile · flagstickhub.com — no e-mail, the owner, Dec 1) — one table with inline styles so Gmail, Apple Mail and Outlook keep it; `signatureCard` on the
   profile and `signatureDrawer` from a Team row (Copy signature = rich clipboard through `ClipboardItem`, falling back to a selection copy;
   Copy HTML = the source) with the install notes per client (`SIG_HOW`). The Team page shows the avatar and title per person; your own row
-  reads **My profile**. The static `site/signatures.html` was retired for this. `tests/test_tenants.py` covers the profile, the signature's
+  reads **My profile**. **Every Team row has Edit profile, Reset password and Signature** (the owner, Dec 3, 2026): `teamProfileDrawer(a, done)`
+  edits another member's name, title, mobile and photo on their `flagstick_admins` row (the RLS policy lets any Flagstick admin write any
+  row; your own row opens My profile), and Reset password sends `sendReset` with `admin:true` and the portal address — our one-hour reset
+  e-mail through the house sender. `tests/test_tenants.py` covers both. The static `site/signatures.html` was retired for this. `tests/test_tenants.py` covers the profile, the signature's
   contents and the rail footer.
 - **The guided demo (Nov 24, 2026; the owner: "a button inside each tenant… right next to Open Hub, there should be a demo button… a
   guided, interactive walkthrough of the entire software… this is how we're going to sell and demo this software to each club"):**
