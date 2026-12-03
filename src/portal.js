@@ -351,8 +351,22 @@ function clientCoursesDrawer(t){
     wire:r=>{ r.querySelector('#pccQ').oninput=e=>{ q=e.target.value.trim(); clearTimeout(timer); timer=setTimeout(list,200); }; list(); },
     save:async()=>{ const ids=[...cur]; const {error}=await sb.from('tenants').update({courses:ids,updated_at:new Date().toISOString()}).eq('slug',t.slug); if(error){ toast(error.message); return false; } t.courses=ids; logEvent(t.slug,'edit','Default courses: '+(ids.map(id=>(known[id]||libCourse(id)||{name:id}).name).join(', ')||'none')); toast('Saved'); vClient($('main'),t.slug); }});
 }
+const I_MORE='<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>';
+/* a small floating menu under a button: items {t, k (data-mi), run, danger}; one open at a time, closed by a tap anywhere, Escape, or a scroll */
+function popMenu(btn,items){
+  closePopMenu(); const d=document.createElement('div'); d.className='pmenu'; d.setAttribute('role','menu');
+  d.innerHTML=items.map(i=>`<button type="button" role="menuitem" data-mi="${esc(i.k||i.t)}"${i.danger?' class="danger"':''}>${esc(i.t)}</button>`).join('');
+  document.body.appendChild(d); const r=btn.getBoundingClientRect(), w=d.offsetWidth, h=d.offsetHeight;
+  let left=Math.min(r.right-w, window.innerWidth-w-8), top=r.bottom+6; if(top+h>window.innerHeight-8) top=Math.max(8,r.top-h-6);
+  d.style.left=Math.max(8,left)+'px'; d.style.top=top+'px';
+  d.querySelectorAll('[data-mi]').forEach((x,i)=>x.onclick=e=>{ e.stopPropagation(); closePopMenu(); items[i].run(); });
+  POP.el=d; POP.btn=btn; btn.setAttribute('aria-expanded','true');
+  if(!POP.wired){ POP.wired=true; document.addEventListener('click',e=>{ if(POP.el&&!POP.el.contains(e.target)&&!(POP.btn&&POP.btn.contains(e.target))) closePopMenu(); }); window.addEventListener('scroll',()=>closePopMenu(),{capture:true,passive:true}); document.addEventListener('keydown',e=>{ if(e.key==='Escape') closePopMenu(); }); }
+}
+const POP={el:null,btn:null,wired:false};
+function closePopMenu(){ if(POP.el){ POP.el.remove(); POP.el=null; } if(POP.btn){ POP.btn.removeAttribute('aria-expanded'); POP.btn=null; } }
 function vTeam(m){
-  const row=a=>{ const x=PS.auth[a.user_id]||{}, me=a.user_id===(ACCESS&&ACCESS.user_id); return `<div class="tr" style="grid-template-columns:44px minmax(0,1.6fr) minmax(0,1fr) 130px 110px 40px"><span>${avatarHTML(a,36)}</span><div class="cell2"><b>${esc(adminName(a))}${me?' <span class="chip gold" style="margin-left:6px">You</span>':''}</b><small>${esc([a.title,a.email||x.email].filter(Boolean).join(' · '))}</small></div><span class="muted" style="font-size:13px">${x.last_sign_in_at?'Signed in '+fwhen(x.last_sign_in_at):'<span class="chip gold">Invited</span> never signed in'}</span><span class="muted" style="font-size:13px">Added ${fdate(a.created_at)}</span><span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${x.last_sign_in_at||me?'':`<button class="btn sm" data-re="${esc(a.user_id)}">Resend invite</button>`}<button class="btn sm" data-ed="${esc(a.user_id)}">${me?'My profile':'Edit profile'}</button><button class="btn sm" data-pw="${esc(a.user_id)}">Reset password</button><button class="btn sm" data-sig="${esc(a.user_id)}">Signature</button></span><button class="ib" data-rm="${esc(a.user_id)}" title="Delete this login">${I.trash}</button></div>`; };
+  const row=a=>{ const x=PS.auth[a.user_id]||{}, me=a.user_id===(ACCESS&&ACCESS.user_id); return `<div class="tr" style="grid-template-columns:44px minmax(0,1.6fr) minmax(0,1fr) 140px auto"><span>${avatarHTML(a,36)}</span><div class="cell2"><b>${esc(adminName(a))}${me?' <span class="chip gold" style="margin-left:6px">You</span>':''}</b><small>${esc([a.title,a.email||x.email].filter(Boolean).join(' · '))}</small></div><span class="muted" style="font-size:13px">${x.last_sign_in_at?'Signed in '+fwhen(x.last_sign_in_at):'<span class="chip gold">Invited</span> never signed in'}</span><span class="muted" style="font-size:13px">Added ${fdate(a.created_at)}</span><span style="display:flex;gap:6px;align-items:center;justify-content:flex-end"><button class="btn sm" data-ed="${esc(a.user_id)}">${me?'My profile':'Edit profile'}</button><button class="ib" data-mn="${esc(a.user_id)}" aria-label="More for ${esc(adminName(a))}" title="More">${I_MORE}</button></span></div>`; };
   m.innerHTML=head('Team','Flagstick’s own administrators: everyone here can open the portal and any client’s hub.',btn('Add administrator','ptAddA','pri',I.plus))+
     `<div class="card" style="overflow:hidden"><div class="t">${PS.admins.length?PS.admins.map(row).join(''):'<div class="tr"><span class="muted">Loading…</span></div>'}</div></div>${fnNote()}`;
   $('ptAddA').onclick=()=>openDrawer({kicker:'Team',title:'Add a Flagstick administrator',saveLabel:'Add',
@@ -363,20 +377,20 @@ function vTeam(m){
           if(mode==='link'){ const {data,error}=await sb.rpc('admin_user_by_email',{p_email:email}); if(error||!data){ toast('No login with that e-mail'); return; } await linkUser(data.id,{admin:true,email:data.email}); logEvent(null,'team','Added '+data.email+' to the Flagstick team'); await loadPortal(); toast('Added'); return; }
           const r=await createLogin({admin:true,email,name,mode,password:pw||undefined,redirect:'https://app.'+BASE_DOMAIN+'/'}); logEvent(null,'team',(mode==='invite'?'Invited ':'Created ')+email+' as a Flagstick administrator'); await loadPortal(); loginResult(r,'https://app.'+BASE_DOMAIN+'/');
         }catch(e){ toast(e.message); } })(); }});
-  m.querySelectorAll('[data-sig]').forEach(b=>b.onclick=()=>{ const a=PS.admins.find(x=>x.user_id===b.dataset.sig); if(a) signatureDrawer(a); });
   m.querySelectorAll('[data-ed]').forEach(b=>b.onclick=()=>{ const a=PS.admins.find(x=>x.user_id===b.dataset.ed); if(!a) return; if(a.user_id===(ACCESS&&ACCESS.user_id)){ PS.view='profile'; portalNav(); vPortal(m); return; } teamProfileDrawer(a,()=>vTeam(m)); });
-  m.querySelectorAll('[data-pw]').forEach(b=>b.onclick=async()=>{ const a=PS.admins.find(x=>x.user_id===b.dataset.pw); if(!a) return; const x=PS.auth[a.user_id]||{}, to=a.email||x.email||''; if(!to){ toast('No e-mail on this login'); return; }
-    if(!confirm('E-mail '+to+' a link to choose a new password? The link works for one hour.')) return; b.disabled=true;
-    const r=await sendReset({user_id:a.user_id,email:to},to,{admin:true,redirect:'https://app.'+BASE_DOMAIN+'/'}); b.disabled=false;
-    if(r.error){ toast(r.error); return; } logEvent(null,'team','Sent a password reset to '+to); toast('Password reset sent to '+to+(r.note||'')); });
-  m.querySelectorAll('[data-re]').forEach(b=>b.onclick=async()=>{ const a=PS.admins.find(x=>x.user_id===b.dataset.re); if(!a) return; b.disabled=true;
-    try{ const r=await adminFn('reinvite',{user_id:a.user_id,admin:true,redirect:'https://app.'+BASE_DOMAIN+'/'}); logEvent(null,'team','Re-sent the invite to '+(a.email||'')); toast('Invite sent again to '+(a.email||'')+(r.sent==='supabase'?' — the house sender could not send it ('+(r.mailErr||'')+'); Supabase’s own e-mail went out':'')); }
-    catch(e){ toast(e.message==='FN_MISSING'?'The admin-users function is not deployed':e.message); } b.disabled=false; });
-  m.querySelectorAll('[data-rm]').forEach(b=>b.onclick=async()=>{ const a=PS.admins.find(x=>x.user_id===b.dataset.rm); if(!a) return; if(a.user_id===(ACCESS&&ACCESS.user_id)){ toast('You cannot remove yourself'); return; }
+  const resetPw=async a=>{ const x=PS.auth[a.user_id]||{}, to=a.email||x.email||''; if(!to){ toast('No e-mail on this login'); return; }
+    if(!confirm('E-mail '+to+' a link to choose a new password? The link works for one hour.')) return;
+    const r=await sendReset({user_id:a.user_id,email:to},to,{admin:true,redirect:'https://app.'+BASE_DOMAIN+'/'});
+    if(r.error){ toast(r.error); return; } logEvent(null,'team','Sent a password reset to '+to); toast('Password reset sent to '+to+(r.note||'')); };
+  const reinvite=async a=>{ try{ const r=await adminFn('reinvite',{user_id:a.user_id,admin:true,redirect:'https://app.'+BASE_DOMAIN+'/'}); logEvent(null,'team','Re-sent the invite to '+(a.email||'')); toast('Invite sent again to '+(a.email||'')+(r.sent==='supabase'?' — the house sender could not send it ('+(r.mailErr||'')+'); Supabase’s own e-mail went out':'')); }
+    catch(e){ toast(e.message==='FN_MISSING'?'The admin-users function is not deployed':e.message); } };
+  const remove=async a=>{ if(a.user_id===(ACCESS&&ACCESS.user_id)){ toast('You cannot remove yourself'); return; }
     const x=PS.auth[a.user_id]||{}; if(!confirm('Delete '+(a.email||'this person')+'’s Flagstick login entirely? '+(x.last_sign_in_at?'They have signed in before; the account and its access to every hub are removed.':'They never signed in; the pending invite stops working.'))) return;
     try{ await adminFn('delete',{user_id:a.user_id}); }
     catch(e){ if(e.message!=='FN_MISSING'){ toast(e.message); return; } }   // without the function only the team row can go
-    const {error}=await sb.from('flagstick_admins').delete().eq('user_id',a.user_id); if(error&&!/0 rows|no rows/i.test(error.message)){ toast(error.message); return; } PS.admins=PS.admins.filter(x=>x.user_id!==a.user_id); delete PS.auth[a.user_id]; logEvent(null,'team','Deleted the login of '+(a.email||'')); toast('Login deleted'); vTeam(m); });
+    const {error}=await sb.from('flagstick_admins').delete().eq('user_id',a.user_id); if(error&&!/0 rows|no rows/i.test(error.message)){ toast(error.message); return; } PS.admins=PS.admins.filter(x=>x.user_id!==a.user_id); delete PS.auth[a.user_id]; logEvent(null,'team','Deleted the login of '+(a.email||'')); toast('Login deleted'); vTeam(m); };
+  m.querySelectorAll('[data-mn]').forEach(b=>b.onclick=()=>{ if(POP.btn===b){ closePopMenu(); return; } const a=PS.admins.find(x=>x.user_id===b.dataset.mn); if(!a) return; const x=PS.auth[a.user_id]||{}, me=a.user_id===(ACCESS&&ACCESS.user_id);
+    popMenu(b,[].concat(x.last_sign_in_at||me?[]:[{t:'Resend invite',k:'re',run:()=>reinvite(a)}],[{t:'Reset password',k:'pw',run:()=>resetPw(a)},{t:'Signature',k:'sig',run:()=>signatureDrawer(a)}],me?[]:[{t:'Delete login',k:'rm',danger:true,run:()=>remove(a)}])); });
 }
 /* ---------- My profile: name, title, mobile, photo — and the house e-mail signature to copy ---------- */
 const SIG_HOST='https://app.flagstickhub.com/';
