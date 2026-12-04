@@ -4415,7 +4415,7 @@ function scorecardHTML(pub,g,scores,opt){
    Appendix C — defaulted to 85% (it plays as four-ball after the drive); set it per event. */
 /* ---------- formats ----------
    See docs/formats.md. An event has format (id below, or 'split' with front/back), teamSize (1–6), count (balls that
-   count, for best ball / shamble / team Stableford), countPattern ('123' = 1 ball holes 1–6, 2 on 7–12, 3 on 13–18),
+   count, for best ball / shamble / team Stableford), countPattern ('123' = 1 ball holes 1–6, 2 on 7–12, 3 on 13–18; 'irish' = 2 / 3 / 4 on 1–6 / 7–12 / 13–17 and every ball on 18),
    scoring ('gross' | 'net') and allow (allowance overrides by key, see allowKey). */
 const FORMATS={
   stroke:{label:'Stroke play',team:false,unit:'strokes',entry:'player'},
@@ -4463,6 +4463,7 @@ const GAME_CATALOG=[
   {id:'onetwothree',name:'1-2-3 best ball',group:'Team · own ball',engine:{format:'bestball',teamSize:4,countPattern:'123'},sizes:[4],desc:'One best ball on holes 1–6, two on 7–12, three on 13–18.',hcp:'100% · club default'},
   {id:'chacha',name:'Cha-cha-cha',group:'Team · own ball',engine:{format:'bestball',teamSize:4,countPattern:'123rot'},sizes:[3,4],desc:'One ball counts on the first hole, two on the next, three on the third, then repeat.',hcp:'100% · club default'},
   {id:'par345',name:'1-2-3 by par (par 3s · 4s · 5s)',group:'Team · own ball',engine:{format:'bestball',teamSize:4,countPattern:'par345'},sizes:[3,4],desc:'One best ball on par 3s, two on par 4s, three on par 5s.',hcp:'100% · club default'},
+  {id:'irishrumble',name:'Irish Rumble (2-3-4-5)',group:'Team · own ball',engine:{format:'bestball',countPattern:'irish'},sizes:[4,5],desc:'Five-man best ball that counts more balls as the round goes on: two best balls on holes 1–6, three on 7–12, four on 13–17 and every ball on 18. A four-man team counts all four from 13 on.',hcp:'100% · club default'},
   {id:'yellowball',name:'Yellow ball (money ball)',group:'Team · own ball',engine:{format:'bestball',teamSize:4,countPattern:'yellow'},sizes:[2,3,4],desc:'A designated ball rotates through the team and must count on its hole, plus the best of the rest. Lose the yellow ball, lose the hole.',hcp:'100% · club default'},
   {id:'shamble',name:'Shamble',group:'Team · own ball',engine:{format:'shamble'},sizes:[2,3,4,5,6],count:true,desc:'Team drive, then everyone plays their own ball in; the best balls that count are added.',hcp:'85% (1 of 2) · best-ball table · club default'},
   {id:'teamstable',name:'Team Stableford',group:'Team · own ball',engine:{format:'teamstable'},sizes:[2,3,4,5,6],count:true,desc:'Each player’s Stableford points; the best that count are added each hole.',hcp:'85% (1 of 2, 2 of 4) · best-ball table'},
@@ -4545,7 +4546,7 @@ function unitOf(pub){ const fs=eventFormats(pub); return fs.includes('match')?'m
 function playerFormatOf(pub){ return eventFormats(pub).find(f=>FORMATS[f]&&FORMATS[f].entry==='player')||'stroke'; }
 /* an individual's unit on their own row (team Stableford players still count points) */
 function formatSummary(pub){ const n=teamSizeOf(pub), k=countOf(pub), P=pub.countPattern, one=f=>{ const F=FORMATS[f]||FORMATS.stroke; let l=F.label;
-    if(F.count) l=P==='123'?'1-2-3 best ball':P==='123rot'?'Cha-cha-cha':P==='par345'?'1-2-3 by par':P==='yellow'?`Yellow ball (${n}-player)`:l+` (best ${k} of ${n})`; else if(F.team===true&&!F.size) l+=` (${n}-player)`;
+    if(F.count) l=P==='123'?'1-2-3 best ball':P==='123rot'?'Cha-cha-cha':P==='par345'?'1-2-3 by par':P==='yellow'?`Yellow ball (${n}-player)`:P==='irish'?'Irish Rumble (2-3-4-5)':l+` (best ${k} of ${n})`; else if(F.team===true&&!F.size) l+=` (${n}-player)`;
     if(f==='match') l=pub.matchScoring==='nassau'?(P==='321'?'Reverse waltz (3-2-1)':P==='123w'?'Waltz (1-2-3)':'Nassau')+(matchByOf(pub)==='strokes'?(P==='321'||P==='123w'?'':' by total score'):(P==='321'||P==='123w'?' · match play':'')):pub.matchScoring==='hilo'?'Hi-Lo':pub.matchForm==='foursomes'?'Foursomes match play':n>=2?'Four-ball match play':'Singles match play';
     if(f==='quota'&&+pub.quotaBase===39) l='Chicago (quota 39)'; if(f==='stroke'&&pub.cap==='nddb') l='Maximum score'; if(POINT_FORMATS.includes(f)&&pointsCustom(pub,f)) l+=' · own point table'; return l; };
   return pub.format==='split'?`Front: ${one(pub.front)} · Back: ${one(pub.back)}`:one(pub.format||'stroke'); }
@@ -4563,6 +4564,7 @@ const scrambleTeamPH=(pub,members)=>teamPH(pub,'scramble',members);
 function countOn(pub,fmt,h,size,par){ if(fmt==='aggregate') return size; if(!(FORMATS[fmt]&&FORMATS[fmt].count)) return 1;
   const P=pub.countPattern; if(P==='123') return Math.min(size,h<=6?1:h<=12?2:3); if(P==='123rot') return Math.min(size,((h-1)%3)+1); if(P==='par345') return Math.min(size,par>=5?3:par===4?2:1);
   if(P==='321') return Math.min(size,h%9===0?size:[3,2,1][(h-1)%3]);   // reverse waltz: 3, 2, 1 balls by hole number; every ball on 9 and 18
+  if(P==='irish') return Math.min(size,h<=6?2:h<=12?3:h<=17?4:5);   // Irish Rumble: 2, 3, 4 balls by hole number, every ball on 18
   if(P==='123w') return Math.min(size,pub.all918&&h%9===0?size:((h-1)%3)+1);   // waltz: 1, 2, 3 balls by hole number; every ball on 9 and 18 when all918 is on
   return Math.min(size,countOf(pub)); }
 /* yellow ball: on each hole one player's ball is designated (rotating through the team in order) and must count,
@@ -12432,7 +12434,7 @@ if(tourWanted()) setInterval(tourAuto,500);
    page counts, and a reload is tried once per build — if the page that comes back is still the old one, the CDN
    hasn't caught up; wait a while before trying that build again. */
 (function(){
-  const ME='20261203174352', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
+  const ME='20261204135019', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
   const typing=()=>{ const a=document.activeElement; return a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value&&a.type!=='search'; };
   const safe=()=>!typing()&&(typeof window.__canReload!=='function'||window.__canReload());
   const tried=()=>{ try{ const [b,t]=(sessionStorage.getItem(KEY)||'').split('|'); return b?{build:b,at:+t||0}:null; }catch(_){ return null; } };

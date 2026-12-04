@@ -22,6 +22,7 @@ off for every association and small group. Beyond the formats in the tables belo
 | **Team Nassau** | The same match on best ball of each side. |
 | **Foursomes match play** | Alternate shot, one ball per side off the team handicap (50% of combined), hole by hole. |
 | **Cha-cha-cha** | Best ball with 1, 2, 3 balls counting on successive holes, repeating. |
+| **Irish Rumble (2-3-4-5)** | Five-man best ball: two best balls count on holes 1–6, three on 7–12, four on 13–17 and every ball on 18 (a four-man team counts all four from 13 on). Catalog `irishrumble`, pattern `irish`. The MGA's Stag Day afternoon game. |
 | **1-2-3 by par** | One best ball on par 3s, two on par 4s, three on par 5s. |
 | **Yellow ball** | A designated ball rotates through the team (player 1 on hole 1, player 2 on hole 2…) and must count on its hole, plus the best of the rest. |
 | **Florida scramble** | A scramble by another name; scored like one. |
