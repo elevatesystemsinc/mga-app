@@ -19,6 +19,20 @@
 //   charge_vault {member_id, amount, descr}      staff: charge a member's card on file
 //   autopay_run                                  staff: charge every autopay member's balance due (Run statements)
 //   transactions {limit?}                        staff: the log
+//   devices                                     staff or a station: the club's cloud EMV terminals {id, name, terminal, online, active} (access keys never leave)
+//   terminal_sale {device_id, amount, ref, descr, member_id?, key?}   staff or a station: a card-present sale fired to a terminal — answers at once
+//               with the pending `payments` row; Deluxe calls `payments-device` with the result (see that function) and the row turns approved / declined
+//   terminal_status {id}                        staff or a station: that row — poll it while the card is being tapped
+//   terminal_cancel {id}                        staff or a station: stop waiting (the terminal is not told; a result that still arrives is recorded)
+//
+// CARD PRESENT (found on the sandbox, Dec 4, 2026 — the solution guide names the endpoints, not their paths): the EMV calls live under
+// /dpp/v1/emv, beside the gateway, with the same bearer + PartnerToken. GET /devices → {devices:[{deviceId (number), deviceName,
+// terminalName, terminalId, deviceDisplayName 'Move5000-Val-002', deviceType 'Cloud', cloudStatus 'Online'|'Offline', terminalStatus
+// 'Active', merchantId, deviceSerialNumber, …AccessKey fields}]} (a ?deviceId= filter is ignored). POST /payment {amount:{amount,currency},
+// callbackUrl (AT MOST 100 CHARACTERS), deviceId (a STRING), transactionType 'SALE'|'AUTHORIZE'} → {paymentId, requestId, responseMessage 'Your
+// transaction is currently being processed…'}: the terminal prompts for the card and Deluxe POSTs the outcome to callbackUrl. POST /refund {amount,
+// callbackUrl, deviceId} the same way (a probe with a bogus transactionType still fired a $1.00 refund prompt to the device — the field
+// is ignored there).
 //
 // The DPP calls, VERIFIED against the sandbox on Nov 20, 2026 (Bushwood's credentials): OAuth2 client credentials at
 // /secservices/oauth2/v2/token (Basic client_id:client_secret, grant_type=client_credentials, expires_in 3600), then every call with
@@ -66,9 +80,12 @@ async function bearerFor(a: Acct): Promise<string> {
   const ttl = Math.max(60, Math.min(3300, Number(body.expires_in) || 3300));
   tokens.set(k, { bearer: body.access_token, exp: Date.now() + (ttl - 30) * 1000 }); return body.access_token;
 }
-async function dpp(a: Acct, method: string, path: string, body?: unknown): Promise<Record<string, unknown>> {
+const EMV = { base: "/dpp/v1/emv", devices: "/devices", payment: "/payment", refund: "/refund" };   // card present: cloud terminals
+const dpp = (a: Acct, method: string, path: string, body?: unknown) => dppAt(a, DPP.base, method, path, body);
+const emv = (a: Acct, method: string, path: string, body?: unknown) => dppAt(a, EMV.base, method, path, body);
+async function dppAt(a: Acct, base: string, method: string, path: string, body?: unknown): Promise<Record<string, unknown>> {
   const bearer = await bearerFor(a);
-  const res = await fetch(DPP.host(a.env) + DPP.base + path, { method, headers: { Authorization: "Bearer " + bearer, PartnerToken: a.partner_token || "", "Content-Type": "application/json", Accept: "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const res = await fetch(DPP.host(a.env) + base + path, { method, headers: { Authorization: "Bearer " + bearer, PartnerToken: a.partner_token || "", "Content-Type": "application/json", Accept: "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   const text = await res.text(); let data: Record<string, unknown> = {}; try { data = text ? JSON.parse(text) : {}; } catch { data = { raw: text }; }
   if (res.status === 401) { tokens.delete(a.tenant + ":" + a.env); }
   const er = (data.errors || {}) as Record<string, unknown>;   // the gateway's errors: {errors:{message:'Bad Request', details:'/paymentType … is not a valid enum value'}}
@@ -234,6 +251,36 @@ Deno.serve(async (req) => {
       const itemId = await postPayment(m.id, s.amount, "deluxe:" + s.id, "Online payment" + (kept ? " (card kept in the wallet)" : ""), s.method, s.id);
       if (itemId) await admin.from("payments").update({ acct_item: itemId }).eq("id", s.logId);
       return json({ ok: true, payment_id: s.id, amount: s.amount, label: s.label, kept });
+    }
+    if (action === "devices") {
+      if (!staff && !station) return json({ error: "Staff or a register only" }, 403);
+      const r = await emv(acct!, "GET", EMV.devices); const list = Array.isArray(r.devices) ? (r.devices as Record<string, unknown>[]) : [];
+      const rows = list.map(d => ({ id: String(d.deviceId ?? ""), name: String(d.deviceDisplayName || d.deviceName || d.terminalName || d.deviceId || ""), terminal: String(d.terminalId || d.terminalName || ""), serial: String(d.deviceSerialNumber || ""), online: String(d.cloudStatus || "").toLowerCase() === "online", active: String(d.terminalStatus || "active").toLowerCase() === "active" }))
+        .filter(d => d.id).sort((x, y) => Number(y.online) - Number(x.online) || x.name.localeCompare(y.name));
+      return json({ ok: true, devices: rows });
+    }
+    if (action === "terminal_sale") {
+      if (!staff && !station) return json({ error: "Staff or a register only" }, 403);
+      const amount = r2(Number(b.amount)); if (!(amount >= 0.01)) return json({ error: "Enter the amount" });
+      const device = String(b.device_id || ""); if (!device) return json({ error: "Pick a terminal" });
+      const ref = String(b.ref || "sale"), member_id = b.member_id ? String(b.member_id) : "", descr = String(b.descr || t.name).slice(0, 200);
+      const cb = Array.from(crypto.getRandomValues(new Uint8Array(8)), x => x.toString(16).padStart(2, "0")).join("");   // 16 hex: Deluxe caps callbackUrl at 100 characters
+      const id = await log({ kind: "sale", amount, status: "pending", method: "card", label: "Terminal", member_id: member_id || null, ref, descr, response: { device, cb, at: new Date().toISOString() } });
+      if (!id) return json({ error: "Could not record the sale" });
+      const callbackUrl = `${url}/functions/v1/payments-device?k=${cb}`;   // the callback finds the row by this key (≤ 100 chars in all)
+      let r: Record<string, unknown>;
+      try { r = await emv(acct!, "POST", EMV.payment, { amount: { amount, currency: "USD" }, callbackUrl, deviceId: device, transactionType: "SALE" }); }
+      catch (e) { await admin.from("payments").update({ status: "error", response: { device, cb, error: String((e as Error).message) } }).eq("id", id); return json({ error: "The terminal did not take the sale: " + String((e as Error).message) }); }
+      await admin.from("payments").update({ payment_id: r.paymentId ? String(r.paymentId) : null, response: { device, cb, request: r } }).eq("id", id);
+      return json({ ok: true, id, payment_id: r.paymentId || null, message: r.responseMessage || "" });
+    }
+    if (action === "terminal_status" || action === "terminal_cancel") {
+      if (!staff && !station) return json({ error: "Staff or a register only" }, 403);
+      const { data: row } = await admin.from("payments").select("id, status, payment_id, amount, method, label, ref, response").eq("tenant", tenant).eq("id", String(b.id || "")).maybeSingle();
+      if (!row) return json({ error: "No such sale" });
+      if (action === "terminal_cancel" && row.status === "pending") { await admin.from("payments").update({ status: "cancelled" }).eq("id", row.id); row.status = "cancelled"; }
+      const resp = (row.response || {}) as Record<string, unknown>;
+      return json({ ok: true, id: row.id, status: row.status, payment_id: row.payment_id, amount: row.amount, method: row.method, label: row.label, message: String(resp.message || "") });
     }
     if (action === "sale") {
       if (!staff && !station) return json({ error: "Staff or a register only" }, 403);
