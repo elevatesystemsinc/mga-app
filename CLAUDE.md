@@ -1228,6 +1228,25 @@ voids the whole payment through `/payments/cancel` instead and logs it as kind `
 cardType, maskedPan, nameOnCard}}` — the browsers send that object on whole (`hpfToken`), the function reads it with `tokenOf`. Still
 unseen: an ACH sale (sent as 'Debit' with the form's aba / dda token) and the webhook's real payloads. The fake (`_payments` in `_harness.py`) answers as the sandbox would (a token ending 0005
 or `tok_decline` is declined) and `HPF_STUB` stands in for the hosted form (`.hpf-stub`, `#hpfGo`). docs/tenancy.md §8 has the per-client steps.
+**Card present — Deluxe cloud terminals (Dec 4, 2026; the owner: "I have a device online. I would like to fire a cc transaction to it"):** the
+EMV calls live under **`/dpp/v1/emv`** (found by probing the sandbox — the solution guide names the endpoints, not their paths; Deluxe's docs render
+client-side and the developer portal refuses automated fetches): `GET /devices` → the merchant's terminals (`deviceId` a number, `deviceDisplayName`
+"Move5000-Val-002", `cloudStatus` Online | Offline, `terminalStatus`, the access keys — never returned to the hub), `POST /payment {amount:{amount,
+currency}, callbackUrl (≤ 100 characters!), deviceId (a STRING), transactionType SALE | AUTHORIZE}` → `{paymentId, requestId, responseMessage
+"…being processed…"}` and the terminal prompts for the card; the result is POSTed to callbackUrl as `{body: "<a JSON string>", headers, statusCode}`
+whose string is `{iConnRESTResponse:{transactionId, posAccessKey, terminalAccessKey}, response:[{status:'timeout_on_user_input' | …}]}` (the one
+shape seen so far: nobody tapped within the terminal's window, about a minute); `POST /refund {amount, callbackUrl, deviceId}` the same way (a probe
+fired a real $1.00 refund prompt). `payments` function: `devices`, `terminal_sale {device_id, amount, ref, descr, member_id}` (a `payments` row
+`status 'pending'`, `label 'Terminal'`, `response.cb` = a 16-hex key, callbackUrl `…/payments-device?k=<cb>`), `terminal_status {id}`,
+`terminal_cancel {id}` (the row only — the terminal is not told). **`payments-device`** (no JWT; finds the row by `response->>cb`, index
+`payments_cb`) keeps the raw payload on the row (`response.callback`) and derives the status: responseCode 0 / an approving word → approved;
+timeout → `timeout`; cancel → `cancelled`; else declined; a card brand / masked PAN becomes the label when the payload carries one (an approved
+callback has not been seen yet — read `response.callback` of the first real one and tighten `pick`). The hub (`pay.js`): `payDevices()` (cached a
+minute), **`terminalSheet(o)`** = pick the terminal (online first, remembered in localStorage `fs_terminal`) → Send to the terminal → polls every 2 s
+for 2½ minutes → the same answer as `cardSheet`; `cardSheet` offers **On the terminal instead** when the merchant has devices (the hub register,
+the fund checkout), Billing setup's Online payments card lists the terminals with **Test sale $1.00**; the station page (`pos_src.html`) has the
+same sheet on its Card button. Bushwood's sandbox merchant has two: Desk2600-Val-001 (offline) and Move5000-Val-002 (online, id 282).
+
 **The member portal, second pass (`portal-wallet-setup.sql`; the owner, Nov 20: "every member should have a login… add payment information,
 settle open balances… see each month's statement and their full balance owed… set up autopay… I should also be able to masquerade as any
 member"):** the **wallet** is `member_payment_methods` (one row per card or bank account in Deluxe's vault: `method_id`, `customer_id`, `kind`,
