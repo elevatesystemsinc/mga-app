@@ -639,6 +639,7 @@ function settleUp(rows){
    The same functions settle it on the phones and in the hub. */
 const SIDE_GAMES=[{id:'wolf',name:'Wolf',min:3,max:5,desc:'The wolf rotates with the tee order. After the drives the wolf picks a partner — or goes it alone for 1x, 2x or 3x. Lower best ball wins the hole; a tie is a push.'},
   {id:'hammer',name:'Hammer',min:3,max:5,desc:'Wolf with a hammer. Once the sides are set either side can throw the hammer: accept it and the hole doubles and the hammer passes to you; decline it and you forfeit the hole at the bet before it. Hammered back, it doubles again.'},
+  {id:'hawk',name:'Hawk',min:5,max:5,desc:'Five players. The hawk rotates with the tee order and the other four are two pairs by that order. Before anyone hits, the hawk names a partner — two against three — or goes alone against both pairs’ best balls, a bet against each; beat both outright and both bets double.'},
   {id:'banker',name:'Banker',min:3,max:5,desc:'One player banks the hole and plays each of the others one-on-one. On every tee the banker names the range, and each of the others bets what they like inside it. Lower score wins; a tie is a push. Win the hole outright and the bank is yours.'},
   {id:'robin',name:'Round robin',min:4,max:4,desc:'Two against two, best ball. Partners are drawn and switch every 3 or 6 holes, so everyone plays with everyone and nobody twice in a row. The winning pair collects from the losing pair on every hole; a tie is a push.'},
   {id:'flip',name:'Flip',min:3,max:5,desc:'Flip coins on the tee: heads play heads, tails play tails, best ball, whatever the split. All the same coin and it is everyone for themselves — low ball takes the hole, and one tie, all tie.'}];
@@ -785,10 +786,40 @@ function sideHole(pub,c,g,h,scores,side,wolf){
     const a=wolfAmounts(S.length,L.length,holeStakes(side,g,h),mult); const sgn=out.winner==='S'?1:-1;
     S.forEach(id=>{ out.money[id]=Math.round(sgn*a.small*b*100)/100; }); L.forEach(id=>{ out.money[id]=Math.round(-sgn*a.large*b*100)/100; }); }
   return out; }
+/* Hawk (five players; the owner, Dec 5, 2026: "the hawk picks before tee shots"): side = {game:'hawk', scoring, birdies, stakes:{hole},
+   order:[ids], holes:{[h]:{pick: partner id|'lone', at, by}}}. The hawk rotates with the tee order (`wolfOn`); the other four are two
+   pairs by that order — the next two after the hawk and the last two (`hawkPairs`) — so the pairs change every hole. Before anyone
+   hits the hawk names a partner (two against three, best ball: each of the three pays or collects the stake, the two share it —
+   `wolfAmounts` with the one figure) or goes alone against BOTH pairs' best balls: a bet against each pair at the stake, each of the
+   pair paying or collecting it; beat both outright and both bets double (`x.sweep`). A tie with a pair is a push for that pair only.
+   Birdies double / eagles triple ride each bet as on every side game. Net zero every hole. */
+const hawkPairs=(side,g,hawk)=>{ const order=(side.order||[]).filter(id=>(g.players||[]).some(p=>p.id===id)); const i=order.indexOf(hawk); if(i<0||order.length<5) return null; const r=k=>order[(i+k)%order.length]; return [[r(1),r(2)],[r(3),r(4)]]; };
+function hawkHole(pub,c,g,h,scores,side,hawk){
+  const players=g.players||[], hh=(side.holes||{})[h]||{}, pick=hh.pick||null, stake=Math.max(0,+((side.stakes||{}).hole)||0), pairs=hawk?hawkPairs(side,g,hawk):null;
+  const out={h,hawk:hawk||null,wolf:hawk||null,pick,stake,pairs,sides:null,best:null,winner:null,matches:[],sweep:false,money:{},pending:true,vals:{},tie:[]};
+  if(!hawk||!pick||!pairs) return out;
+  const vals={}; players.forEach(p=>{ vals[p.id]=sideVal(pub,c,g,h,scores,side,p.id); }); out.vals=vals;
+  const bestOf=ids=>{ const vs=ids.map(id=>vals[id]); if(vs.some(v=>v==null)) return null; return Math.min(...vs); };
+  if(pick!=='lone'){ if(pick===hawk||!players.some(p=>p.id===pick)) return out; const S=[hawk,pick], L=players.map(p=>p.id).filter(id=>!S.includes(id)); out.sides={S,L};
+    const bS=bestOf(S), bL=bestOf(L); out.best={S:bS,L:bL}; if(bS==null||bL==null) return out; out.pending=false; out.winner=bS<bL?'S':bL<bS?'L':'push';
+    if(out.winner!=='push'){ const win=out.winner==='S'?S:L, lose=out.winner==='S'?L:S; out.bonus=sideBonus(pub,c,g,h,scores,side,win,lose,vals,out.winner==='S'?bS:bL,out.winner==='S'?bL:bS); out.birdie=out.bonus.mult>1;
+      const b=out.bonus.mult, a=wolfAmounts(S.length,L.length,{small:stake,large:stake},1), sgn=out.winner==='S'?1:-1;
+      S.forEach(id=>{ out.money[id]=Math.round(sgn*a.small*b*100)/100; }); L.forEach(id=>{ out.money[id]=Math.round(-sgn*a.large*b*100)/100; }); }
+    return out; }
+  out.sides={S:[hawk],L:players.map(p=>p.id).filter(id=>id!==hawk)}; const bH=bestOf([hawk]); out.best={S:bH,A:bestOf(pairs[0]),B:bestOf(pairs[1])};
+  if(bH==null||out.best.A==null||out.best.B==null) return out;
+  out.pending=false;
+  out.matches=pairs.map((pr,k)=>{ const bp=out.best[k?'B':'A'], res=bH<bp?'H':bp<bH?'P':'push';
+    const bo=res==='push'?{mult:1,txt:''}:sideBonus(pub,c,g,h,scores,side,res==='H'?[hawk]:pr,res==='H'?pr:[hawk],vals,res==='H'?bH:bp,res==='H'?bp:bH); return {pair:pr,best:bp,res,bonus:bo,amt:0}; });
+  out.sweep=out.matches.every(m=>m.res==='H'); const x2=out.sweep?2:1; let hm=0;
+  out.matches.forEach(m=>{ if(m.res==='push') return; m.amt=Math.round(stake*m.bonus.mult*x2*100)/100; const sgn=m.res==='H'?1:-1; m.pair.forEach(id=>{ out.money[id]=-sgn*m.amt; hm+=sgn*m.amt; }); });
+  out.money[hawk]=Math.round(hm*100)/100; out.birdie=out.matches.some(m=>m.bonus.mult>1);
+  out.winner=out.money[hawk]>0?'S':out.money[hawk]<0?'L':'push';
+  return out; }
 /* the group's ledger over the round: per player, and every hole in play order (the wolf of a Big Lou hole depends on the money before it) */
 function sideLedger(pub,g,scores,side){ const c=(pub.courses||{})[g.course]||Object.values(pub.courses||{})[0]||null, po=playOrder(g.startHole);
   const net={}; (g.players||[]).forEach(p=>{ net[p.id]=0; }); const holes=[];
-  po.forEach(h=>{ let x; if(side.game==='banker'){ const bk=bankerOn(side,g,h,holes); x=bankerHole(pub,c,g,h,scores,side,bk); if(!bk) x.tie=bankerTie(side,g,h,holes); } else if(side.game==='robin'){ x=robinHole(pub,c,g,h,scores,side); } else if(side.game==='flip') x=flipHole(pub,c,g,h,scores,side); else { x=sideHole(pub,c,g,h,scores,side,wolfOn(side,g,h,net)); if(x.bigLou&&!x.wolf) x.tie=louTied(side,g,h,net); }
+  po.forEach(h=>{ let x; if(side.game==='banker'){ const bk=bankerOn(side,g,h,holes); x=bankerHole(pub,c,g,h,scores,side,bk); if(!bk) x.tie=bankerTie(side,g,h,holes); } else if(side.game==='robin'){ x=robinHole(pub,c,g,h,scores,side); } else if(side.game==='flip') x=flipHole(pub,c,g,h,scores,side); else if(side.game==='hawk') x=hawkHole(pub,c,g,h,scores,side,wolfOn(side,g,h,net)); else { x=sideHole(pub,c,g,h,scores,side,wolfOn(side,g,h,net)); if(x.bigLou&&!x.wolf) x.tie=louTied(side,g,h,net); }
     holes.push(x); if(side.game!=='robin'){ x.before=Object.assign({},net); for(const id in x.money) net[id]=Math.round(((net[id]||0)+x.money[id])*100)/100; } });
   // the robin's money can wait for the end of a stretch, so its running total is summed once every hole is known (the wolf's Big Lou needs it hole by hole)
   if(side.game==='robin'){ if(side.pay==='match') robinMatches(side,g,holes); holes.forEach(x=>{ x.before=Object.assign({},net); for(const id in x.money) net[id]=Math.round(((net[id]||0)+x.money[id])*100)/100; }); }

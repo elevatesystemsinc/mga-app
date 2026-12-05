@@ -31,7 +31,7 @@ async def main():
     check('six players: no side game offered, no Side tab',await A.evaluate("()=>!document.getElementById('sgGo')&&document.getElementById('tabSide').hidden"))
     await A.evaluate("()=>{ localStorage.clear(); }"); await A.goto(page('score.html')+'?e=hammer-day'); await A.wait_for_function("()=>!!pub")
     await A.fill('#code','HAM12'); await A.click('#joinBtn'); await A.wait_for_function("()=>!!groupId&&!!document.getElementById('sgGo')")
-    check('four players: the ask names Hammer',await A.evaluate("()=>/Wolf, Hammer, Banker, Flip or a round robin/.test(document.body.innerText)"))
+    check('four players: the ask names Hammer',await A.evaluate("()=>/Wolf, Hammer, Hawk, Banker, Flip or a round robin/.test(document.body.innerText)"))
     await A.click('#sgGo'); await A.wait_for_selector('#sgStart'); await A.click('[data-game="hammer"]'); await A.wait_for_function("()=>document.querySelector('[data-game=\"hammer\"]').classList.contains('on')")
     txt=await A.evaluate("()=>document.body.innerText")
     check('hammer set-up: the wolf\'s page with the hammer line and Start the hammer',all(x in txt for x in ['Hammer','each player — two against two','Tee order','The hammer','accepted, the hole doubles','Start the hammer']),txt[:300])

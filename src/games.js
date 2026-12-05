@@ -167,7 +167,7 @@ function designGame(g){
 /* a cart game: no pots at all — the money is the side game the cart sets up on the scoring page (wolf, hammer, banker, flip, the
    robin), so up to five play as one group (the owner, Nov 13: "it's just five of us, so we're in a single group… we're just playing banker") */
 const isCartGame=g=>!!g&&(!!g.cart||!(g.pots||[]).length);
-const CART_TEXT='no pots — the cart sets its game up on the scoring page: Wolf, Hammer, Banker, Flip or a round robin';
+const CART_TEXT='no pots — the cart sets its game up on the scoring page: Wolf, Hammer, Hawk, Banker, Flip or a round robin';
 const potsText=pots=>pots.filter(p=>p.kind!=='manual').map(p=>`${p.name} ${gMoney(p.entry)}`).join(' · ')||'no competitions';
 const gamePotsText=g=>isCartGame(g)?'a cart game — '+CART_TEXT:potsText(g.pots);
 /* the QR library, loaded on demand (the game page's scoring link) */
@@ -761,6 +761,7 @@ function sideGamesCard(ev){ if(!ev||KEYMODE) return ''; sideLoad(ev); const rows
       const line=sd.game==='banker'?`the banker names the range on every tee inside $${+st.min||0}–$${+st.max||0}, the bank ${sd.bank==='order'?'rotates with the tee order':'to the hole’s winner'}`
         :sd.game==='flip'?`heads v tails for $${+st.hole||0} a player on the larger side, all the same coin and the low ball takes $${+st.hole||0} from each`
         :sd.game==='robin'?`${sd.pay==='match'?`each ${+sd.seg||6}-hole robin a match for $${+st.hole||0}`:`$${+st.hole||0} a hole`} on the best ball${sd.points==='both'?' and the low total':''}, partners drawn and switched every ${+sd.seg||6} holes`
+        :sd.game==='hawk'?`$${+st.hole||0} a man — the hawk picks before the tee shots, a partner or alone against both pairs, both bets doubled by beating both`
         :(()=>{ const a=wolfAmounts(1,grp.players.length-1,st), b=wolfAmounts(2,grp.players.length-2,st); return `${grp.players.length%2===0?`$${a.large} a player`:`$${a.large} a player on the big side${grp.players.length>=4?`, $${b.small} each as a pair`:''}`}, the lone wolf for $${a.pot}${sd.game==='hammer'?', the hammer doubles the hole':''}`; })();
       return `<div class="mini"><div class="mr" style="grid-template-columns:minmax(0,1fr)"><div class="cell2"><b>Group ${esc(eg.code||grp.label||'')} · ${esc(sideGame(sd.game).name)}</b><small>${sd.scoring==='gross'?'gross':'net'} · ${line}${sd.birdies&&sd.birdies!=='off'?' · '+sd.birdies+' birdies double, eagles triple':''} · ${L.played} of 18 holes settled</small></div></div>
         ${L.rows.map(x=>`<div class="mr num" style="grid-template-columns:minmax(0,1fr) 90px"><span>${esc(x.name)}</span><b class="r ${netCls(x.net)}">${gSigned(x.net)}</b></div>`).join('')}</div>`; }).join('')}

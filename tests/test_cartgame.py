@@ -47,7 +47,7 @@ async def main():
     check('the phone: five in the group, no Finish tab (no competitions), the side-game tab on',ph['finish'] and ph['side'] and ph['n']==5 and ph['comps']==0,json.dumps(ph))
     await A.click('#sgGo'); await A.wait_for_selector('#sgStart')
     chips=await A.evaluate("()=>Object.fromEntries([...document.querySelectorAll('[data-game]')].map(b=>[b.dataset.game,b.disabled]))")
-    check('five in the cart: Wolf, Hammer, Banker and Flip allowed, the robin not',chips=={'wolf':False,'hammer':False,'banker':False,'robin':True,'flip':False},json.dumps(chips))
+    check('five in the cart: Wolf, Hammer, Hawk, Banker and Flip allowed, the robin not',chips=={'wolf':False,'hammer':False,'hawk':False,'banker':False,'robin':True,'flip':False},json.dumps(chips))
     await A.click('[data-game="banker"]'); await A.wait_for_selector('#sgMin'); await A.click('[data-me="'+pub['pub']['groups'][0]['players'][0]['id']+'"]'); await A.click('#sgStart'); await A.wait_for_function("()=>!!side&&side.game==='banker'&&tab==='score'")
     # --- phantom pars: › over an untouched hole writes nothing; one score entered and › fills the rest; Save & next fills an untouched hole
     await A.click('#next'); await A.wait_for_timeout(200)
