@@ -211,6 +211,7 @@ async function refresh(){
   if(document.visibilityState!=='visible') return;
   const changed=await loadEvent(); if(changed==='error'||changed==='none') return;
   if(BIG||tab==='board'||tab==='finish'){ await loadScores(); if(!document.querySelector('.ov')) render(); }
+  else if(groupId&&!typing()){ const before=JSON.stringify(scores); await loadScores(); if(changed||JSON.stringify(scores)!==before) render(); }   // the cart's own card catches a partner's phone too, not only through realtime
   else if(changed&&!typing()) render();
   if(code&&side&&(tab==='score'||tab==='side')) loadSide();
 }
@@ -230,7 +231,8 @@ async function boot(){
   setInterval(refresh,30000); setInterval(()=>{ if(tab==='finish'&&!BIG) refresh(); },10000);
   setInterval(()=>{ if(code&&!BIG&&(tab==='score'||tab==='side')&&Date.now()-sideAt>9000&&!typing()) loadSide(); },10000);
   try{ ME=localStorage.getItem(MEKEY)||''; }catch(_){}
-  if(BIG) setInterval(()=>{ const fl=(pub&&pub.flights)||[]; if(fl.length<2||qs.get('flight')) return; lbFlight=fl[(fl.indexOf(lbFlight)+1)%fl.length]; render(); },12000);   // the wall screen walks through the flights, 12 s each; ?flight=A pins one document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') refresh(); });
+  if(BIG) setInterval(()=>{ const fl=(pub&&pub.flights)||[]; if(fl.length<2||qs.get('flight')) return; lbFlight=fl[(fl.indexOf(lbFlight)+1)%fl.length]; render(); },12000);   // the wall screen walks through the flights, 12 s each; ?flight=A pins one
+  document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') refresh(); });
   const saved=(()=>{ try{ return JSON.parse(localStorage.getItem(KEY)||'null'); }catch(_){ return null; } })();
   const qg=(qs.get('g')||'').trim();
   if(qg&&!BIG){ const ok=await join(qg,true); if(ok) history.replaceState(null,'',location.pathname+'?e='+encodeURIComponent(SLUG)); }

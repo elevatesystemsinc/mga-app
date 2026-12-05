@@ -415,6 +415,14 @@ Tournament = { id, name, season, days, startDate, field:[{id,memberId,team,paid,
     old group IDs — "That group ID isn't in this event"): `publishEvent` remembers `PUB_SIG` only once the upsert succeeds, and on a
     duplicate-slug error looks the row up — a row of this organization whose id no open document knows is deleted and the publish
     retried once. `deleteGame` reports a row delete that fails. The orphan that day was renamed by hand in SQL.
+  - **The hub re-reads live scores every 20 s** (the Shitbirds, Dec 5, 2026: "live scoring does not appear to be updating" — the scores were
+    landing, but the hub loaded an event's scores once and then trusted the realtime channel, whose callback only re-rendered the Golf page and
+    the dashboard, never the game page or a tournament's Rounds tab; a phone that slept or an admin link's anonymous socket missed events and
+    nothing fetched them again): golf.js `fetchScores(ev)` answers whether the rows differ, `startScorePoll()` (from the first `loadScores`)
+    re-reads every `liveEvents()` event already held in `golfScores` every 20 s while the tab is visible and on `visibilitychange`, and the
+    realtime callback and the poll render on any page in `SCORE_PAGES` (`scoresShown()`: not with a drawer open or a field focused). The
+    scoring page's own `visibilitychange` refresh had been glued onto a comment line in `boot()` and never registered — a phone back from the
+    pocket waited for the 30 s tick; it is its own line now.
   - **Published copy stays current**: `publishIfChanged(ev)` (golf.js) runs on every render of a game page, a Golf
     event page and a tournament's Rounds tab — it republishes when `publicEvent(ev)` differs from what this session
     last sent (`PUB_SIG`), so a new build that changes derived data (competitions, handicaps, `matchBy`…) reaches the

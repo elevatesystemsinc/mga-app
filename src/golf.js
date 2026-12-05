@@ -187,16 +187,35 @@ function removeEventPlayer(ev,pid){ let found=false;
   if(found) dropPlayerScores(ev,pid); return found; }
 function deleteEventRow(id){ return KEYMODE?keyRPC('hub_key_golf_delete',{p_id:id}):sb.from('golf_events').delete().eq('id',id); }
 function scoresFor(ev){ return CLOUD&&sessionOK?(golfScores[ev.id]||{}):(golfData().localScores[ev.id]||{}); }
+const SCORE_PAGES=['golf','dash','game','games','tournament','tournaments'];   // the pages that show live scores
+const scoresShown=()=>SCORE_PAGES.includes(view.page)&&!drawerOpen()&&!(document.activeElement&&/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName));
+/* fetch an event's scores; answers true when they differ from what the hub holds */
+async function fetchScores(ev){
+  const {data,error}=await selectAll(sb.from('golf_scores').select('player_id,hole,strokes').eq('event_id',ev.id));
+  if(error) return false;
+  const m={}; for(const r of data||[]) (m[r.player_id]=m[r.player_id]||{})[r.hole]=r.strokes;
+  const changed=JSON.stringify(m)!==JSON.stringify(golfScores[ev.id]||null); golfScores[ev.id]=m; return changed;
+}
 async function loadScores(ev){
   if(!CLOUD||!sessionOK) return;
-  const {data,error}=await selectAll(sb.from('golf_scores').select('player_id,hole,strokes').eq('event_id',ev.id));
-  if(error) return;
-  const m={}; for(const r of data||[]) (m[r.player_id]=m[r.player_id]||{})[r.hole]=r.strokes; golfScores[ev.id]=m;
+  await fetchScores(ev);
   if(!golfSub){ golfSub=sb.channel('golf-scores').on('postgres_changes',{event:'*',schema:'public',table:'golf_scores'},p=>{
       const r=p.new&&p.new.event_id?p.new:p.old; if(!r||!golfScores[r.event_id]) return;
       const m2=golfScores[r.event_id]; if(p.eventType==='DELETE'){ if(m2[r.player_id]) delete m2[r.player_id][r.hole]; } else (m2[r.player_id]=m2[r.player_id]||{})[r.hole]=r.strokes;
-      if(!drawerOpen()&&['golf','dash'].includes(view.page)) render(); }).subscribe(); }
+      if(scoresShown()) render(); }).subscribe();
+    startScorePoll(); }
   if(!drawerOpen()) render();
+}
+/* realtime is a push that can be missed — a phone or laptop that slept, an admin link's anonymous channel, a dropped socket —
+   so the hub also re-reads the live events' scores every 20 s while it is on screen and whenever it comes back into view
+   (the Shitbirds, Dec 5, 2026: the game page sat on the scores it loaded first, with no way to catch up but a reload) */
+let scorePollOn=false, scorePolling=false;
+function startScorePoll(){
+  if(scorePollOn) return; scorePollOn=true;
+  const tick=async()=>{ if(document.visibilityState!=='visible'||scorePolling||!CLOUD||!sessionOK) return; scorePolling=true;
+    try{ let changed=false; for(const ev of liveEvents()){ if(!golfScores[ev.id]) continue; if(await fetchScores(ev)) changed=true; } if(changed&&scoresShown()) render(); }
+    catch(_){} finally{ scorePolling=false; } };
+  setInterval(tick,20000); document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') tick(); });
 }
 async function setScore(ev,pid,hole,strokes){
   if(CLOUD&&sessionOK){
