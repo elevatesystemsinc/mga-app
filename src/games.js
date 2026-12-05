@@ -130,11 +130,12 @@ function vGames(m){
   const tot=gs.reduce((a,g)=>{ a.money+=gameMoney(g).total; a.players+=g.players.length; return a; },{money:0,players:0});
   const cols='grid-template-columns:120px minmax(0,1.5fr) minmax(0,1fr) 80px 100px 110px 40px';
   const row=g=>{ const mo=gameMoney(g), ev=gameEvent(g); return `<div class="tr num click" data-game="${g.id}" style="${cols}"><span>${g.date?shortDate(g.date).replace(/, \d{4}$/,''):'TBD'}${g.time?`<br><small class="muted">${fmtTime(g.time)}</small>`:''}</span><div class="cell2"><b class="trunc" style="color:var(--navy)">${esc(gameTitle(g))}</b><small class="trunc">${esc(gameName(g))}${ev&&isLiveNow(ev)?' · <span class="pos">● live</span>':''}</small></div><span class="muted">${g.players.length} player${g.players.length===1?'':'s'}${mo.unpaid&&!isUpcoming(g)?` · <span class="neg">${mo.unpaid} unpaid</span>`:''}</span><span class="r">${gMoney(mo.entry)}</span><span class="r">${gMoney(mo.total)}</span><span>${g.status==='settled'?'<span class="chip navy">Settled</span>':Math.abs(mo.left)>0.004&&!isUpcoming(g)?`<span class="chip warn">${gMoney(mo.left)} to pay out</span>`:isUpcoming(g)?'<span class="chip">Upcoming</span>':'<span class="chip ok">Paid out</span>'}</span><span class="ib">${I.chev}</span></div>`; };
-  m.innerHTML=head('Games',`The ${esc(orgShort())}’s ${Y()} season: who played, what went in, what was paid out.`,btn('New game','gmNew','pri',I.plus))+`
+  m.innerHTML=head('Games',`The ${esc(orgShort())}’s ${Y()} season: who played, what went in, what was paid out.`,btn('Cart game','gmCart','',I.users)+btn('New game','gmNew','pri',I.plus))+`
   <div class="grid g3">${kpi('Games this season',String(gs.length),`${past.length} played · ${up.length} upcoming`)}${kpi('Money through the group',gMoney(tot.money),'every pot, all games')}${kpi('Player-games',String(tot.players),gs.length?`${(tot.players/gs.length).toFixed(1)} players a game`:'')}</div>
   <div class="card" style="overflow:hidden">${gs.length?`<div class="tw"><div class="t" style="min-width:760px"><div class="tr th" style="${cols}"><span>Date</span><span>Game</span><span>Players</span><span class="r">All in</span><span class="r">Pots</span><span>Status</span><span></span></div>${up.concat(past).map(row).join('')}</div></div>`
-  :`<div class="empty"><b>No games yet</b><span>Search the names of who’s playing, pick the competitions, save. Everyone scores on their phones and the group finishes the game itself — skins, the draw, the money.</span><button class="btn pri" id="gmNew2">${I.plus}New game</button></div>`}</div>`;
+  :`<div class="empty"><b>No games yet</b><span>Search the names of who’s playing, pick the competitions, save. Everyone scores on their phones and the group finishes the game itself — skins, the draw, the money.</span><div class="actions"><button class="btn" id="gmCart2">${I.users}Cart game</button><button class="btn pri" id="gmNew2">${I.plus}New game</button></div></div>`}</div>`;
   $('gmNew').onclick=()=>designGame(null); const n2=$('gmNew2'); if(n2) n2.onclick=()=>designGame(null);
+  $('gmCart').onclick=()=>designGame(null,{cart:true}); const c2=$('gmCart2'); if(c2) c2.onclick=()=>designGame(null,{cart:true});
   m.querySelectorAll('[data-game]').forEach(r=>r.onclick=()=>{ view.gameId=r.dataset.game; render(); });
 }
 
@@ -159,8 +160,10 @@ function commitGameDraft(d,existing){
   if(g){ syncTo(g,d); } else { g=d; gamesData().push(g); }
   const ev=ensureGameEvent(g); ev.date=g.date; ev.groups.forEach(gr=>{ if(!gr.teeTime&&g.time) gr.teeTime=g.time; }); applyGameDefaults(g,ev,{course:wasCourse!==g.course,tee:wasTee!==g.tee}); publishEvent(ev);
   persist(); return g; }
-function designGame(g){
-  if(g) GD={id:g.id,draft:JSON.parse(JSON.stringify(g))}; else GD={id:null,draft:draftFromLast({players:false})};
+/* `opt.cart` (the Games page's and the dashboard's **Cart game** button; the owner, Dec 5: "a button when creating a game that lets me add
+   players to a 5-man group and it's just a side game"): the draft starts as a cart game — no pots, up to five in one cart, no confirm on Save */
+function designGame(g,opt){ opt=opt||{};
+  if(g) GD={id:g.id,draft:JSON.parse(JSON.stringify(g))}; else { GD={id:null,draft:draftFromLast({players:false,pots:!opt.cart})}; if(opt.cart){ GD.draft.cart=true; GD.draft.name=GD.draft.name||'Cart game'; } }
   view.gdesign=GD.id||'new'; view.gameId=null; go('games');
 }
 
@@ -176,7 +179,7 @@ function groupIdsText(g,ev){ return `${gameTitle(g)} · ${gameWhen(g)}\nScore he
 async function copyText(text,msg){ try{ await navigator.clipboard.writeText(text); toast(msg||'Copied'); }catch(_){ prompt('Copy this:',text); } }function loadQR(){ if(typeof qrcode==='function') return Promise.resolve(); return new Promise((ok,bad)=>{ let i=0; const next=()=>{ if(i>=QR_SRC.length) return bad(new Error('no qr')); const s=document.createElement('script'); s.src=QR_SRC[i++]; s.onload=ok; s.onerror=next; document.head.appendChild(s); }; next(); }); }
 function vGameDesign(m){
   if(!GD){ view.gdesign=null; render(); return; }
-  const d=GD.draft, courses=golfData().courses, isNew=!GD.id;
+  const d=GD.draft, courses=golfData().courses, isNew=!GD.id, cart=!!d.cart&&!d.pots.length;
   const lib=enabledGames().filter(x=>!x.tool), groups=[...new Set(lib.map(x=>x.group))];
   const inG=new Set(d.players.map(p=>p.memberId).filter(Boolean));
   const pool=gamePool();
@@ -202,21 +205,22 @@ function vGameDesign(m){
       ${pot.kind==='dots'?`<div class="frow2">${field('Points for a birdie','gdDb_'+pot.id,dr.birdie,{type:'number'})}${field('Points for an eagle','gdDe_'+pot.id,dr.eagle,{type:'number'})}</div>${field('Hand-tallied dots','gdDk_'+pot.id,dr.kinds.join(', '),{hint:'Comma-separated: sandies, greenies, chip-ins, polies…'})}`:''}
     </div>`; };
   m.innerHTML=`<div class="crumb"><button id="gdBack">Games</button><span class="muted">/</span><span class="muted">${isNew?'New game':esc(gameTitle(d))}</span></div>
-  <div class="phead"><div><h1 class="h1">${isNew?'Design the game':'Game design'}</h1><p class="sub">Who plays, which competitions run on the day’s scores, what goes in each and how it pays.</p></div><div class="actions">${isNew?'':`<button class="btn danger" id="gdDelete">${I.trash}Delete game</button>`}<button class="btn" id="gdCancel">Cancel</button><button class="btn pri" id="gdSave">${isNew?'Create game':'Save game'}</button></div></div><div class="rule"></div>
+  <div class="phead"><div><h1 class="h1">${cart?(isNew?'A cart game':'Cart game'):isNew?'Design the game':'Game design'}</h1><p class="sub">${cart?'One cart of up to five, nothing in the pots. Name the day, add who’s in, create it — the cart picks Wolf, Hammer, Hawk, Banker, Flip or a round robin on the scoring page and settles the money on the phones.':'Who plays, which competitions run on the day’s scores, what goes in each and how it pays.'}</p></div><div class="actions">${isNew?'':`<button class="btn danger" id="gdDelete">${I.trash}Delete game</button>`}<button class="btn" id="gdCancel">Cancel</button><button class="btn pri" id="gdSave">${cart?(isNew?'Create cart game':'Save cart game'):isNew?'Create game':'Save game'}</button></div></div><div class="rule"></div>
   <div class="card pad" style="display:flex;flex-direction:column;gap:14px"><h2 class="h2">The day</h2>
     <div class="frow2">${field('Name','gdName',d.name,{ph:'e.g. Friday game'})}<div class="frow2"><div class="fld"><label class="lbl" for="gdCourse">Course</label><select class="inp" id="gdCourse">${courseOptionsHTML(d.course)}</select></div>${field('Tee','gdTee',d.tee||'White',{type:'select',options:((courseById(d.course)||courses[0]||{tees:[]}).tees||[]).map(t=>[t.name,t.name]),hint:'The game default — any group or player can differ'})}</div></div>
     <div class="frow2">${field('Date','gdDate',d.date,{type:'date'})}${field('Tee time','gdTime',d.time||'',{type:'time'})}</div>
     ${field('When a skin fails validation, the call-out says','gdFail',d.failWord||'',{ph:'Didn’t validate',hint:'This game only. Leave blank for the usual wording; the phones say the same.'})}
-    <div class="frow2"><div class="fld"><span class="lbl">Money changes hands</span>${seg('gdWhen',[['after','After the round'],['before','Before the round']],d.payWhen||'after')}<p class="hint">After: the sheet leads with results and the settlement. Before: it leads with who has paid in.</p></div>
+    <div class="frow2"${cart?' hidden':''}><div class="fld"><span class="lbl">Money changes hands</span>${seg('gdWhen',[['after','After the round'],['before','Before the round']],d.payWhen||'after')}<p class="hint">After: the sheet leads with results and the settlement. Before: it leads with who has paid in.</p></div>
       <div class="fld"><span class="lbl">Settlement</span>${seg('gdSettle',[['pot','Pot — everyone puts in, winners pull out'],['net','Net — one figure per player']],d.settle||'pot')}</div>
       <div class="fld"><span class="lbl">Handicaps</span>${seg('gdHcp',[['full','Full — one allowance across the board'],['usga','USGA allowances — 95% stroke play, 85% best ball…']],d.hcp||'full')}<div style="display:flex;gap:10px;align-items:center;margin-top:8px"><input class="inp" id="gdAllow" type="number" inputmode="decimal" min="1" max="150" step="1" value="${d.allowPct!=null&&d.allowPct!==''?esc(d.allowPct):''}" placeholder="100" style="width:96px" aria-label="Allowance for the day"><span class="muted" style="font-size:13px">% allowance for the day — blank is 100%; a competition below may make its own exception</span></div></div></div>
     ${field('Notes','gdNotes',d.notes||'',{type:'textarea'})}
     ${field('Rules for the game sheet','gdRules',d.rules||'',{type:'textarea'})}<p class="hint" style="margin:-8px 0 0">Printed on the sheet as the house rules — one rule per line (e.g. “Gimmes inside the leather”, “Ties in skins: nobody’s”, “$5 for a two”).</p></div>
-  <div class="card pad" style="display:flex;flex-direction:column;gap:14px"><div class="cardhead" style="padding:0;border:0"><div><h2 class="h2">Competitions</h2><span class="muted">Each runs on the same scores with its own entry, players and payout.</span></div>
+  ${cart?`<div class="card pad" style="display:flex;flex-direction:column;gap:10px"><div class="cardhead" style="padding:0;border:0"><div><h2 class="h2">The side game</h2><span class="muted">Nothing in the pots. On the scoring page the cart sets up <b>Wolf</b>, <b>Hammer</b>, <b>Hawk</b>, <b>Banker</b>, <b>Flip</b> or a <b>round robin</b> — the stakes, who’s who, the tee order — and the phones settle it hole by hole.</span></div><div class="actions"><button class="btn sm" id="gdUncart" type="button">Add competitions instead</button></div></div></div>`:''}
+  <div class="card pad" style="display:flex;flex-direction:column;gap:14px"${cart?' hidden':''}><div class="cardhead" style="padding:0;border:0"><div><h2 class="h2">Competitions</h2><span class="muted">Each runs on the same scores with its own entry, players and payout.</span></div>
       <div class="actions"><select class="inp" id="gdAddSel" style="height:38px;width:auto"><option value="">Add a competition…</option>${groups.map(gr=>`<optgroup label="${esc(gr)}">${lib.filter(x=>x.group===gr).map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('')}</optgroup>`).join('')}</select></div></div>
     ${d.pots.length?d.pots.map(potCard).join(''):d.cart?'<div class="empty"><b>A cart game — nothing in the pots</b><span>The cart sets its own game up on the scoring page (wolf, hammer, banker, flip, a round robin). Add a competition here and it becomes an ordinary game.</span></div>':'<div class="empty"><b>No competitions — a cart game</b><span>Saved like this it is a cart game: nothing in the pots, the cart sets its own game up on the scoring page (wolf, hammer, banker, flip, a round robin). Add stroke play, a best ball, skins — as many as the group wants — to make it an ordinary game.</span></div>'}
     ${d.pots.filter(potOneBall).length&&d.pots.some(p=>p.kind==='format'&&!potOneBall(p))?'<div class="banner">A scramble, foursomes or greensome is one ball per team — it can’t share a round with own-ball competitions. Keep one or the other.</div>':''}</div>
-  <div class="card pad" style="display:flex;flex-direction:column;gap:14px"><div class="cardhead" style="padding:0;border:0"><div><h2 class="h2">Who’s in</h2><span class="muted">${d.players.length} playing · tick who is in each competition</span></div>
+  <div class="card pad" style="display:flex;flex-direction:column;gap:14px"><div class="cardhead" style="padding:0;border:0"><div><h2 class="h2">Who’s in</h2><span class="muted">${cart?`${d.players.length} of 5 in the cart${d.players.length>=5?' — the cart is full':''}`:`${d.players.length} playing · tick who is in each competition`}</span></div>
       <div class="actions"><input class="inp" id="gdQ" placeholder="Add anyone from the club…" style="height:38px;width:220px" autocomplete="off"><div class="pick" id="gdPick" style="display:none;position:absolute;z-index:5;max-height:260px;width:300px"></div><input class="inp" id="gdGuest" placeholder="Guest name" style="height:38px;width:160px"><button class="btn sm" id="gdGuestAdd" type="button">Add guest</button></div></div>
     ${d.players.length?`<div class="tw"><div class="t gd-grid" style="min-width:${360+pots.length*96}px"><div class="tr th" style="grid-template-columns:minmax(160px,1fr) ${pots.map(()=>'90px').join(' ')} 80px 40px"><span>Player</span>${pots.map(pot=>`<span class="r" title="${esc(pot.name)}">${esc(pot.name.length>11?pot.name.slice(0,10)+'…':pot.name)}<br><small class="muted">${gMoney(pot.entry)}</small></span>`).join('')}<span class="r">All in</span><span></span></div>
       ${d.players.slice().sort((a,b)=>gpName(a).localeCompare(gpName(b))).map(p=>`<div class="tr num" style="grid-template-columns:minmax(160px,1fr) ${pots.map(()=>'90px').join(' ')} 80px 40px"><div class="cell2"><b class="trunc">${esc(gpName(p))}</b>${p.memberId?'':'<small>Guest</small>'}</div>${pots.map(pot=>`<span class="r"><input type="checkbox" data-gdin="${pot.id}|${p.id}"${potIn(pot,p)?' checked':''} aria-label="${esc(gpName(p))} in ${esc(pot.name)}"></span>`).join('')}<b class="r">${gMoney(allIn(p))}</b><button class="ib" data-gdpx="${p.id}" aria-label="Remove">${I.x}</button></div>`).join('')}
@@ -249,8 +253,9 @@ function vGameDesign(m){
   m.querySelectorAll('[data-gdpx]').forEach(b=>b.onclick=()=>{ readAll(); const p=d.players.find(x=>x.id===b.dataset.gdpx); if(gpOut(d,p)&&!confirm(`${gpName(p)} has payouts recorded. Remove anyway?`)) return; removePlayer(d,p,{keepEvent:true}); rerender(); });
   const q=$('gdQ'), pk=$('gdPick'); q.oninput=()=>{ const s=q.value.toLowerCase().trim(); const hits=s?pool.filter(x=>!inG.has(x.id)&&memberName(x).toLowerCase().includes(s)).slice(0,8):[];
     pk.innerHTML=hits.map(x=>`<button type="button" data-gdadd="${x.id}"><span class="av">${initials(x)}</span><b>${esc(memberName(x))}</b>${poolTag(x)}<span class="muted" style="margin-left:auto;font-size:12.5px">${x.hcp?'Index '+esc(x.hcp):''}</span></button>`).join('')||(s?'<span class="muted" style="padding:10px 14px;display:block">No one matches.</span>':''); pk.style.display=pk.innerHTML?'':'none';
-    pk.querySelectorAll('[data-gdadd]').forEach(b=>b.onclick=()=>{ readAll(); addPlayer(d,{memberId:b.dataset.gdadd}); rerender(); setTimeout(()=>{ const n=$('gdQ'); if(n) n.focus(); },0); }); };
-  $('gdGuestAdd').onclick=()=>{ const n=fv('gdGuest'); if(!n) return; readAll(); addPlayer(d,{name:n}); rerender(); };
+    pk.querySelectorAll('[data-gdadd]').forEach(b=>b.onclick=()=>{ if(cart&&d.players.length>=5){ toast('A cart game is five at most — make it an ordinary game for more'); return; } readAll(); addPlayer(d,{memberId:b.dataset.gdadd}); rerender(); setTimeout(()=>{ const n=$('gdQ'); if(n) n.focus(); },0); }); };
+  $('gdGuestAdd').onclick=()=>{ const n=fv('gdGuest'); if(!n) return; if(cart&&d.players.length>=5){ toast('A cart game is five at most — make it an ordinary game for more'); return; } readAll(); addPlayer(d,{name:n}); rerender(); };
+  const uc=$('gdUncart'); if(uc) uc.onclick=()=>{ readAll(); delete d.cart; if(!d.pots.length) d.pots.push(newPot('stroke',d)); rerender(); };
   $('gdSave').onclick=()=>{ readAll(); if(!d.pots.length&&!d.cart){ if(!confirm('No competitions — save it as a cart game? Nothing in the pots; the cart sets its own game up on the scoring page (wolf, hammer, banker, flip, a round robin).')) return; d.cart=true; }
     const bad=d.pots.find(p=>p.kind==='format'&&p.rules.places&&p.rules.places.length&&p.rules.places.reduce((a,b)=>a+b,0)!==100); if(bad){ toast(`${bad.name||'A competition'}: the payout places add up to ${bad.rules.places.reduce((a,b)=>a+b,0)}% — make it 100%`); return; }
     if(d.pots.filter(potOneBall).length&&d.pots.some(p=>p.kind==='format'&&!potOneBall(p))){ toast('A one-ball game can’t share the round with own-ball competitions'); return; }
@@ -1037,7 +1042,7 @@ function vGroupDash(m){
   gamesData();
   const gs=seasonGames(), next=gs.filter(isUpcoming).reverse()[0], last=gs.filter(g=>!isUpcoming(g))[0], rows=ledgerRows('season');
   const through=sum(gs,g=>gameMoney(g).total), leader=rows[0], ts=seasonTournaments(Y());
-  m.innerHTML=head(`${Y()} Season`,esc(CLUB.name||CLUB_META.name)+' · '+esc(orgName()),btn('New game','dNewG','pri',I.plus))+`
+  m.innerHTML=head(`${Y()} Season`,esc(CLUB.name||CLUB_META.name)+' · '+esc(orgName()),btn('Cart game','dCart','',I.users)+btn('New game','dNewG','pri',I.plus))+`
   <div class="grid g4">
     ${kpi('Next game',next?(next.date?shortDate(next.date).replace(/, \d{4}$/,''):'TBD'):'—',next?`${esc(gameTitle(next))}${next.time?' · '+fmtTime(next.time):''} · ${next.players.length} in`:'nothing scheduled')}
     ${kpi('Games played',String(gs.filter(g=>!isUpcoming(g)).length),last?`last: ${esc(gameTitle(last))} · ${shortDate(last.date)}`:'')}
@@ -1058,6 +1063,6 @@ function vGroupDash(m){
     </div>
   </div>`;
   wireCommon(m);
-  $('dNewG').onclick=()=>designGame(null); const n2=$('dNewG2'); if(n2) n2.onclick=()=>designGame(null);
+  $('dNewG').onclick=()=>designGame(null); const n2=$('dNewG2'); if(n2) n2.onclick=()=>designGame(null); const dc=$('dCart'); if(dc) dc.onclick=()=>designGame(null,{cart:true});
   m.querySelectorAll('[data-game]').forEach(r=>r.onclick=()=>{ view.gameId=r.dataset.game; go('games'); });
 }

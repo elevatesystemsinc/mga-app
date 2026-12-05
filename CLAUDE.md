@@ -381,7 +381,7 @@ Tournament = { id, name, season, days, startDate, field:[{id,memberId,team,paid,
     side games' limit; six or more go in fours), the game page leads with "A cart game" (the sheet / image buttons there, no pot
     KPIs, the Side games in the carts card next, the who's-in grid without pot columns), the Games list reads "Cart game — no pots",
     and the designer opened on one shows "A cart game — nothing in the pots". The phone shows no Finish tab for it (`isGame()` = the
-    event has comps). `tests/test_cartgame.py` runs it on the hub and a phone.
+    event has comps). **The Cart game button** (the owner, Dec 5: "a button when creating a game that lets me add players to a 5-man group and it's just a side game"): **Cart game** beside New game on the Games page (its empty state too) and the group dashboard → `designGame(null,{cart:true})` — the draft starts with `cart:true` and no pots; the designer in cart mode (`cart` = the flag with no pots) reads "A cart game", hides the Competitions card and the money row (pay timing / settlement) behind a short **The side game** card, caps Who's in at **5 of 5 in the cart** (a sixth member or guest is refused with a toast), saves with **Create cart game** and no confirm, and **Add competitions instead** (`gdUncart`) drops the flag and adds stroke play. `tests/test_cartgame.py` runs it on the hub and a phone.
   - **Designer** (`designGame(g|null)` → `vGameDesign`, draft in `GD`; **New game** and the game page's Design): the day (name,
     date, course, pay timing, settlement), competitions (`newPot(catalogId,g)` + per-kind rule panels), who's in (a **search box**
     over `gamePool()` — eight hits as you type, never a list of every name —, guests by name, the players × pots checkbox grid).

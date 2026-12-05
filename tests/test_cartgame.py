@@ -35,6 +35,20 @@ async def main():
       return {chip, cartCard:t.includes('A cart game')&&t.includes('Side games in the carts'), noKpi:!t.includes('In the pots'), pages, list, des, next}; }""")
     check('the game page: the Cart game chip, the explainer, no pot KPIs; the sheet PDF builds; the list says cart game',r2['chip'] and r2['cartCard'] and r2['noKpi'] and r2['pages']>=1 and 'Cart game' in (r2['list'] or ''),json.dumps(r2)[:400])
     check('Design opens on a cart game; the next New game starts from its day with nobody in it and no pots',r2['des']['cart'] and r2['des']['empty'] and r2['next']=={'players':0,'pots':0,'course':True},json.dumps(r2['next']))
+    # --- the Cart game button (the owner, Dec 5): the designer opens as a cart game — no competitions card, Create cart game, five at most
+    r3=await hub.evaluate("""()=>{ go('games'); const btns=['gmCart','gmNew'].map(id=>!!document.getElementById(id)); document.getElementById('gmCart').click();
+      const t=document.body.innerText, h1=document.querySelector('.h1').textContent, save=document.getElementById('gdSave').textContent;
+      const compHidden=[...document.querySelectorAll('.card')].some(c=>c.hidden&&c.textContent.includes('Competitions')), sideCard=t.includes('The side game')&&t.includes('Hawk');
+      const money=document.getElementById('gdWhen').closest('.frow2').hidden;
+      ['p0','p1','p2','p3','p4'].forEach(id=>addPlayer(GD.draft,{memberId:id})); render(); const five=document.body.innerText.includes('5 of 5 in the cart — the cart is full');
+      document.getElementById('gdGuest').value='Sixth Man'; document.getElementById('gdGuestAdd').click(); const still=GD.draft.players.length;
+      document.getElementById('gdName').value='Cart Friday'; document.getElementById('gdSave').click();
+      const g=gamesData().find(x=>x.name==='Cart Friday'), ev=g&&gameEvent(g);
+      return {btns, h1, save, compHidden, sideCard, money, five, still, cart:g&&g.cart, pots:g&&g.pots.length, groups:ev&&ev.groups.map(x=>x.players.length), onGame:view.gameId===(g&&g.id)}; }""")
+    check('Cart game button: the designer opens as a cart game — the heading, Create cart game, no Competitions, the side-game card, no money row',r3['btns']==[True,True] and r3['h1']=='A cart game' and r3['save']=='Create cart game' and r3['compHidden'] and r3['sideCard'] and r3['money'],json.dumps(r3)[:400])
+    check('five fill the cart, a sixth is refused, Create makes the cart game with one group of five and no confirm',r3['five'] and r3['still']==5 and r3['cart'] and r3['pots']==0 and r3['groups']==[5] and r3['onGame'],json.dumps(r3)[:400])
+    r4=await hub.evaluate("""()=>{ designGame(null,{cart:true}); document.getElementById('gdUncart').click(); const t=document.querySelector('.h1').textContent, pots=GD.draft.pots.length, cart=!!GD.draft.cart; GD=null; view.gdesign=null; render(); return {t,pots,cart}; }""")
+    check('Add competitions instead: back to an ordinary game with stroke play',r4['t']=='Design the game' and r4['pots']==1 and not r4['cart'],json.dumps(r4))
     # --- the phone: the event published to the fake
     pub=await hub.evaluate("()=>{ const g=seasonGames()[0], ev=gameEvent(g); return {id:ev.id, slug:ev.slug, pub:publicEvent(ev), codes:Object.fromEntries(ev.groups.map(x=>[x.code,x.id]))}; }")
     fdb._rows('golf_events').append(copy.deepcopy({'id':pub['id'],'slug':pub['slug'],'public':pub['pub'],'codes':pub['codes']}))
