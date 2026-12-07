@@ -1299,6 +1299,30 @@ the wallet. The fake emulates the wallet actions and `member_me_as`; `tests/test
   (hours, slot grid, lead days, capacity, one a day, office-only, suspended members, the fee posted to acct_items) — and
   cancels through `member_cancel` (voids the fee). `member_slots` gives a day's taken slots without names.
 
+### Public booking with a card payment (`src/book_src.html` → `book.html?c=<slug>`, `public-booking-setup.sql`, `tests/test_public.py`)
+The owner, Dec 6, 2026 (Shady Valley: "their new racket sports facility be available to non-members… a credit card page to pay for their booking";
+prepaid, "refundable inside 24 hours or outside 24 hours… the cancellation window the club should definitely be able to set"; "No account for the
+public… just a confirmation email with a management link"; "semi-private courses will need this functionality for their golf course as well";
+"certain days or time frame windows that courts are available to the public"). Module `club`, only when Deluxe is connected (`payOn()`). **Per
+facility** (Facilities → Edit → *Open to the public*): `f.pub = {on, price:{amount, per booking|player}, lead (days ahead, 7), cancelHours (24),
+lateRefund (% after the cut-off, 0), windows:[{days:[0..6] ([] = every day), from, to}] ([] = every open hour)}`; the Facilities page's **Public
+booking** card shows who is open, the page link (`pubLink()`), *Page settings* (`pubSettingsDrawer`: the welcome text `booking.pubIntro`, the club's
+time zone `booking.tz` — cut-offs and "today" are worked out in it; set from the staff browser on first save). **The page**: `public_booking_doc`
+(the club, the public facilities, never a name) → facility · day strip (the lead days inside a window) · time pills from `public_slots` (counts
+only; a court with room is picked, the unit chips choose another) · how many · name / e-mail / mobile / note · **Continue to payment** → Deluxe's
+hosted form in the page (`public_hpf`) → `public_book` in the `payments` function (no sign-in: `public_*` actions skip the JWT): `public_hold`
+in SQL checks every rule and inserts a **`pending` row that holds the slot for 10 minutes** (`booking_live()`: booked, checked in, or a hold under
+10 minutes — `member_slots` / `member_book` / `public_slots` all count it; stale holds are deleted on the next hold), the sale (ref `pub:<booking>`,
+no member, no account), the row booked with `paid` / `payment_id` / `pay_log` / `manage_hash` (sha256 of a token), a confirmation e-mail through
+the `mail` function called **as the service role** (`internal` in mail) with the manage link `book.html?c=<slug>&m=<token>`; a declined card
+deletes the hold. **The manage link** (`public_manage`): the booking and `public_refund_due` — the whole payment at or before the cut-off, the late
+share after it, nothing once it has started — **Cancel** → `public_cancel` (`refundDPP`, the refund helper the account page's refund shares;
+the row cancelled with `refunded`; an e-mail). **The hub**: `.bb.pub` rows read "Public · paid $20.00" (a hold `.bb.hold` "paying…"), the drawer
+names the guest and the payment with **Refund…**, *Cancel booking* offers the refund (`pubRefund` → the `refund` action, which also marks the
+booking). The fake emulates the three RPCs and the three actions; `tests/test_public.py` runs staff set-up → the page → a second visitor → refusals
+→ a declined card → the sheet → the manage link outside and inside the cut-off → a hub cancel with refund. Not built: a Reports line for public
+money (it is in the payments log), e-mail reminders, member-priority holds.
+
 ### Settings — white label and module setup (`settings.js`, `mail-setup.sql`)
 Every hub has **Settings** (last entry on the rail; not in key mode). **Branding:** `db.brand = {logo (PNG data URL ≤ 600 px,
 from `logoFromFile`), w, h, at}` on the club or the organization; `brandOf()` / `brandLogo()` = the organization's own logo,

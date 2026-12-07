@@ -60,6 +60,23 @@ class FakeDB:
         hid=((me.get('account') or {}).get('of')) or mid; hm=next((x for x in ms if x.get('id')==hid),None) or me
         return (me.get('account') or {}).get('charge') is False or (hm.get('account') or {}).get('charge') is False
     def _rows(self,t): return self.rows.setdefault(('_tbl',t),{'table':t,'id':t,'data':[]})['data']
+    def _bklive(self,b):   # booking_live(): booked, checked in, or a public hold under 10 minutes old
+        if b['status'] in ('booked','checked_in'): return True
+        if b['status']!='pending': return False
+        try: at=datetime.datetime.fromisoformat(str(b.get('created_at','')).replace('Z','+00:00')).replace(tzinfo=None)
+        except Exception: return False
+        return (datetime.datetime.utcnow()-at).total_seconds()<600
+    def _pub_refund_due(self,club,b):   # public_refund_due(): the whole payment at or before the cut-off, the late share after it, nothing once started
+        import zoneinfo
+        f=next((f for f in ((club.get('booking') or {}).get('facilities') or []) if f['id']==b['facility']),{}); P=f.get('pub') or {}
+        tz=zoneinfo.ZoneInfo((club.get('booking') or {}).get('tz') or 'America/Chicago')
+        start=datetime.datetime.fromisoformat(b['date']+'T'+b['time']+':00').replace(tzinfo=tz); hrs=(start-datetime.datetime.now(tz)).total_seconds()/3600
+        cut=float(24 if P.get('cancelHours') is None else P.get('cancelHours')); late=max(0,min(100,float(P.get('lateRefund') or 0))); paid=float(b.get('paid') or 0)-float(b.get('refunded') or 0)
+        back=0 if hrs<=0 else (paid if hrs>=cut else round(paid*late/100,2))
+        return {'hours':round(hrs,1),'cutoff':cut,'late':late,'refund':max(0,back),'started':hrs<=0,'full':hrs>=cut}
+    def _pub_now(self,club):
+        import zoneinfo
+        tz=zoneinfo.ZoneInfo((club.get('booking') or {}).get('tz') or 'America/Chicago'); n=datetime.datetime.now(tz); return n.strftime('%Y-%m-%d'),n.strftime('%H:%M')
     def _col_match(self,row,filters):
         def get(k): return row.get(k,'wccc' if k=='tenant' else None)
         def one(kind,k,v):
@@ -274,10 +291,25 @@ class FakeDB:
                 for f in fires:
                     if f['id']==a.get('p_fire') and f['expo']==st.get('expo'): f['done_at']=None if a.get('p_undo') else now
                 return json.dumps({'data':True,'error':None})
+        if fn in ('public_booking_doc','public_slots','public_manage'):   # public-booking-setup.sql, in miniature (names never leave)
+            tn=a.get('p_tenant'); t=next((t for t in self._rows('tenants') if t['slug']==tn and t.get('status','active') in ('active','trial')),None); club=self.get('mga_hub','club',tn) or {}
+            if fn=='public_booking_doc':
+                if not t: return json.dumps({'data':None,'error':None})
+                B=club.get('booking') or {}; facs=[dict({k:f.get(k) for k in ('id','name','kind','units','unitNames','open','close','slot','cap')},pub=f.get('pub')) for f in (B.get('facilities') or []) if (f.get('pub') or {}).get('on')]
+                return json.dumps({'data':{'tenant':tn,'club':t['name'],'brand':(club.get('brand') or {}).get('logo'),'tz':B.get('tz') or 'America/Chicago','intro':B.get('pubIntro') or '','online':bool((t.get('pay_status') or {}).get('ok')),'facilities':sorted(facs,key=lambda f:f['name'])},'error':None})
+            if fn=='public_slots':
+                day=str(a['p_date']); taken=[{'time':b['time'],'unit':b['unit'],'n':max(1,len(b.get('players') or []))} for b in self._rows('bookings') if b.get('tenant','wccc')==tn and b['facility']==a['p_facility'] and b['date']==day and self._bklive(b)]
+                blocked=[{'from':k['from_t'],'to':k['to_t'],'units':k.get('units')} for k in self._rows('booking_blocks') if k.get('tenant','wccc')==tn and k['facility']==a['p_facility'] and k['date']==day]
+                return json.dumps({'data':{'taken':taken,'blocked':blocked},'error':None})
+            if fn=='public_manage':
+                h=hashlib.sha256(str(a.get('p_token') or '').encode()).hexdigest(); b=next((b for b in self._rows('bookings') if b.get('tenant','wccc')==tn and b.get('manage_hash')==h),None)
+                if not b: return json.dumps({'data':None,'error':None})
+                f=next((f for f in ((club.get('booking') or {}).get('facilities') or []) if f['id']==b['facility']),{})
+                return json.dumps({'data':{'id':b['id'],'facility':f.get('name',b['facility']),'kind':f.get('kind'),'unitName':((f.get('unitNames') or [])+['']*9)[b['unit']-1],'unit':b['unit'],'date':b['date'],'time':b['time'],'players':b.get('players') or [],'name':(b.get('guest') or {}).get('name'),'email':(b.get('guest') or {}).get('email'),'status':b['status'],'paid':b.get('paid'),'refunded':b.get('refunded'),'note':b.get('note'),'cancel':self._pub_refund_due(club,b)},'error':None})
         if fn in ('member_slots','member_book','member_cancel'):   # booking-setup.sql, in miniature
             me=next((u for u in self.auth_users if u['id']==self.me),None); em=(me or {}).get('email','').lower()
             club=self.get('mga_hub','club',a['p_tenant']) or {}; m=next((x for x in club.get('members',[]) if str(x.get('email','')).lower()==em),None)
-            mid=m and m['id']; rows=self._rows('bookings'); live=lambda b:b.get('tenant','wccc')==a['p_tenant'] and b['status'] in ('booked','checked_in')
+            mid=m and m['id']; rows=self._rows('bookings'); live=lambda b:b.get('tenant','wccc')==a['p_tenant'] and self._bklive(b)
             if fn=='member_slots':
                 day=str(a['p_date']); taken=[{'time':b['time'],'unit':b['unit'],'n':max(1,len(b.get('players') or [])),'mine':b['member_id']==mid} for b in rows if live(b) and b['facility']==a['p_facility'] and b['date']==day]
                 mine=sorted([b for b in rows if live(b) and b['member_id']==mid and b['date']>=datetime.date.today().isoformat()],key=lambda b:(b['date'],b['time']))
@@ -955,7 +987,7 @@ class FakeDB:
         station=None
         if b.get('key'):
             h=hashlib.sha256(str(b['key']).encode()).hexdigest(); station=next((r for r in self._rows('pos_stations') if r['key_hash']==h and not r.get('revoked_at') and r['tenant']==tn),None)
-        g=self._my_grant(tn); staff=self.admin or bool(g and g['role']=='staff'); who=('station:'+station['name']) if station else ('u:'+self.me)
+        pub=str(act or '').startswith('public_'); g=self._my_grant(tn); staff=self.admin or bool(g and g['role']=='staff'); who=('station:'+station['name']) if station else ('public' if pub else 'u:'+self.me)
         acct=self.payaccts.get(tn); webhook='https://fake.local/functions/v1/payments-webhook?tenant='+tn
         def redacted(a): return {'provider':'deluxe','env':a['env'],'client_id':(a.get('client_id') or '')[:4]+'…' if a.get('client_id') else '','has_secret':bool(a.get('client_secret')),'partner_token':'…'+(a.get('partner_token') or '')[-6:] if a.get('partner_token') else '','hpf_token':'…'+(a.get('hpf_token') or '')[-6:] if a.get('hpf_token') else '','has_webhook_secret':bool(a.get('webhook_secret')),'status':a.get('status')}
         def check(a):
@@ -1038,6 +1070,60 @@ class FakeDB:
                     user_row(mid)['autopay']=True
                 sync_autopay(mid); return ok({'ok':True})
             if act=='autopay_off': u=user_row(mid); u['autopay']=False; u['pay_method']=None; return ok({'ok':True})
+        if pub:   # the public booking page (public-booking-setup.sql + the function's public_* actions, in miniature)
+            club=self.get('mga_hub','club',tn) or {}; facs=(club.get('booking') or {}).get('facilities') or []
+            if act=='public_hpf': return ok({'ok':True,'script':'https://hostedform2.deluxe.com/V2/deluxe.js','xtoken':acct.get('hpf_token') or acct.get('partner_token'),'env':acct['env']})
+            def mail(to,subject,title,lines,link):
+                self._mail({'tenant':tn,'org':'club','to':to,'subject':subject,'text':title+'\n'+'\n'.join(lines)+('\n'+link if link else ''),'html':'<p>'+title+'</p>'+''.join('<p>'+l+'</p>' for l in lines)+(('<a href="'+link+'">Manage my booking</a>') if link else ''),'_public':True}); return True
+            if act=='public_book':
+                f=next((f for f in facs if f['id']==b.get('facility')),None)
+                if not f or not (f.get('pub') or {}).get('on'): return er('This facility is not open to public booking')
+                gst=b.get('guest') or {}; nm=str(gst.get('name') or '').strip()
+                if not nm: return er('Your name is needed')
+                if not re.match(r'^[^@\s]+@[^@\s]+\.[^@\s]+$',str(gst.get('email') or '')): return er('A valid e-mail is needed for the confirmation')
+                P=f.get('pub') or {}; day=str(b.get('date')); tm=str(b.get('time')); u=int(b.get('unit') or 1); today,nowt=self._pub_now(club); lead=int(7 if P.get('lead') is None else P.get('lead'))
+                if day<today: return er('That day has passed')
+                if day>(datetime.date.fromisoformat(today)+datetime.timedelta(days=lead)).isoformat(): return er('Bookings open %d days ahead'%lead)
+                if day==today and tm<=nowt: return er('That time has passed')
+                mins=lambda x:int(x[:2])*60+int(x[3:5])
+                if tm<f.get('open','00:00') or tm>=f.get('close','24:00') or (mins(tm)-mins(f.get('open','00:00')))%max(1,int(f.get('slot',60))): return er('Not a bookable time')
+                dow=(datetime.date.fromisoformat(day).weekday()+1)%7; W=[w for w in (P.get('windows') or []) if w]
+                if W and not any((not w.get('days') or dow in w['days']) and (w.get('from') or '00:00')<=tm<(w.get('to') or '24:00') for w in W): return er('That time is not open to the public')
+                if u<1 or u>max(1,int(f.get('units') or 1)): return er('Bad unit')
+                blk=next((k for k in self._rows('booking_blocks') if k.get('tenant','wccc')==tn and k['facility']==f['id'] and k['date']==day and k['from_t']<=tm<k['to_t'] and (not k.get('units') or u in k['units'])),None)
+                if blk: return er('That time is not available — %s'%(blk.get('reason') or 'closed'))
+                rows=self._rows('bookings'); rows[:]=[x for x in rows if not (x.get('tenant','wccc')==tn and x['status']=='pending' and not self._bklive(x))]
+                players=[{'name':str((p or {}).get('name') if isinstance(p,dict) else p or '').strip()[:80]} for p in (b.get('players') or [])]; players=[p for p in players if p['name']] or [{'name':nm}]
+                n=len(players); cap=max(1,int(f.get('cap') or 1))
+                if n>cap: return er('At most %d per booking'%cap)
+                same=[x for x in rows if x.get('tenant','wccc')==tn and x['facility']==f['id'] and x['date']==day and x['time']==tm and x['unit']==u and self._bklive(x)]; used=sum(max(1,len(x.get('players') or [])) for x in same)
+                if f.get('kind')=='tee':
+                    if used+n>cap: return er('That tee time is full')
+                elif same: return er('That time is taken')
+                price=float((P.get('price') or {}).get('amount') or 0); amt=round(price*n if (P.get('price') or {}).get('per')=='player' else price,2)
+                bid=str(uuid.uuid4()); row={'id':bid,'tenant':tn,'facility':f['id'],'date':day,'time':tm,'unit':u,'member_id':None,'name':nm,'players':players,'note':str(b.get('note') or '')[:300],'status':'pending' if amt>0 else 'booked','source':'public','acct_item':None,'created_by':'public','created_at':datetime.datetime.utcnow().isoformat()+'Z','cancelled_at':None,'guest':{'name':nm,'email':str(gst.get('email')).strip().lower(),'phone':str(gst.get('phone') or '')[:40]},'paid':None,'payment_id':None,'pay_log':None,'refunded':None,'manage_hash':None}
+                rows.append(row); s=None
+                if amt>0:
+                    try: s=sale(token=b.get('token'),amount=amt,descr='%s · %s · %s %s · %s'%(t['name'],f['name'],day,tm,nm),ref='pub:'+bid)
+                    except ValueError as e: rows.remove(row); return er(str(e))
+                token=uuid.uuid4().hex+uuid.uuid4().hex[:4]; row.update({'status':'booked','paid':amt,'payment_id':s['id'] if s else None,'pay_log':s['row']['id'] if s else None,'manage_hash':hashlib.sha256(token.encode()).hexdigest()})
+                page=str(b.get('page') or '').split('?')[0]; link=(page+'?c='+tn+'&m='+token) if page else ''
+                mailed=mail(row['guest']['email'],'Your booking at %s'%t['name'],"You're booked",['%s · %s %s'%(f['name'],day,tm),('Paid %.2f'%amt) if amt>0 else 'Nothing to pay.'],link)
+                return ok({'ok':True,'id':bid,'amount':amt,'label':s['label'] if s else '','manage':link,'mailed':mailed})
+            if act=='public_cancel':
+                h=hashlib.sha256(str(b.get('token') or '').encode()).hexdigest(); row=next((x for x in self._rows('bookings') if x.get('tenant','wccc')==tn and x.get('manage_hash')==h),None)
+                if not row: return er('That booking link is not valid')
+                if row['status']!='booked': return er('This booking is already cancelled' if row['status']=='cancelled' else 'This booking can no longer be cancelled')
+                c=self._pub_refund_due(club,row)
+                if c['started']: return er('The time has started — it can no longer be cancelled')
+                back=round(float(c['refund']),2); rid=None
+                if back>0 and row.get('payment_id'):
+                    orig=next((r for r in self.paylog if r['tenant']==tn and r['kind']=='sale' and r.get('payment_id')==row['payment_id']),None)
+                    if orig: self.payn+=1; rid='rf_%d'%self.payn; log(kind='refund',payment_id=rid,parent_id=row['payment_id'],amount=back,status='approved',method='card',label=orig.get('label'),member_id=None,ref=orig.get('ref'),descr='Booking cancelled by the guest',response={})
+                row.update({'status':'cancelled','cancelled_at':datetime.datetime.utcnow().isoformat()+'Z','refunded':round(float(row.get('refunded') or 0)+back,2)})
+                f=next((f for f in facs if f['id']==row['facility']),{}); mail(row['guest']['email'],'Booking cancelled — %s'%t['name'],'Your booking is cancelled',['%s · %s %s'%(f.get('name'),row['date'],row['time']),('%.2f goes back to your card'%back) if back>0 else 'nothing is refunded'],'')
+                return ok({'ok':True,'refund':back,'refund_id':rid})
+            return er('Unknown action')
         if act=='hpf':
             if not acct.get('hpf_token'): return er('The Hosted Payment Form token is missing — add it in Billing setup')
             return ok({'ok':True,'script':'https://hostedform2.deluxe.com/V2/deluxe.js','xtoken':acct['hpf_token'],'env':acct['env']})
@@ -1089,6 +1175,9 @@ class FakeDB:
                 self.payn+=1; rid='rf_%d'%self.payn; log(kind='refund',payment_id=rid,parent_id=pid,amount=amount,status='approved',method='card',label=orig.get('label'),member_id=orig.get('member_id'),ref=orig.get('ref'),descr=str(b.get('reason') or 'Refund'),response={})
                 if orig.get('member_id') and orig.get('acct_item'):
                     self._rows('acct_items').append({'id':str(uuid.uuid4()),'tenant':tn,'member_id':orig['member_id'],'kind':'charge','source':'manual','item':'other','gl':'','ref':'refund:%s:%s'%(pid,rid),'descr':'Online payment refunded'+(' · '+str(b['reason']) if b.get('reason') else ''),'amount':amount,'tax':0,'svc':0,'method':None,'reference':None,'posted':datetime.date.today().isoformat(),'void_at':None,'void_reason':None,'created_at':'2026-11-20T00:00:00Z','created_by':who})
+                if str(orig.get('ref') or '').startswith('pub:'):
+                    bk=next((x for x in self._rows('bookings') if x['id']==str(orig['ref'])[4:]),None)
+                    if bk: bk['refunded']=round(float(bk.get('refunded') or 0)+amount,2)
                 return ok({'ok':True,'refund_id':rid,'amount':amount})
         except ValueError as e: return er(str(e))
         return er('Unknown action')

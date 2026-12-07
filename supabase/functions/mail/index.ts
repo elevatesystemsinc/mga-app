@@ -36,11 +36,12 @@ Deno.serve(async (req) => {
     const url = Deno.env.get("SUPABASE_URL")!, svc = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const admin = createClient(url, svc, { auth: { persistSession: false, autoRefreshToken: false } });
     const jwt = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
-    const { data: me, error: e0 } = await admin.auth.getUser(jwt);
+    const internal = !!jwt && jwt === svc;   // another Edge Function (payments: a public booking's confirmation) calling as the service role
+    const { data: me, error: e0 } = internal ? { data: { user: { id: "" } }, error: null } : await admin.auth.getUser(jwt);
     if (e0 || !me?.user) return json({ error: "Not signed in" }, 401);
     const b = await req.json();
     const tenant = String(b.tenant || ""), org = String(b.org || "club"), action = String(b.action || "");
-    const { data: isAdmin } = await admin.from("flagstick_admins").select("user_id").eq("user_id", me.user.id).maybeSingle();
+    const { data: isAdmin } = internal ? { data: { user_id: "" } } : await admin.from("flagstick_admins").select("user_id").eq("user_id", me.user.id).maybeSingle();
     if (!isAdmin) {
       const { data: g } = await admin.from("tenant_users").select("role, orgs").eq("user_id", me.user.id).eq("tenant", tenant).maybeSingle();
       const ok = g?.role === "staff" || (g?.role === "org" && Array.isArray(g.orgs) && g.orgs.includes(org));

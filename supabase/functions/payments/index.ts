@@ -24,6 +24,11 @@
 //               with the pending `payments` row; Deluxe calls `payments-device` with the result (see that function) and the row turns approved / declined
 //   terminal_status {id}                        staff or a station: that row — poll it while the card is being tapped
 //   terminal_cancel {id}                        staff or a station: stop waiting (the terminal is not told; a result that still arrives is recorded)
+//   public_hpf   {tenant}                        nobody signed in — the public booking page (book.html): the hosted form's token, only when the club takes payments
+//   public_book  {tenant, facility, date, time, unit, players:[{name}], guest:{name,email,phone}, note, token, page}   the page: public_hold in SQL (every rule,
+//               a `pending` row that keeps the slot 10 minutes), the sale (ref pub:<booking>), the row booked with `paid` / `payment_id` / `manage_hash`, the
+//               confirmation e-mail with the manage link <page>?c=<tenant>&m=<token> through the club's sender; a declined card deletes the hold
+//   public_cancel {tenant, token}                the manage link: a refund by the facility's policy (public_refund_due), the row cancelled, an e-mail
 //
 // CARD PRESENT (found on the sandbox, Dec 4, 2026 — the solution guide names the endpoints, not their paths): the EMV calls live under
 // /dpp/v1/emv, beside the gateway, with the same bearer + PartnerToken. GET /devices → {devices:[{deviceId (number), deviceName,
@@ -117,15 +122,16 @@ Deno.serve(async (req) => {
     // who is calling: a signed-in login, or a register station with its key
     const auth = req.headers.get("Authorization") || "", jwt = auth.replace(/^Bearer\s+/i, "");
     let userId = "", email = "", staff = false, station: Record<string, unknown> | null = null;
-    if (b.key) { const { data: st } = await admin.rpc("pos_station", { p_key: String(b.key) }); const s = Array.isArray(st) ? st[0] : st; if (s && s.tenant === tenant) station = s; }
-    if (!station) {
+    const pub = action.startsWith("public_");   // the public booking page: no sign-in, every rule checked in SQL and here
+    if (b.key && !pub) { const { data: st } = await admin.rpc("pos_station", { p_key: String(b.key) }); const s = Array.isArray(st) ? st[0] : st; if (s && s.tenant === tenant) station = s; }
+    if (!station && !pub) {
       const { data: me, error: e0 } = await admin.auth.getUser(jwt); if (e0 || !me?.user) return json({ error: "Not signed in" }, 401);
       userId = me.user.id; email = (me.user.email || "").toLowerCase();
       const { data: isAdmin } = await admin.from("flagstick_admins").select("user_id").eq("user_id", userId).maybeSingle();
       const { data: g } = await admin.from("tenant_users").select("role").eq("user_id", userId).eq("tenant", tenant).maybeSingle();
       staff = !!isAdmin || g?.role === "staff";
     }
-    const who = station ? "station:" + String(station.name || station.id) : email || "member";
+    const who = station ? "station:" + String(station.name || station.id) : pub ? "public" : email || "member";
     const { data: acct0 } = await admin.from("payment_accounts").select("*").eq("tenant", tenant).maybeSingle();
     let acct = acct0 as Acct | null;
     const redacted = (a: Acct | null) => a ? { provider: a.provider, env: a.env, client_id: a.client_id ? a.client_id.slice(0, 4) + "…" : "", has_secret: !!a.client_secret, partner_token: a.partner_token ? "…" + a.partner_token.slice(-6) : "", hpf_token: a.hpf_token ? "…" + a.hpf_token.slice(-6) : "", has_webhook_secret: !!a.webhook_secret, status: a.status || null } : null;
@@ -308,24 +314,75 @@ Deno.serve(async (req) => {
         try { const s = await run(u, bal, "Autopay — card on file"); out.push({ member_id: u.member_id, amount: s.amount, ok: true }); } catch (e) { out.push({ member_id: u.member_id, amount: bal, ok: false, error: String((e as Error).message || e) }); } }
       return json({ ok: true, results: out });
     }
+    /* a refund at the processor: a part or the whole of a sale in the log; the same day Deluxe refuses a refund and a VOID of the whole payment does it */
+    const refundDPP = async (orig: Record<string, unknown>, want: number, reason: string) => {
+      const pid = String(orig.payment_id);
+      const { data: prev } = await admin.from("payments").select("amount").eq("tenant", tenant).eq("kind", "refund").eq("parent_id", pid).eq("status", "approved");
+      const done = r2((prev || []).reduce((s: number, x: { amount: number }) => s + Number(x.amount), 0)); const amount = r2(want || (Number(orig.amount) - done));
+      if (amount <= 0 || amount > Number(orig.amount) - done + 0.004) throw new Error(`Up to ${(Number(orig.amount) - done).toFixed(2)} can still be refunded`);
+      let r: Record<string, unknown>, kind = "refund";
+      try { r = await dpp(acct!, "POST", DPP.refunds, { paymentId: pid, amount: { amount, currency: "USD" } }); }
+      catch (e) {
+        const msg = String((e as Error).message); if (/not settled/i.test(msg) && Math.abs(amount - (Number(orig.amount) - done)) < 0.005 && done === 0) { try { r = await dpp(acct!, "POST", DPP.cancel, { paymentId: pid }); kind = "void"; } catch (e2) { await log({ kind: "refund", parent_id: pid, amount, status: "error", member_id: orig.member_id, ref: orig.ref, descr: reason, response: { error: String((e2 as Error).message) } }); throw e2; } }
+        else { await log({ kind: "refund", parent_id: pid, amount, status: "error", member_id: orig.member_id, ref: orig.ref, descr: reason, response: { error: msg } }); throw new Error(/not settled/i.test(msg) ? "A payment can only be refunded in part once it has settled (overnight) — refund the whole amount now, or the part tomorrow" : msg); } }
+      const s = readSale(r); if (!s.approved) throw new Error("The refund was not accepted" + (s.message ? ": " + s.message : ""));
+      await log({ kind, payment_id: s.id || null, parent_id: pid, amount, status: "approved", method: orig.method, label: orig.label, member_id: orig.member_id, ref: orig.ref, descr: reason, response: r });
+      return { id: s.id, kind, amount, done };
+    };
+    /* ---------- public booking: book.html, a guest paying for a court or a tee time with no account (public-booking-setup.sql) ---------- */
+    if (pub) {
+      if (action === "public_hpf") { const xtoken = acct.hpf_token || acct.partner_token; if (!xtoken) return json({ error: "The payment form is not set up" }); return json({ ok: true, script: DPP.hpfScript, xtoken, env: acct.env }); }
+      const esc = (x: unknown) => String(x ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
+      const sendMail = async (to: string, subject: string, title: string, lines: string[], link: string, button: string) => {   // the confirmation, through the club's own sender (the mail function, called as the service role)
+        const html = `<!doctype html><html><body style="margin:0;background:#FBFAF5;font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#14222B"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FBFAF5;padding:28px 12px"><tr><td align="center"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#fff;border:1px solid #E1D9C6;border-radius:12px;overflow:hidden"><tr><td style="background:#0F2A38;padding:18px 24px"><span style="font:700 20px/1.2 Georgia,'Times New Roman',serif;color:#fff">${esc(t.name)}</span></td></tr><tr><td style="padding:26px 24px 8px"><h1 style="margin:0 0 12px;font:700 24px/1.2 Georgia,'Times New Roman',serif;color:#0F2A38">${esc(title)}</h1>${lines.map(l => `<p style="margin:0 0 10px;font-size:15px;line-height:1.55">${l}</p>`).join("")}${link ? `<p style="margin:16px 0 20px"><a href="${esc(link)}" style="display:inline-block;background:#0F2A38;color:#fff;text-decoration:none;font-weight:700;font-size:15px;padding:12px 22px;border-radius:9px">${esc(button)}</a></p><p style="margin:0 0 6px;font-size:12px;word-break:break-all;color:#5B6770">${esc(link)}</p>` : ""}</td></tr><tr><td style="padding:14px 24px 22px;border-top:1px solid #E1D9C6;font-size:12px;color:#8A9399">${esc(t.name)} · booked through Flagstick</td></tr></table></td></tr></table></body></html>`;
+        const text = [title, "", ...lines.map(l => l.replace(/<[^>]+>/g, "")), link ? "\n" + button + ": " + link : ""].join("\n");
+        try { const r = await fetch(url + "/functions/v1/mail", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + svc, apikey: anon }, body: JSON.stringify({ tenant, org: "club", to, subject, text, html }) }); const d = await r.json().catch(() => ({})); return !d.error; } catch { return false; }
+      };
+      const pageBase = String(b.page || "").replace(/[?#].*$/, "").slice(0, 300);
+      const when = (d: string, tm: string) => { const x = new Date(d + "T12:00:00"); const [h, m] = tm.split(":").map(Number); return `${isNaN(x.getTime()) ? d : x.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })} at ${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`; };
+      if (action === "public_book") {
+        const guest = { name: String(b.guest?.name || "").trim().slice(0, 80), email: String(b.guest?.email || "").trim().toLowerCase().slice(0, 120), phone: String(b.guest?.phone || "").trim().slice(0, 40) };
+        const players = (Array.isArray(b.players) ? b.players : []).map((p: unknown) => ({ name: String((p && typeof p === "object" ? (p as Record<string, unknown>).name : p) || "").trim().slice(0, 80) })).filter((p: { name: string }) => p.name);
+        const { data: hold, error: eh } = await admin.rpc("public_hold", { p_tenant: tenant, p_facility: String(b.facility || ""), p_date: String(b.date || ""), p_time: String(b.time || ""), p_unit: Number(b.unit) || 1, p_players: players.length ? players : [{ name: guest.name }], p_guest: guest, p_note: String(b.note || "") });
+        if (eh || !hold) return json({ error: String(eh?.message || "Could not hold that time") });
+        const id = String(hold.id), amount = r2(Number(hold.amount)), descr = `${t.name} · ${hold.facility} · ${String(b.date)} ${String(b.time)} · ${guest.name}`;
+        let s: Awaited<ReturnType<typeof sale>> | null = null;
+        if (amount > 0) { try { s = await sale({ token: b.token, amount, descr, ref: "pub:" + id }); } catch (e) { await admin.from("bookings").delete().eq("id", id).eq("status", "pending"); return json({ error: String((e as Error).message) }); } }
+        const token = Array.from(crypto.getRandomValues(new Uint8Array(18)), x => x.toString(16).padStart(2, "0")).join("");
+        const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token))), x => x.toString(16).padStart(2, "0")).join("");
+        await admin.from("bookings").update({ status: "booked", paid: amount, payment_id: s?.id || null, pay_log: s?.logId || null, manage_hash: hash }).eq("id", id);
+        const link = pageBase ? `${pageBase}?c=${encodeURIComponent(tenant)}&m=${token}` : "";
+        const mailed = await sendMail(guest.email, `Your booking at ${t.name} — ${when(String(b.date), String(b.time))}`, "You're booked", [`<b>${esc(hold.facility)}</b> · ${esc(when(String(b.date), String(b.time)))}${Number(hold.players) > 1 ? ` · ${Number(hold.players)} players` : ""}`, amount > 0 ? `Paid ${amount.toFixed(2)} to ${esc(s?.label || "your card")}.` : "Nothing to pay.", "Need to change plans? The link below shows your booking and lets you cancel it under the club's cancellation policy."], link, "Manage my booking");
+        return json({ ok: true, id, amount, label: s?.label || "", manage: link, mailed });
+      }
+      if (action === "public_cancel") {
+        const { data: m } = await admin.rpc("public_manage", { p_tenant: tenant, p_token: String(b.token || "") }); if (!m) return json({ error: "That booking link is not valid" });
+        if (m.status !== "booked") return json({ error: m.status === "cancelled" ? "This booking is already cancelled" : "This booking can no longer be cancelled" });
+        if (m.cancel?.started) return json({ error: "The time has started — it can no longer be cancelled" });
+        const { data: row } = await admin.from("bookings").select("*").eq("tenant", tenant).eq("id", String(m.id)).maybeSingle(); if (!row) return json({ error: "That booking link is not valid" });
+        const back = r2(Number(m.cancel?.refund) || 0); let refundId: string | null = null;
+        if (back > 0 && row.payment_id) {
+          const { data: orig } = await admin.from("payments").select("*").eq("tenant", tenant).eq("kind", "sale").eq("payment_id", String(row.payment_id)).maybeSingle();
+          if (orig) { try { const rr = await refundDPP(orig, back, "Booking cancelled by the guest"); refundId = rr.id || null; } catch (e) { return json({ error: "The refund did not go through: " + String((e as Error).message) }); } }
+        }
+        await admin.from("bookings").update({ status: "cancelled", cancelled_at: new Date().toISOString(), refunded: r2(Number(row.refunded || 0) + back) }).eq("id", row.id);
+        if (row.guest?.email) await sendMail(String(row.guest.email), `Booking cancelled — ${t.name}`, "Your booking is cancelled", [`<b>${esc(m.facility)}</b> · ${esc(when(String(row.date), String(row.time)))}`, back > 0 ? `${back.toFixed(2)} goes back to your card; it shows within a few days.` : "Under the club's cancellation policy nothing is refunded for this cancellation."], "", "");
+        return json({ ok: true, refund: back, refund_id: refundId });
+      }
+      return json({ error: "Unknown action" });
+    }
     if (action === "refund") {
       if (!staff) return json({ error: "Staff only" }, 403);
       const pid = String(b.payment_id || ""); const { data: orig } = await admin.from("payments").select("*").eq("tenant", tenant).eq("kind", "sale").eq("payment_id", pid).maybeSingle();
       if (!orig) return json({ error: "That payment is not in the log" });
-      const { data: prev } = await admin.from("payments").select("amount").eq("tenant", tenant).eq("kind", "refund").eq("parent_id", pid).eq("status", "approved");
-      const done = r2((prev || []).reduce((s: number, x: { amount: number }) => s + Number(x.amount), 0)); const amount = r2(Number(b.amount) || (Number(orig.amount) - done));
-      if (amount <= 0 || amount > Number(orig.amount) - done + 0.004) return json({ error: `Up to ${(Number(orig.amount) - done).toFixed(2)} can still be refunded` });
-      let r: Record<string, unknown>, kind = "refund";
-      try { r = await dpp(acct, "POST", DPP.refunds, { paymentId: pid, amount: { amount, currency: "USD" } }); }
-      catch (e) {   // the same day, before the batch settles, Deluxe refuses a refund: a VOID of the whole payment does it instead
-        const msg = String((e as Error).message); if (/not settled/i.test(msg) && Math.abs(amount - (Number(orig.amount) - done)) < 0.005 && done === 0) { try { r = await dpp(acct, "POST", DPP.cancel, { paymentId: pid }); kind = "void"; } catch (e2) { await log({ kind: "refund", parent_id: pid, amount, status: "error", member_id: orig.member_id, ref: orig.ref, descr: String(b.reason || ""), response: { error: String((e2 as Error).message) } }); return json({ error: String((e2 as Error).message) }); } }
-        else { await log({ kind: "refund", parent_id: pid, amount, status: "error", member_id: orig.member_id, ref: orig.ref, descr: String(b.reason || ""), response: { error: msg } }); return json({ error: /not settled/i.test(msg) ? "A payment can only be refunded in part once it has settled (overnight) — refund the whole amount now, or the part tomorrow" : msg }); } }
-      const s = readSale(r); if (!s.approved) return json({ error: "The refund was not accepted" + (s.message ? ": " + s.message : "") });
-      await log({ kind, payment_id: s.id || null, parent_id: pid, amount, status: "approved", method: orig.method, label: orig.label, member_id: orig.member_id, ref: orig.ref, descr: String(b.reason || "Refund"), response: r });
+      let rr: { id: string; kind: string; amount: number; done: number };
+      try { rr = await refundDPP(orig, Number(b.amount) || 0, String(b.reason || "Refund")); } catch (e) { return json({ error: String((e as Error).message) }); }
+      const s = { id: rr.id }, amount = rr.amount, done = rr.done;
       if (orig.member_id && orig.acct_item) {   // the reversal on the member's account, once per refund
         const ref = `refund:${pid}:${s.id || done + amount}`; const { data: had } = await admin.from("acct_items").select("id").eq("tenant", tenant).eq("ref", ref).maybeSingle();
         if (!had) await admin.from("acct_items").insert({ tenant, member_id: orig.member_id, kind: "charge", source: "manual", item: "other", ref, descr: "Online payment refunded" + (b.reason ? " · " + String(b.reason) : ""), amount, posted: today(), created_by: who });
       }
+      if (String(orig.ref || "").startsWith("pub:")) { const { data: bk } = await admin.from("bookings").select("id, refunded").eq("tenant", tenant).eq("id", String(orig.ref).slice(4)).maybeSingle(); if (bk) await admin.from("bookings").update({ refunded: r2(Number(bk.refunded || 0) + amount) }).eq("id", bk.id); }   // a public booking remembers what went back
       return json({ ok: true, refund_id: s.id, amount });
     }
     return json({ error: "Unknown action" });
