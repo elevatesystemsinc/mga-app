@@ -209,6 +209,28 @@ const familyLabel=p=>{ if(!isSubAccount(p)) return ''; const h=personById(acctHo
    posted charge from the office and payments are never gated. The database trigger `acct_items_family` refuses the same sources. */
 const chargeOff=p=>!!(p&&p.account&&p.account.charge===false);
 function canCharge(x){ const p=typeof x==='string'?personById(x):x; if(!p) return true; if(chargeOff(p)) return false; const hid=acctHolderId(p); return hid===p.id||!chargeOff(personById(hid)); }
+/* spending allowances on a family account (the owner, Dec 7, 2026: "a customizable allowance program… I would refuse the transaction… the parent
+   should have check boxes on what the allowance can be used for… charge privileges with no allowance set = a free spender; with an allowance,
+   the allowance sets how much charging privileges they have"): a sub-account with charge privileges may carry `account.allowance =
+   {amount, per:'day'|'week'|'month', sources:[…]}` — set by the holder (or a family member who may manage the account) in the portal, or by
+   staff in the hub. `sources` says what it may be used for (ALLOW_SOURCES; [] = anything billable); a charge of a source not ticked is refused,
+   and one that would take the period's spend past `amount` is refused — here before it posts (acctPost), and by the database trigger
+   acct_items_family on every other path (a station, member_book). The period is the club's day, the week from Monday, or the calendar month;
+   the spend is the family member's own charges (`by_member`) of the gated sources in it. Dues, office charges and payments are never counted. */
+const ALLOW_SOURCES=[['fnb','Food & beverage'],['proshop','Pro shops'],['tee','Tee times'],['facility','Courts, cabanas & rooms'],['lesson','Lessons'],['guest','Guest fees']];
+const ALLOW_SRC_NAME=Object.fromEntries(ALLOW_SOURCES);
+const ALLOW_PER=[['week','a week'],['month','a month'],['day','a day']];
+const ALLOW_PER_NAME=Object.fromEntries(ALLOW_PER);
+const GATED_SOURCES=ALLOW_SOURCES.map(x=>x[0]);
+function allowanceOf(x){ const p=typeof x==='string'?personById(x):x; if(!p||!isSubAccount(p)) return null; const a=p.account&&p.account.allowance; if(!a||!(n0(a.amount)>0)) return null; return {amount:Math.round(n0(a.amount)*100)/100,per:['day','week','month'].includes(a.per)?a.per:'week',sources:Array.isArray(a.sources)?a.sources.filter(s=>GATED_SOURCES.includes(s)):[]}; }
+function allowPeriodStart(per,d){ d=d||new Date(); const iso=x=>x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0'); const y=d.getFullYear(),m=d.getMonth(),dd=d.getDate(); if(per==='day') return iso(new Date(y,m,dd)); if(per==='month') return iso(new Date(y,m,1)); return iso(new Date(y,m,dd-((d.getDay()+6)%7))); }
+function allowanceSpent(p,a,items){ a=a||allowanceOf(p); if(!a) return 0; const from=allowPeriodStart(a.per); const L=items||(typeof ACCT!=='undefined'&&ACCT.items)||[]; return Math.round(L.filter(i=>i.kind==='charge'&&!i.void_at&&i.by_member===p.id&&GATED_SOURCES.includes(i.source)&&String(i.posted||'')>=from).reduce((s,i)=>s+n0(i.amount),0)*100)/100; }
+function allowanceState(x,items){ const p=typeof x==='string'?personById(x):x; const a=allowanceOf(p); if(!a) return null; const spent=allowanceSpent(p,a,items); return Object.assign({},a,{spent,left:Math.max(0,Math.round((a.amount-spent)*100)/100),from:allowPeriodStart(a.per)}); }
+function allowanceCheck(x,source,amount){ const p=typeof x==='string'?personById(x):x; const st=allowanceState(p); if(!st||!GATED_SOURCES.includes(source)) return {ok:true,st}; const nm=memberName(p);
+  if(st.sources.length&&!st.sources.includes(source)) return {ok:false,why:`${nm}’s allowance doesn’t cover ${(ALLOW_SRC_NAME[source]||source).toLowerCase()}`,st};
+  if(n0(amount)>st.left+0.004) return {ok:false,why:`Over ${nm}’s allowance — ${fmt2(st.left)} of ${fmt2(st.amount)} left ${ALLOW_PER_NAME[st.per]==='a day'?'today':ALLOW_PER_NAME[st.per]==='a week'?'this week':'this month'}`,st}; return {ok:true,st}; }
+const allowPeriodWord=per=>per==='day'?'today':per==='month'?'this month':'this week';
+const allowanceText=st=>st?`${fmt2(st.amount)} ${ALLOW_PER_NAME[st.per]||'a week'} · ${st.sources.length?st.sources.map(s=>ALLOW_SRC_NAME[s]||s).join(', '):'anything billable'}`:'';
 /* gender (the owner, Nov 24: "a gender selector of each member"): `p.gender` M | F | X | '' — the tee set a player starts on (M | W ratings) follows it */
 const GENDERS=[['','— Not stated —'],['M','Male'],['F','Female'],['X','Nonbinary / other']];
 const GENDER_NAME=Object.fromEntries(GENDERS);

@@ -140,6 +140,7 @@ python3 tests/test_notices.py # the Communications hub against the fake: the com
 python3 tests/test_site.py    # the organization's website against the fake: Settings → Website (host, welcome, a document upload, an extra date, on), the org_sites row (board as names and roles, events with an open sign-up link, no members), the public page on desktop and a phone, site_by_host, Members on → names only, off
 python3 tests/test_points.py  # season points against the fake: the Golf Genius export imported and matched, the hub's own tournaments and meetings counted, a hand link, an adjustment, the rules, the website's Top N tab on a desktop and a phone, off
 python3 tests/test_site_server.py # the site server for an organization's own domain: the branded title / icons / Open Graph tags, /site-icon.png, Flagstick hosts untouched, the rewrite
+python3 tests/test_allowance.py # spending allowances on a family account against the fake: acctPost's rules, the hub register, the editor and the Family card, a court fee outside the allowance, the holder's / child's / spouse's portals, the hub reading the portal's change, a station check and member_book refused past it
 git add -A && git commit && git push origin main  # Render deploys main to app.wcccmga.org
 ```
 Tests need `pip install playwright && playwright install chromium` and `cd tests && npm i xlsx@0.18.5`.
@@ -671,6 +672,7 @@ the app (`docs/tenancy.md`): `flagstickhub.com` and `www` point at wherever this
 | `sms_numbers`, `sms_consent`, `sms_messages` + RPC `sms_phone_lookup(p_digits)` | text messaging (`comms-setup.sql`): the house number (tenant null) and the clubs' own, consent per phone, every text in or out; the Edge Functions `sms` (JWT) and `sms-inbound` (Twilio's webhook, signature-checked) write them. |
 | `pos_stations`, `pos_fires`, `pos_tickets` (+ station, table_no, server…) + RPC `pos_boot/pin/members/checks/check_put/fire/close/void/expo/bump` | registers and kitchen screens on the floor (`pos-stations-setup.sql`): token-keyed security-definer functions, like admin links. |
 | `bookings` + RPC `member_id_of`, `member_slots`, `member_book`, `member_cancel` | bookings (`booking-setup.sql`): staff on the sheet, members through the security-definer functions that enforce the facility's rules. |
+| `allowance-setup.sql` | spending allowances on a family account: `allowance_of` / `allowance_from` / `allowance_left`, the trigger `acct_items_family` refusing a charge past or outside a sub-account's allowance, `pos_members` with `allow`, `member_family(p_tenant, club, m)` (adds `allowance` / `familyAcct` / `canCharge` to `member_me`), RPC `member_allowance_set(p_tenant, p_member, p_allowance, p_charge)` for the holder (or a spouse who may pay). |
 | `booking_blocks` | closed times on a sheet (`blocks-setup.sql`, which also teaches `member_slots` / `member_book` about them and `member_me` about events). |
 | `staff_clock`, `pos_stations.dept` + RPC `staff_clock`, `club_staff`, `station_dept`, `staff_fits` | the time clock and the club-wide staff list behind the registers (`staff-setup.sql`). |
 | `crm-setup.sql` | `scoped_read` with `companies` — a board login's cut-down club document carries the company list (read-only). |
@@ -1165,6 +1167,26 @@ localStorage. `acctPost(o)` is the one way anything lands on an account.
   facility / lesson / guest from any path (a station, `member_book`, the payments function). `p.gender` M | F | X | '' (`GENDERS`; the editor's
   Gender select; `normalize` folds the seed's old `sex` in) — `personSet(p)` gives a player from the directory the W tee set when F. The fake
   mirrors `nocharge` and the refusals; `tests/test_family.py` checks 6 and 7. The Shady Valley seed gives Beckham Walls no charge privileges.
+- **Spending allowances on a family account** (`allowance-setup.sql`, core.js from `ALLOW_SOURCES` down, `tests/test_allowance.py`; the owner, Dec 7, 2026:
+  "the allowance can cover anything billable. Allow the parent to select what that allowance can be used for… check boxes… a checkbox on every sub-account on
+  whether they have charge privileges or not. If it has charge privileges with no allowance set… they can freely spend. If it has charge privileges with an
+  allowance, the allowance sets how much charging privileges they have"; a charge past it: "I would refuse the transaction"): a sub-account carries
+  `p.account.allowance = {amount, per:'day'|'week'|'month', sources:[fnb|proshop|tee|facility|lesson|guest]}` (`[]` = anything billable; `ALLOW_SOURCES`,
+  `allowanceOf(x)` = null unless a sub-account with an amount > 0). **A charge of a source not ticked is refused, a charge past what is left is refused — never
+  trimmed**; dues, an office charge (`manual`) and payments are never gated; the charge-privileges checkbox (`account.charge === false`) sits above it and wins.
+  The period is the club's day / the week from Monday / the calendar month (`allowPeriodStart`; the club's time zone `booking.tz` in SQL); spend = every
+  non-void charge with `by_member` = the sub, of a gated source, posted since the period start (`allowanceSpent`, `allowanceState(x)` → `{amount, per, sources,
+  spent, left, from}`, `allowanceCheck(x, source, amount)` → `{ok}` or `{why}` "Over Beckham Walls’s allowance — $20.00 of $50.00 left this week" /
+  "…’s allowance doesn’t cover pro shops"; `allowanceText(st)`). **Enforced on every path**: the hub's `acctPost` (gated kinds only), the register's picker and
+  who-line read "allowance $20.00 left" (`#psML`, pos.js), a booking fee in `bkSave`, and in SQL the trigger `acct_items_family` (a station's `pos_close` /
+  `pos_pay`, `member_book`, the payments function) with `allowance_left(p_tenant, club, mid)`; `pos_members` returns `allow` so the station's search says what
+  is left. **Set by the office or the parent**: the Directory editor's Billing block (`allowanceFields` in billing.js — amount, per, the source boxes; blank
+  removes it) and the Family card on the account page ("allowance $50.00 a week · Food & beverage · $3.48 left this week" / "no allowance — charges freely");
+  in the portal the holder — and a spouse with `account.pay` — gets a **Family** card (`familyCard` / `wireFamily` in member_src.html: every family member with
+  their allowance and what is left, Edit → amount / per / the sources / charge privileges → RPC `member_allowance_set(p_tenant, p_member, p_allowance,
+  p_charge)`, security definer: the caller must be the holder or a paying member of that family, never themselves; it writes the club document and bumps
+  `_rev`), a sub-account sees "Your allowance … $0.00 left today" (`member_me` → `allowance`, `familyAcct`). `member_family` is now `(p_tenant, club, m)`.
+  The fake mirrors the trigger, `pos_members`, `member_me` and the RPC (`_allow_state` / `_allow_err` in `_harness.py`).
   **Every member and family member carries a birthday** (the owner, Nov 24): `p.dob` (YYYY-MM-DD) — the editor's **Date of birth** beside
   Gender (a hint when it is missing), the Directory's **No birthday** filter on the club tier (active people without one), the Family card
   reads "born Nov 30, 2018 (7)" or flags *no birthday on file* (`ageOf(dob, on?)` in core.js). The seeds give everyone one (adults by class,

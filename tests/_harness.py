@@ -60,6 +60,32 @@ class FakeDB:
         hid=((me.get('account') or {}).get('of')) or mid; hm=next((x for x in ms if x.get('id')==hid),None) or me
         return (me.get('account') or {}).get('charge') is False or (hm.get('account') or {}).get('charge') is False
     def _rows(self,t): return self.rows.setdefault(('_tbl',t),{'table':t,'id':t,'data':[]})['data']
+    AL_GATED=('fnb','proshop','tee','facility','lesson','guest')
+    def _allow_state(self,club,tn,mid):
+        """allowance-setup.sql's allowance_left: a sub-account's allowance with the period's spend (their own gated charges, by_member) and what is left"""
+        ms=club.get('members',[]); me=next((x for x in ms if x.get('id')==mid),None)
+        if not me: return None
+        hid=((me.get('account') or {}).get('of')) or mid
+        if hid==mid or not any(x.get('id')==hid for x in ms): return None
+        al=(me.get('account') or {}).get('allowance') or {}
+        try: amt=round(float(al.get('amount') or 0),2)
+        except Exception: amt=0
+        if amt<=0: return None
+        per=al.get('per') if al.get('per') in ('day','week','month') else 'week'; today=datetime.date.today()
+        fr=today if per=='day' else today.replace(day=1) if per=='month' else today-datetime.timedelta(days=today.weekday())
+        src=[x for x in (al.get('sources') or []) if x in self.AL_GATED]
+        sp=round(sum(float(i['amount']) for i in self._rows('acct_items') if i.get('tenant','wccc')==tn and i.get('by_member')==mid and i['kind']=='charge' and not i.get('void_at') and i.get('source') in self.AL_GATED and str(i.get('posted',''))>=fr.isoformat()),2)
+        return {'amount':amt,'per':per,'sources':src,'spent':sp,'left':max(0,round(amt-sp,2)),'from':fr.isoformat()}
+    def _allow_err(self,club,tn,mid,source,amount):
+        """the trigger's refusal: a source the allowance does not cover, or an amount past what is left; None when fine"""
+        if source not in self.AL_GATED: return None
+        st=self._allow_state(club,tn,mid)
+        if not st: return None
+        nm=' '.join(filter(None,[next((x for x in club.get('members',[]) if x.get('id')==mid),{}).get('first'),next((x for x in club.get('members',[]) if x.get('id')==mid),{}).get('last')]))
+        NAMES={'fnb':'food & beverage','proshop':'the pro shops','tee':'tee times','facility':'courts, cabanas & rooms','lesson':'lessons','guest':'guest fees'}
+        if st['sources'] and source not in st['sources']: return '%s’s allowance doesn’t cover %s'%(nm,NAMES[source])
+        if float(amount)>st['left']+0.004: return 'Over %s’s allowance — $%.2f of $%.2f left %s'%(nm,st['left'],st['amount'],{'day':'today','month':'this month'}.get(st['per'],'this week'))
+        return None
     def _bklive(self,b):   # booking_live(): booked, checked in, or a public hold under 10 minutes old
         if b['status'] in ('booked','checked_in'): return True
         if b['status']!='pending': return False
@@ -132,6 +158,25 @@ class FakeDB:
             tenants=sorted({g['tenant'] for g in grants}|set(self.user_tenants)) if self.grants is None and not self._rows('tenant_users') else sorted({g['tenant'] for g in grants})
             me_email=next((u['email'] for u in self.auth_users if u['id']==self.me),None) or 'board@test'
             return json.dumps({'data':{'admin':self.admin,'tenants':tenants,'grants':grants,'user_id':self.me,'email':me_email},'error':None})
+        if fn=='member_allowance_set':
+            me=next((u for u in self.auth_users if u['id']==self.me),None); em=(me or {}).get('email','').lower()
+            if not em: return err('Not signed in')
+            r=self.rows.get(self._k('mga_hub','club',a['p_tenant'])); club=(r or {}).get('data') or {}; ms=club.get('members',[])
+            m=next((x for x in ms if str(x.get('email','')).lower()==em),None)
+            if not m: return err('Your e-mail is not on the club directory')
+            hid=((m.get('account') or {}).get('of')) or m['id']
+            if hid!=m['id'] and not (m.get('account') or {}).get('pay'): return err('Only the account holder manages allowances')
+            if a['p_member']==m['id']: return err('Your own allowance is set by the account holder')
+            tgt=next((x for x in ms if x.get('id')==a['p_member']),None)
+            if not tgt or ((tgt.get('account') or {}).get('of'))!=hid: return err('Not a member of this family account')
+            acc=dict(tgt.get('account') or {}); pc=a.get('p_charge'); al=a.get('p_allowance')
+            if pc is not None:
+                if pc: acc.pop('charge',None)
+                else: acc['charge']=False
+            if not al or float(al.get('amount') or 0)<=0: acc.pop('allowance',None)
+            else: acc['allowance']={'amount':round(float(al['amount']),2),'per':al.get('per') if al.get('per') in ('day','week','month') else 'week','sources':[x for x in (al.get('sources') or []) if x in self.AL_GATED],'setBy':m['id'],'setAt':'2026-12-07T00:00:00Z'}
+            tgt['account']=acc; r['data']['_rev']=int(r['data'].get('_rev') or 0)+1; self.writes[('club' if a['p_tenant']=='wccc' else a['p_tenant']+'/club')]+=1
+            return json.dumps({'data':{'ok':True,'charge':acc.get('charge') is not False,'allowance':self._allow_state(club,a['p_tenant'],a['p_member'])},'error':None})
         if fn in ('member_me','member_me_as'):
             me=next((u for u in self.auth_users if u['id']==self.me),None); em=(me or {}).get('email','').lower()
             club=self.get('mga_hub','club',a['p_tenant']) or {}
@@ -151,7 +196,10 @@ class FakeDB:
             fam_extra={'family':[' '.join(filter(None,[x.get('first'),x.get('last')])) for x in club.get('members',[]) if x.get('id')!=hid and ((x.get('account') or {}).get('of'))==hid and x.get('status','Active')!='Inactive'],
                        'holderName':' '.join(filter(None,[holder.get('first'),holder.get('last')])),
                        'sub':None if hid==m['id'] else {'id':m['id'],'first':m.get('first'),'last':m.get('last'),'rel':(m.get('account') or {}).get('rel')},
-                       'canPay':True if hid==m['id'] else bool((m.get('account') or {}).get('pay'))}
+                       'canPay':True if hid==m['id'] else bool((m.get('account') or {}).get('pay')),
+                       'canCharge':(m.get('account') or {}).get('charge') is not False and (holder.get('account') or {}).get('charge') is not False,
+                       'allowance':None if hid==m['id'] else self._allow_state(club,a['p_tenant'],m['id']),
+                       'familyAcct':([{'id':x['id'],'first':x.get('first'),'last':x.get('last'),'rel':(x.get('account') or {}).get('rel'),'memberNo':x.get('memberNo'),'charge':(x.get('account') or {}).get('charge') is not False,'pay':bool((x.get('account') or {}).get('pay')),'me':x['id']==m['id'],'allowance':self._allow_state(club,a['p_tenant'],x['id'])} for x in sorted(club.get('members',[]),key=lambda x:(x.get('first') or '',x.get('last') or '')) if x.get('id')!=hid and ((x.get('account') or {}).get('of'))==hid and x.get('status','Active')!='Inactive'] if (hid==m['id'] or (m.get('account') or {}).get('pay')) else None)}
             signer=m; m=holder
             rows=self._rows('member_users'); u=next((r for r in rows if r['tenant']==a['p_tenant'] and r['member_id']==signer['id']),None)
             if not u:
@@ -193,7 +241,7 @@ class FakeDB:
                 return json.dumps({'data':{'id':x['id'],'name':x['name'],'role':x.get('role','server')} if x else None,'error':None})
             if fn=='pos_members':
                 q=str(a.get('p_q') or '').lower(); L=[m for m in club.get('members',[]) if m.get('status','Active')!='Inactive' and len(q)>=2 and (q in (m.get('first','')+' '+m.get('last','')).lower() or m.get('memberNo','')==q)][:8]
-                return json.dumps({'data':[{'id':m['id'],'name':(m.get('first','')+' '+m.get('last','')).strip(),'memberNo':m.get('memberNo'),'suspended':(m.get('billing') or {}).get('status')=='suspended','nocharge':self._nocharge(club,m['id'])} for m in L],'error':None})
+                return json.dumps({'data':[{'id':m['id'],'name':(m.get('first','')+' '+m.get('last','')).strip(),'memberNo':m.get('memberNo'),'suspended':(m.get('billing') or {}).get('status')=='suspended','nocharge':self._nocharge(club,m['id']),'allow':self._allow_state(club,tn,m['id'])} for m in L],'error':None})
             if fn=='pos_checks': return json.dumps({'data':[t for t in tix if t.get('tenant','wccc')==tn and t['outlet']==st['outlet'] and t['status'] in ('open','slip')],'error':None})
             if fn=='pos_check_put':
                 c=dict(a['p_check']); cid=c.get('id') or str(uuid.uuid4()); ex=next((t for t in tix if t['id']==cid),None)
@@ -231,6 +279,8 @@ class FakeDB:
                     if (m.get('billing') or {}).get('status')=='suspended': return err('This member is suspended — no charges to the account')
                     if self._nocharge(club,mid): return err('No charge privileges — %s cannot charge to the account'%(m.get('first','')+' '+m.get('last','')).strip())
                     items=(club.get('billing') or {}).get('items') or []; it=next((x for x in items if x['id']==outlet.get('item','fnb')),{'id':outlet.get('item','fnb'),'source':'fnb','gl':''}); share=net/owed if owed else 1
+                    ae=self._allow_err(club,tn,mid,it.get('source','fnb'),amt)
+                    if ae: return err(ae)
                     aid=str(uuid.uuid4()); self._rows('acct_items').append(self._fam({'id':aid,'tenant':tn,'member_id':mid,'kind':'charge','source':it.get('source','fnb'),'item':it['id'],'gl':it.get('gl',''),'ref':'pos:%s:%s'%(r['id'],pay['id']),'descr':(outlet.get('name') or st['outlet'])+' · '+(d.get('label') or ', '.join(l['name'] for l in r['lines']))+((' · tip %s'%tip) if tip else ''),'amount':amt,'tax':round(r['tax']*share,2),'svc':round(r['svc']*share,2),'method':None,'reference':None,'posted':datetime.date.today().isoformat(),'void_at':None,'void_reason':None,'created_at':now,'created_by':r.get('server') or 'station'})); pay['acct_item']=aid
                 r['payments']=(r.get('payments') or [])+[pay]; paid=round(paid+net,2)
                 if paid>=owed-0.005:
@@ -254,6 +304,8 @@ class FakeDB:
                     if (m.get('billing') or {}).get('status')=='suspended': return err('This member is suspended — no charges to the account')
                     if self._nocharge(club,r['member_id']): return err('No charge privileges — %s cannot charge to the account'%(m.get('first','')+' '+m.get('last','')).strip())
                     items=(club.get('billing') or {}).get('items') or []; it=next((x for x in items if x['id']==outlet.get('item','fnb')),{'id':outlet.get('item','fnb'),'source':'fnb','gl':''})
+                    ae=self._allow_err(club,tn,r['member_id'],it.get('source','fnb'),r['total'])
+                    if ae: return err(ae)
                     aid=str(uuid.uuid4()); self._rows('acct_items').append(self._fam({'id':aid,'tenant':tn,'member_id':r['member_id'],'kind':'charge','source':it.get('source','fnb'),'item':it['id'],'gl':it.get('gl',''),'ref':'pos:'+r['id'],'descr':(outlet.get('name') or st['outlet'])+' · '+', '.join((str(l['qty'])+'× ' if l['qty']>1 else '')+l['name'] for l in r['lines']),'amount':r['total'],'tax':r['tax'],'svc':r['svc'],'method':None,'reference':None,'posted':datetime.date.today().isoformat(),'void_at':None,'void_reason':None,'created_at':now,'created_by':r.get('server') or 'station'})); r['acct_item']=aid
                 return json.dumps({'data':r,'error':None})
             if fn=='pos_settle':
@@ -339,6 +391,8 @@ class FakeDB:
                 bid=str(uuid.uuid4()); aid=None; fee=float((f.get('fee') or {}).get('amount') or 0)
                 if fee>0:
                     per=(f.get('fee') or {}).get('per','booking'); it=next((x for x in ((club.get('billing') or {}).get('items') or []) if x['id']==(f.get('fee') or {}).get('item','facility')),{'id':'facility','source':'facility','gl':''})
+                    ae=self._allow_err(club,a['p_tenant'],mid,it.get('source','facility'),round(fee*n if per=='player' else fee,2))
+                    if ae: return err(ae)
                     aid=str(uuid.uuid4()); self._rows('acct_items').append(self._fam({'id':aid,'tenant':a['p_tenant'],'member_id':mid,'kind':'charge','source':it.get('source','facility'),'item':it['id'],'gl':it.get('gl',''),'ref':'bk:'+bid,'descr':f['name']+' · '+day+' '+t,'amount':round(fee*n if per=='player' else fee,2),'tax':0,'svc':0,'method':None,'reference':None,'posted':today.isoformat(),'void_at':None,'void_reason':None,'created_at':datetime.datetime.utcnow().isoformat()+'Z','created_by':'member'}))
                 rows.append({'id':bid,'tenant':a['p_tenant'],'facility':f['id'],'date':day,'time':t,'unit':a['p_unit'],'member_id':mid,'name':(m.get('first','')+' '+m.get('last','')).strip(),'players':players,'note':a.get('p_note') or '','status':'booked','source':'member','acct_item':aid,'created_by':'member','created_at':datetime.datetime.utcnow().isoformat()+'Z','cancelled_at':None})
                 return json.dumps({'data':{'ok':True,'id':bid},'error':None})
