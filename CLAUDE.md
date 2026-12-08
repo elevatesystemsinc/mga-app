@@ -1720,7 +1720,14 @@ groups, printed scorecards — the printed cards include a live-scoring QR that 
   (frequency varies, rates may apply, STOP / HELP, never shared). **`site/sms-opt-in.html`** is the hosted opt-in documentation the
   carriers ask for (the program, the three ways in with screenshots `site/img/sms-portal-*.jpg` / `sms-staff.jpg` from a fictional
   club, the confirmation / STOP / HELP texts, privacy); submit it as the opt-in URL on every toll-free verification.
-  Not built: notifications to the board when a reply arrives (the inbox shows it), quiet hours, a registration-page consent box.
+  **Twilio's 30507 on the house number (Dec 8, 2026: "Opt-In Does Not Match Use Case/ Website Details"):** the consent wording named only the club,
+  never Flagstick LLC (the verified business), and did not list the message types. Now every opt-in point — the portal card, the registration page's
+  box (`memreg.js`), the directory editor's Texts OK — names Flagstick on behalf of the club, lists the types, frequency, rates, STOP / HELP and links
+  the privacy policy, the terms and `site/sms-opt-in.html`; the hosted page documents the four ways in with fresh screenshots (`site/img/sms-*.jpg`,
+  a fictional club, captured on the fake — the script is a one-off, re-capture the same way when a screen changes); the house verification drawer
+  (`tfvDrawer({house:true})`, `OPTIN_URLS`) is prefilled with the ISV use case, three samples, `use_cases` ACCOUNT_NOTIFICATIONS + CUSTOMER_CARE and
+  `optin_urls` = the page plus each screenshot; the site's footers read Flagstick LLC. Resubmit from the portal's Communications page.
+  Not built: notifications to the board when a reply arrives (the inbox shows it), quiet hours.
 - **The Communications hub (Dec 1, 2026; the owner: "a communications hub under membership… any board member to send out notifications, whether it
   be via text message or email… a rich HTML email, just like Outlook… style and add images… go out using the notification template… sign off using
   a signature of the board member that sent it out"; "that same hub should also live club level"; "labeled Communications hub"):** `src/notices.js`

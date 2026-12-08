@@ -98,7 +98,7 @@ Deno.serve(async (req) => {
       const f = b.form || {};
       const form: Record<string, string | string[]> = {
         BusinessName: String(f.business_name || ""), BusinessWebsite: String(f.website || ""), NotificationEmail: String(f.contact_email || email),
-        UseCaseCategories: Array.isArray(f.use_cases) && f.use_cases.length ? f.use_cases.map(String) : ["CUSTOMER_CARE", "DELIVERY_NOTIFICATIONS"],
+        UseCaseCategories: Array.isArray(f.use_cases) && f.use_cases.length ? f.use_cases.map(String) : ["ACCOUNT_NOTIFICATIONS", "CUSTOMER_CARE"],
         UseCaseSummary: String(f.use_case || ""), ProductionMessageSample: String(f.sample || ""), OptInType: String(f.optin_type || "WEB_FORM"),
         OptInImageUrls: Array.isArray(f.optin_urls) ? f.optin_urls.map(String) : (f.optin_url ? [String(f.optin_url)] : []),
         MessageVolume: String(f.volume || "1,000"), TollfreePhoneNumberSid: String(n.sid || ""),
