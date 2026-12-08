@@ -219,7 +219,7 @@ Deno.serve(async (req) => {
     const confirmOptIn = async (t: string, phone: string, personId: string | null, source: string) => {
       const n = await numberFor(t); if (!n) return;
       const doc = await clubDoc(t); const name = doc?.short || doc?.name || "The club";
-      const body = name + ": You're signed up for texts from " + name + " and its organizations. Msg & data rates may apply, frequency varies. Reply STOP to opt out, HELP for help.";
+      const body = name + ": You're signed up for texts from Flagstick on behalf of " + name + " and its organizations: tee times, pairings, scoring links, registration confirmations and account notices. Msg & data rates may apply, frequency varies. Reply STOP to opt out, HELP for help.";
       const row: any = { tenant: t, org: "club", person_id: personId, dir: "out", from_n: n.number, to_n: phone, body, status: "queued", template: "optin", by: source, created_at: now };
       const c = await credsForNumber(n);
       if (c) { try { const out = await twilio(c, "/Messages.json", { From: n.number, To: phone, Body: body }); row.provider_sid = out.sid; row.status = "sent"; row.raw = { sid: out.sid, status: out.status, optin: true }; } catch (e) { row.status = "failed"; row.raw = { error: String((e as Error).message || e), optin: true }; } }
