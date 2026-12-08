@@ -424,6 +424,27 @@ class FakeDB:
             if not c: c={'kind':a.get('p_kind'),'n':base}; C.append(c)
             else: c['n']+=1
             return json.dumps({'data':c['n'],'error':None})
+        if fn in('fs_proposal_get','fs_proposal_accept'):   # flagstick-proposals-setup.sql: the client's page, by the proposal's token
+            e=next((x for x in self._rows('fs_estimates') if x.get('token') and x['token']==a.get('p_token')),None)
+            if fn=='fs_proposal_get':
+                if not e or not e.get('pub'): return json.dumps({'data':None,'error':None})
+                if getattr(self,'anon',False) or a.get('_anon'): e['views']=int(e.get('views') or 0)+1; e['viewed_at']=datetime.datetime.utcnow().isoformat()+'Z'
+                d=copy.deepcopy(e['pub']); d.update({'status':e.get('status'),'accept':e.get('accept'),'expired':bool(e.get('expires_on') and e['expires_on']<datetime.date.today().isoformat())})
+                return json.dumps({'data':d,'error':None})
+            bad=lambda m:json.dumps({'data':None,'error':{'message':m,'code':'P0001'}})
+            if not e or not e.get('pub'): return bad('This proposal link is not valid')
+            if e.get('status') in('accepted','converted'): return json.dumps({'data':{'ok':True,'already':True,'accept':e.get('accept')},'error':None})
+            if e.get('status')!='sent': return bad('This proposal is not open for acceptance')
+            if e.get('expires_on') and e['expires_on']<datetime.date.today().isoformat(): return bad('This proposal has expired')
+            nm=(a.get('p_name') or '').strip(); ti=(a.get('p_title') or '').strip(); em=(a.get('p_email') or '').strip()
+            if len(nm)<2: return bad('Type your full name')
+            if len(ti)<2: return bad('Add your title')
+            if '@' not in em: return bad('Add your e-mail address')
+            offered=[int(t['months']) for t in (e['pub'].get('terms') or [])]; term=a.get('p_term') or e['pub'].get('term')
+            if offered and int(term) not in offered: return bad('That contract length is not offered')
+            acc={'name':nm,'title':ti,'email':em,'term':int(term),'at':datetime.datetime.utcnow().isoformat()+'Z','ip':'203.0.113.7','ua':'test'}
+            e.update({'accept':acc,'status':'accepted','accepted_at':acc['at'],'accepted_by':nm+', '+ti})
+            return json.dumps({'data':{'ok':True,'accept':acc},'error':None})
         if fn=='admin_users_info':
             return json.dumps({'data':[{k:u.get(k) for k in ('id','email','created_at','last_sign_in_at','confirmed','name')} for u in self.auth_users if u['id'] in a['p_ids']],'error':None})
         if fn=='admin_user_by_email':

@@ -69,6 +69,10 @@ src/
                        tests/test_site.py                                                                                                   [after memreg]
   office.js            Flagstick's back office in the portal (app.flagstickhub.com): the sales pipeline, estimates, contracts that bill themselves,
                        invoices and payments, the catalog — flagstick-office-setup.sql, tests/test_office.py                 [after portal]
+  propcore.js          Proposals, the shared core: `propPrice(deal, lib, T)` (a proposal's lines priced for a contract length), the agreement text and
+                       `agreementSections`, `proposalPDF(pub, crest)` / `agreementPDF(pub, crest)` — the hub and proposal.html draw from the same copy   [shared, before proposals]
+  proposals.js         Flagstick's price book in the portal (plans = bundles of items, items, promotions, the agreement, settings), the proposal builder,
+                       the proposal record, sending, the online acceptance, Subscribe → the contract — flagstick-proposals-setup.sql, tests/test_proposals.py   [after office]
   tour.js              The guided demo: ?demo=1 runs a chaptered walkthrough of the whole product on the club's own data (the portal's Demo button)   [loads last]
   crm.js               Contacts — the CRM layer: companies & households (CLUB.companies), people with a company / title / role / tags, sponsorships by
                        party (company, household or individual) with their cast, derived relationship tags, notes; the nonprofit's Contacts page
@@ -99,7 +103,9 @@ src/
   pos_src.html         a register station on the floor: PIN lock, tables and tabs, the check, send to the kitchen, pay, receipt (markers /*PDFFONTS*/ /*BILLCORE*/ /*POSCORE*/ /*AUTOUPDATE*/)
   expo_src.html        a kitchen expo screen: the rail of fired courses for one prep station, bump / recall (marker /*AUTOUPDATE*/)
   clock_src.html       a time clock kiosk: PIN pad → clock in / out for one department (marker /*AUTOUPDATE*/)
-build.sh               → index.html, cashier.html, checkin.html, score.html, gamecast.html, survey.html, register.html, member.html, pos.html, expo.html, clock.html, version.json (repo root)
+  proposal_src.html    a client's proposal page: the offer, the contract lengths to choose from, the scope, the timeline, Accept, both PDFs
+                       (markers /*PDFFONTS*/ /*BILLCORE*/ /*PROPCORE*/ /*AUTOUPDATE*/)
+build.sh               → index.html, cashier.html, checkin.html, score.html, gamecast.html, survey.html, register.html, member.html, pos.html, expo.html, clock.html, proposal.html, version.json (repo root)
 ```
 `index.html` = `head.html` + one `<script>` of the modules **in the order listed in `build.sh`** + `boot();`.
 Everything shares one global scope (no modules/imports) — later files may call earlier files' functions, and
@@ -135,6 +141,7 @@ python3 tests/test_tour.py    # the guided demo: every step on three hubs, the c
 python3 tests/test_crm.py     # companies & contacts: a company and its people, a sponsor picked from the list (its contact onto the directory), the record, the MGA's link-by-name, one write, a scoped login reads only; a nonprofit's Contacts (household, individual sponsor, billing contact, named seats → golfers, tags, person record, vendor)
 python3 tests/test_comms.py   # Communications against the fake: e-mail modes (own domain → DNS → verified, the club's consent for its organizations, the fall-back), texting (own number → verification → approved, consent from the editor and the portal, a send with the prefix, a reply routed to the organization that texted, STOP, the house number, the unknown and ambiguous phones, the portal inbox)
 python3 tests/test_office.py  # Flagstick's back office in the portal against the fake: a club through the pipeline, a proposal from its modules (PDF, sent, accepted, subscribed → the hub's modules switched on), the contract's billing cycle (idempotent), a payment, a void, the hub paused for non-payment, review mode
+python3 tests/test_proposals.py # proposals against the fake: the price book (a sum-priced plan, a promotion with a rate card), the builder pricing 12 / 24 / 36 months under a rate card with set-up waived, a price lock and an opt-out, a free month, Send (link + both PDFs), the client's page on a desktop and a phone, acceptance at another length, the hub taking it, Subscribe → the contract's term / notice / promotional cycle / modules, the free first invoice, the agreement's conditional clauses, a pre-builder proposal
 python3 tests/test_allow.py   # a game at 90% with its skins at 85%: the day's allowance and a competition's exception on the hub and a phone; a game that sets neither reads 100%
 python3 tests/test_memreg.py  # new member registration against the fake: Settings on, the public page, a roster name unlocked by the e-mail on file (the wrong one refused), a new person, approve (directory, membership, dues, consent, the BAND text), decline, off
 python3 tests/test_notices.py # the Communications hub against the fake: the composer, the signature from the board seat, the audiences, the branded preview, a broadcast, the log; the Settings tab; the club hub
@@ -702,6 +709,7 @@ the app (`docs/tenancy.md`): `flagstickhub.com` and `www` point at wherever this
 | `staff_clock`, `pos_stations.dept` + RPC `staff_clock`, `club_staff`, `station_dept`, `staff_fits` | the time clock and the club-wide staff list behind the registers (`staff-setup.sql`). |
 | `crm-setup.sql` | `scoped_read` with `companies` — a board login's cut-down club document carries the company list (read-only). |
 | `fs_leads`, `fs_catalog`, `fs_estimates`, `fs_contracts`, `fs_invoices`, `fs_payments`, `fs_settings`, `fs_counters` + RPC `fs_next_number(p_kind)` | Flagstick's own back office (`flagstick-office-setup.sql`): RLS `is_flagstick_admin()` on every one; `tenant` on a row = the client. |
+| `fs_bundles`, `fs_promos`, `fs_catalog` (+ code, segment, includes, packages, term_prices), `fs_estimates` (+ deal, token, pub, published_at, views, viewed_at, accept), `fs_contracts` (+ term_months, notice_days, promos, deal) + RPC `fs_proposal_get(p_token)`, `fs_proposal_accept(p_token, p_name, p_title, p_email, p_term)` | the price book and proposals (`flagstick-proposals-setup.sql`): RLS `is_flagstick_admin()` on the tables; the two functions are the client's page (anon), by the proposal's token. |
 | `hub_keys` (org_id, key_hash, label, revoked_at) + RPC `hub_key_org/read/write/people/golf_event/golf_delete/score/share` | admin links (`admin-links-setup.sql`): security-definer functions that act for exactly one organization. |
 | `mm_tournament` | the retired Member-Member app's row (`supabase-setup.sql`). Archive only — no hub code reads or writes it. |
 | `service-role-grants.sql` | the service role's select / insert / update / delete on every public table (and on tables created later). The Edge Functions run as the service role; on Nov 19, 2026 it had lost those rights on every table, so `admin-users` could not read `flagstick_admins` and the portal said "Your login may not manage these logins" (and Open hub's one-click sign-in failed the same way). Run it again if a function starts answering 403 / empty reads. |
@@ -1518,6 +1526,57 @@ groups, printed scorecards — the printed cards include a live-scoring QR that 
 
 ## 6. Status / history
 
+- **Built Dec 8, 2026 (the price book, proposals a client accepts online, the agreement; the owner, with his draft MSA, a nonprofit services agreement
+  and his pricing paper: "an estimating or proposals module for contract acceptance and sending to our clients… flow into contracts and from contracts into
+  invoicing… my item library as well as bundles of those items that can be priced… an on brand proposal… we chose the contract length, add any promotional
+  discounts"):** `src/propcore.js` + `src/proposals.js` + `src/proposal_src.html` + `flagstick-proposals-setup.sql` (applied). **The price book is DATA in the
+  live tables and is never committed** — Render serves the repo root, and the owner's rate cards are confidential; the tests use made-up prices and this file
+  describes structure only. The portal's rail entry is **Price book** (key still `catalog`; `vCatalog`, tabs `OF.lseg`): **Plans** (`fs_bundles`, `bundleDrawer`:
+  the items in it with quantities, who it fits, monthly / yearly / one-time, `price_mode` fixed — a price, optionally one per contract length in `term_prices`
+  {12, 24, 36} — or `sum` = its items' prices less `discount_pct`, `prBundleList`; `packages` = what it switches on), **Items** (`fs_catalog`, `catalogDrawer`:
+  `code` (slug, the key plans and lines use), `kind` module | subscription | addon | setup | service (`LIB_KINDS`; a *platform area* is a module with no price
+  whose `includes` lines are the scope a proposal and the agreement print), `segment`, `includes`, `packages`, `term_prices`), **Promotions** (`fs_promos`,
+  `promoDrawer`: a window `starts_on` / `ends_on` (`promoLive`), a **rate card** `prices` {plan code: {12, 24, 36} | {"0": n}}, `rec_pct`, `once_pct` (set-up
+  only; 100 = waived), `free_months`, `intro_pct` / `intro_months`, `lock`, `optout_months`, `perks` / `duties` = the program), **Agreement** (the Services
+  Agreement as plain text in `fs_settings` 'agreement' — `AGREEMENT_TEXT` is the standard: one clause a line "Head. Text", `#` starts a numbered section,
+  tokens {client} {number} {term} {start} {notice} {optout} {escalator} {billing} {net} {promo} {perks} {duties}, a line starting [optout] / [lock] / [rise] /
+  [fixed] / [program] is kept only when it applies; condensed from the owner's drafts and **to be reviewed by counsel**), **Settings** (`fs_settings` 'proposal':
+  valid days, the annual rise, Net days, who signs, the optional services a new proposal shows, the terms text; then Billing and Remit to as before).
+  **Pricing** (`propPrice(deal, lib, T)` in propcore, pure): a line is a plan, an item or a custom line; list = the price book at T (or a price typed on the
+  line, used at every length); net = the rate card's price for that plan and length when a promotion carries one, else list less every promotion's `rec_pct`;
+  a set-up line less `once_pct` (a service is never "set-up"); then the line's own discount; → `{lines (name, list, net, why, parts (the plan's items with
+  their scope), also, packages, fits), monthly, yearly, listMonthly, once, onceList, freeMonths, free, intro, tcv, savings, notice}` — notice 30 / 60 / 90 days
+  for 12 / 24 / 36 months (`PR_NOTICE`). **The builder** (`estimateDrawer(e, o)` → `OF.draft` → view `propbuild`, `vPropBuild`; a full page, the offer priced
+  in a sticky column as you type): who it is for (legal name for the agreement, the contact's title), the plan (segment filter `OF.bseg`, plan cards, lines with
+  quantity / list override / discount / the net and why), the contract length (the one proposed + the others the client may choose; billed monthly or yearly;
+  target start; valid until), promotions (the library's, plus *A discount for this proposal* → an ad hoc snapshot `x-…`) and the price after signing (locked ·
+  rises n% · fixed) with the opt-out month, optional services (shown as rates), the timeline (`PROP_STEPS` per kind of client, editable), the words.
+  **Every re-render reads the inputs first, then changes the draft** (`read()` then `redo()`); `redo()` must not read. `draftRecord(D)` → the row: `items` =
+  the lines at the chosen length in the old shape **plus `net_price`** (the final unit price, exact to the cent — `lineNet` / `effPct` in office.js honour it
+  through `hasNet`; a percentage would round), `deal` = `{v:2, lines, promos (snapshots), term, terms, start_on, lock, escalator_pct, optout_months, options,
+  steps, intro, legal, short, contact_title, priced:{T: propPrice}}`. A proposal from before the builder (no `deal.v`) still shows and prints
+  (`pricedFromItems`) and opens in the builder as custom lines. **Publishing** (`publishProposal` — on Send, on Client link, on a save once a token exists):
+  `token` (48 hex) and `pub` = `buildPub(e)`: the client, Flagstick's signer, every offered length priced, promotions as name / perks / duties, options, steps,
+  the agreement text — **no library ids, nothing about the lead**. `pub` is the one copy the client's page and both PDFs are drawn from. **The PDFs**
+  (propcore: `prDoc` layout engine — kicker, Cormorant H1, lede, double gold rule, tiles, navy-headed tables that break across pages, numbered clauses —,
+  `prCover`): `proposalPDF` (navy cover with the crest · key terms · what is included · your investment by length · getting started · the program ·
+  acceptance / signatures) and `agreementPDF` (cover · key terms · the numbered agreement · Schedule A scope · Schedule B fees · signatures, DRAFT until
+  accepted), in the look of the owner's own documents. **Send** (`sendEstimate`): the mail function with the house sender, a button to the page
+  (`ofMailHTML`'s `cta`), both PDFs attached, status Sent, the lead → Proposal sent. **The client's page** (`proposal.html?k=TOKEN`, no sign-in):
+  `fs_proposal_get` (counts a view when anonymous) → hero, tiles, key terms, *Choose your term* cards that reprice the whole page, scope cards, fees,
+  optional services, timeline, the program, **Accept** (name, title, e-mail, the authorization box → `fs_proposal_accept`, which checks the status, the expiry,
+  the fields and that the length was offered, and records `accept = {name, title, email, term, at, ip, ua}`), then the signed PDFs. **Back in the hub**
+  `absorbAccepts()` (after `loadOffice`) takes an online acceptance once (`deal.accept_seen`): the accepted length becomes the proposal's
+  (`setProposalTerm`: `items` from `deal.priced[T]`, republished), logged, the lead moved; *Accepted* by hand asks the length too. **Subscribe**
+  (`convertDrawer`) carries `term_months`, `notice_days`, no rise when locked, Net days, the lines with `net_price` and `packages`, `promos` = the promotional
+  cycles (`contractPromos`: free months → 100% off the first n invoices, an introductory discount → its % for its months; pro-rated into the first invoice on
+  a non-monthly cycle) and `deal` {proposal, lock, optout_months, promos, accepted_by}; `ctModules` reads a line's `packages` first; `applySubscription` renews
+  at the end of the term; `genInvoice` scales `net_price` with the escalator and takes the promotional cycles off as the invoice's discount (a free month is a
+  $0 invoice that still shows the list price); the contract page's Billing card shows the term and its last day, the notice date, the contract value, the price
+  rule, the opt-out date (`ctTermKV`); `itemsEditor` / `readItems` carry a line's net price and packages through an edit that leaves its price alone (`data-x`).
+  The fake emulates the two functions (`fdb.anon` = count views). Not built: an e-mail to Flagstick when a client accepts (the hub shows it on its next load),
+  proration of a partial first month, tiered per-unit prices on a plan (a regional plan is priced per region at one rate), editing the term on the contract
+  drawer, online payment of a Flagstick invoice.
 - **Built Dec 8, 2026 (packages and sub-modules):** `src/modcore.js` + the gates above; no SQL change (the normalizer reads the old `tenants.modules`
   rows; the portal writes the new shape on its next save). The live rows that day: wccc and ccc golf-only; bushwood, shadyvalley, sjcc the full club;
   botn and dco nonprofit with the registers. Known stale tests, not from this: `test_tenants.py`'s three Team-page checks (`[data-rm]` rows, gone with
@@ -1680,7 +1739,7 @@ groups, printed scorecards — the printed cards include a live-scoring QR that 
   balance, proposals; New proposal / contract / invoice). **Catalog & billing** (`vCatalog`): the items (`fs_catalog`: kind, price, monthly /
   yearly / one-time, the module it switches on, the yearly price, taxable — seeded with the four modules, set-up and migration off Golf Genius,
   the member data import, course card builds and training days), the billing settings (`fs_settings` 'billing': mode, autosend, terms, tax rate,
-  proposal terms) and the remit-to block (`fs_settings` 'company': on every PDF and e-mail). Not built: a public accept link for proposals, online
+  proposal terms) and the remit-to block (`fs_settings` 'company': on every PDF and e-mail). The public accept link came on Dec 8 (the proposals entry in §6). Not built: online
   payment of a Flagstick invoice, a scheduled run outside the portal (`ofRunBilling` is idempotent, so a cron calling the same logic is the next
   step if needed). `tests/test_office.py` runs it against the fake.
 - **Communications — e-mail per club and organization, text messaging per club with a house number (Dec 1, 2026; the owner: "integrating

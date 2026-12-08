@@ -57,7 +57,7 @@ function portalBoot(){
   $('btnSignOut').hidden=false; paintWho(); portalNav(); vPortal($('main')); loadPortal();
 }
 function portalNav(){
-  const secs=[['Sales',[['pipeline','Pipeline',I.users],['estimates','Proposals',I.survey]]],['Clients',[['clients','Clients',I.org],['contracts','Contracts',I.shield],['invoices','Invoices',I.coins]]],['Library',[['courses','Courses',I.flag]]],['Flagstick',[['catalog','Catalog & billing',I.gear],['comms','Communications',I.chat],['team','Team',I.users],['activity','Activity',I.ledger],['profile','My profile',I.shield]]]];
+  const secs=[['Sales',[['pipeline','Pipeline',I.users],['estimates','Proposals',I.survey]]],['Clients',[['clients','Clients',I.org],['contracts','Contracts',I.shield],['invoices','Invoices',I.coins]]],['Library',[['courses','Courses',I.flag]]],['Flagstick',[['catalog','Price book',I.gear],['comms','Communications',I.chat],['team','Team',I.users],['activity','Activity',I.ledger],['profile','My profile',I.shield]]]];
   const on=k=>PS.view===k||(k==='clients'&&PS.view==='client')||(k==='estimates'&&PS.view==='estimate')||(k==='contracts'&&PS.view==='contract')||(k==='invoices'&&PS.view==='invoice');
   $('nav').innerHTML=secs.map(([title,items])=>`<div class="navsec" style="cursor:default"><span>${esc(title)}</span></div>`+items.map(([k,l,ic])=>`<button class="nav${on(k)?' on':''}" data-pv="${k}">${ic}<span>${l}</span></button>`).join('')).join('');
   $('nav').querySelectorAll('[data-pv]').forEach(b=>b.onclick=()=>{ PS.view=b.dataset.pv; PS.slug=null; OF.id=null; OF.q=''; $('side').classList.remove('open'); portalNav(); vPortal($('main')); window.scrollTo(0,0); });
