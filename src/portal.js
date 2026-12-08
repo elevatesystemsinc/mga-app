@@ -17,11 +17,23 @@ const tStatusChip=s=>`<span class="chip ${STATUS_CHIP[s]||''}">${esc(STATUS_LABE
 const planLabel=p=>({club:'Club management',golf:'Golf management'}[p]||p||'—');
 const kindLabel=k=>clientKindOf(k||'private').name;
 const tenantURL=slug=>'https://'+slug+'.'+BASE_DOMAIN+'/';
-const modulesOf=t=>Object.assign({},(t&&t.modules)||{},{golf:true});
-const modChips=t=>{ const m=modulesOf(t), preset=PLAN_PRESETS[t&&t.plan]||PLAN_PRESETS.golf; return MODULE_CATALOG.filter(x=>m[x.id]&&!x.base&&!preset[x.id]&&!(m.club&&x.addon)).map(x=>`<span class="chip gold">${esc(x.name)}${x.addon?' add-on':''}</span>`).join(' '); };
-/* the checkbox rows: Golf management always on; an add-on that Club management includes is ticked and locked while club is on */
-const modRow=(x,m,attr)=>{ const inc=x.addon&&m.club; return `<label class="mr" style="grid-template-columns:28px minmax(0,1fr);cursor:pointer"><input type="checkbox" ${attr}="${x.id}"${m[x.id]||x.base||inc?' checked':''}${x.base||inc?' disabled':''}><span><b>${esc(x.name)}</b>${inc?' <span class="chip gold">included in Club management</span>':x.addon?' <span class="chip">add-on</span>':''}<br><span class="muted" style="font-size:12.5px">${esc(x.desc)}</span></span></label>`; };
-function wireModRows(root,attr){ const club=root.querySelector(`[${attr}=club]`); if(!club) return; club.onchange=()=>{ root.querySelectorAll(`[${attr}]`).forEach(c=>{ const x=MODULE_CATALOG.find(y=>y.id===c.getAttribute(attr)); if(x&&x.addon){ if(club.checked){ c.checked=true; c.disabled=true; } else c.disabled=false; } }); }; }
+const modulesOf=t=>normModules(t&&t.modules);
+/* the Clients list: a chip per package on besides golf, "· partial" when not every sub-module is */
+const modChips=t=>{ const m=modulesOf(t), preset=PLAN_PRESETS[t&&t.plan]||PLAN_PRESETS.golf; return PACKAGES.filter(p=>p.id!=='golf'&&m[p.id]).map(p=>{ const on=p.subs.filter(s=>m[p.id][s[0]]).length; return preset[p.id]&&on===p.subs.length?'':`<span class="chip gold">${esc(p.short)}${on<p.subs.length?' · '+on+' of '+p.subs.length:''}</span>`; }).filter(Boolean).join(' '); };
+/* the four package cards with their sub-module boxes: a package box switches the package, its sub-modules say what the club
+   sees; Member billing is locked until Facility is on (the owner, Dec 8, 2026) */
+function pkgCards(m,attr){ const M=normModules(m);
+  return PACKAGES.map(p=>{ const on=!!M[p.id], locked=p.needs&&!M[p.needs];
+    return `<div class="card pad" style="margin:0 0 10px;background:var(--ivory)"><label class="check" style="margin:0;font-size:15px"><input type="checkbox" ${attr}="${p.id}"${on?' checked':''}${locked?' disabled':''}><b>${esc(p.name)}</b>${p.needs?` <span class="chip${locked?' warn':''}" data-needs="${p.id}">needs ${esc(PKG_BY_ID[p.needs].short)}</span>`:''}</label><p class="hint" style="margin:2px 0 6px 26px">${esc(p.desc)}</p>
+      <div class="chips" style="margin-left:26px" data-subs="${p.id}">${p.subs.map(([k,n,d])=>`<label class="check" style="font-size:13px" title="${esc(d||'')}"><input type="checkbox" ${attr}s="${k}"${on&&M[p.id][k]?' checked':''}${on?'':' disabled'}>${esc(n)}</label>`).join('')}</div></div>`; }).join(''); }
+function wirePkgCards(root,attr){ const box=id=>root.querySelector(`[${attr}="${id}"]`);
+  const sync=()=>{ PACKAGES.forEach(p=>{ const pb=box(p.id); if(!pb) return; const on=pb.checked; root.querySelectorAll(`[data-subs="${p.id}"] [${attr}s]`).forEach(c=>{ c.disabled=!on; });
+      if(p.needs){ const nb=box(p.needs); const locked=!(nb&&nb.checked); if(locked&&pb.checked) pb.checked=false; pb.disabled=locked; const chip=root.querySelector(`[data-needs="${p.id}"]`); if(chip) chip.classList.toggle('warn',locked); if(locked) root.querySelectorAll(`[data-subs="${p.id}"] [${attr}s]`).forEach(c=>{ c.disabled=true; }); } }); };
+  PACKAGES.forEach(p=>{ const pb=box(p.id); if(!pb) return; pb.onchange=()=>{ if(pb.checked) root.querySelectorAll(`[data-subs="${p.id}"] [${attr}s]`).forEach(c=>{ c.checked=true; }); sync(); }; }); sync(); }
+function readPkgCards(root,attr){ const m={}; PACKAGES.forEach(p=>{ const pb=root.querySelector(`[${attr}="${p.id}"]`); if(!pb||!pb.checked){ m[p.id]=false; return; } m[p.id]={}; p.subs.forEach(([k])=>{ const c=root.querySelector(`[${attr}s="${k}"]`); m[p.id][k]=!!(c&&c.checked); }); }); return normModules(m); }
+/* a client type's starting set, painted onto the cards */
+function paintPkgCards(root,attr,m){ const M=normModules(m); PACKAGES.forEach(p=>{ const pb=root.querySelector(`[${attr}="${p.id}"]`); if(!pb) return; pb.checked=!!M[p.id]; p.subs.forEach(([k])=>{ const c=root.querySelector(`[${attr}s="${k}"]`); if(c) c.checked=!!(M[p.id]&&M[p.id][k]); }); }); wirePkgCards(root,attr); }
+const pkgSummary=m=>{ const M=normModules(m); return PACKAGES.filter(p=>M[p.id]).map(p=>{ const on=p.subs.filter(s=>M[p.id][s[0]]).length; return p.name+(on<p.subs.length?' ('+on+' of '+p.subs.length+')':''); }).join(', ')||'nothing'; };
 const addrLine=a=>{ a=a||{}; return [a.line1,a.line2,[a.city,a.state].filter(Boolean).join(', ')+(a.zip?' '+a.zip:''),a.country].map(x=>String(x||'').trim()).filter(Boolean); };
 const tenantOf=slug=>(PS.tenants||[]).find(t=>t.slug===slug)||null;
 const usersOf=slug=>PS.users.filter(u=>u.tenant===slug);
@@ -135,8 +147,8 @@ function vClient(m,slug){
     ${PS.err?`<div class="banner">${esc(PS.err)}</div>`:''}
     <div class="grid g2" style="align-items:start">
       ${card('Subscription',`<div style="padding:0 22px 18px">${kv('Type of client',esc(kindLabel(t.kind)))}${kv('Plan',esc(planLabel(t.plan)))}${kv('Status',tStatusChip(t.status)+(t.ended_on?' <span class="muted" style="font-size:13px">since '+fdate(t.ended_on)+'</span>':''))}${kv('Client since',fdate(t.started_on))}${kv('Renews',fdate(t.renews_on))}${kv('Billing e-mail',t.billing_email?`<a href="mailto:${esc(t.billing_email)}">${esc(t.billing_email)}</a>`:'')}
-        <div style="border-top:1px solid var(--line);padding-top:10px;margin-top:4px"><span class="muted" style="font-size:13px">Modules</span>
-        <div class="mini" style="margin-top:8px" id="ptMods">${MODULE_CATALOG.map(x=>modRow(x,mods,'data-mod')).join('')}</div>
+        <div style="border-top:1px solid var(--line);padding-top:10px;margin-top:4px"><span class="muted" style="font-size:13px">Packages and features</span>
+        <div style="margin-top:8px" id="ptMods">${pkgCards(mods,'data-mod')}</div>
         <div class="actions" style="margin-top:10px"><button class="btn" id="ptModSave">Save modules</button><span class="hint" style="margin-left:8px">The club’s hub picks changes up on its next load.</span></div></div></div>`)}
       ${card('Club details',`<div style="padding:0 22px 18px">${kv('Address',addr.length?addr.map(esc).join('<br>'):'')}${kv('Phone',esc(t.phone||''))}${kv('Website',t.website?`<a href="${esc(/^https?:/.test(t.website)?t.website:'https://'+t.website)}" target="_blank" rel="noopener">${esc(t.website)}</a>`:'')}${kv('Time zone',esc(t.timezone||''))}${kv('Short name',esc(t.short||''))}${kv('Other hosts',(t.hosts||[]).map(esc).join('<br>'))}${kv('Organizations',orgs.length?orgs.map(o=>esc(o.short||o.name)).join(', '):'')}${kv('Notes',esc(t.notes||'').replace(/\n/g,'<br>'))}</div>`,btn('Edit','ptEdit2','',I.edit))}
     </div>
@@ -155,24 +167,24 @@ function vClient(m,slug){
   $('ptOpen').onclick=()=>openHub(t); $('ptDemo').onclick=()=>openHub(t,'?demo=1'); $('ptStatus').onclick=()=>statusDrawer(t);   // Demo: the hub with the guided walkthrough running (tour.js) $('ptEdit').onclick=()=>editClient(t); $('ptEdit2').onclick=()=>editClient(t);
   $('ptCourses').onclick=()=>clientCoursesDrawer(t);
   $('ptAddC').onclick=()=>editContact(t,null); $('ptAddU').onclick=()=>staffDrawer(t,null); $('ptLink').onclick=()=>linkDrawer(t);
-  wireModRows(m,'data-mod');
-  $('ptModSave').onclick=async()=>{ const nm={golf:true}; m.querySelectorAll('[data-mod]').forEach(c=>{ if(c.checked) nm[c.dataset.mod]=true; }); if(nm.club) (MODULE_CATALOG.find(x=>x.id==='club').includes||[]).forEach(k=>nm[k]=true); const b=$('ptModSave'); b.disabled=true;
-    const {error}=await sb.from('tenants').update({modules:nm,updated_at:new Date().toISOString()}).eq('slug',t.slug); b.disabled=false;
-    if(error){ toast(error.message); return; } t.modules=nm; toast('Modules saved');
-    const on=MODULE_CATALOG.filter(x=>nm[x.id]&&!x.base).map(x=>x.name).join(', ')||'Golf management only'; logEvent(t.slug,'modules','Modules: '+on); vClient(m,slug); };
+  wirePkgCards($('ptMods'),'data-mod');
+  $('ptModSave').onclick=async()=>{ const nm=readPkgCards($('ptMods'),'data-mod'), plan=planOf(nm); const b=$('ptModSave'); b.disabled=true;
+    const {error}=await sb.from('tenants').update({modules:nm,plan,updated_at:new Date().toISOString()}).eq('slug',t.slug); b.disabled=false;
+    if(error){ toast(error.message); return; } t.modules=nm; t.plan=plan; toast('Packages saved');
+    logEvent(t.slug,'modules','Packages: '+pkgSummary(nm)); vClient(m,slug); };
   m.querySelectorAll('[data-c]').forEach(r=>r.onclick=()=>editContact(t,contacts.find(c=>c.id===r.dataset.c)));
   m.querySelectorAll('[data-u]').forEach(r=>r.onclick=()=>staffDrawer(t,users.find(u=>u.user_id===r.dataset.u)));
 }
 /* ---------- drawers ---------- */
-function moduleBoxes(m){ return `<div class="fld"><span class="lbl">Modules</span><div class="mini" id="ptModsD">${MODULE_CATALOG.map(x=>modRow(x,m,'data-modd')).join('')}</div></div>`; }
-function readModulesD(root){ const m={golf:true}; root.querySelectorAll('[data-modd]').forEach(c=>{ if(c.checked) m[c.dataset.modd]=true; }); if(m.club) (MODULE_CATALOG.find(x=>x.id==='club').includes||[]).forEach(k=>m[k]=true); return m; }
+function moduleBoxes(m){ return `<div class="fld"><span class="lbl">Packages and features</span><div id="ptModsD">${pkgCards(m,'data-modd')}</div><p class="hint">What the club sees. Member billing needs Facility management; a package switched on starts with every feature, untick the ones the club will not use.</p></div>`; }
+function readModulesD(root){ return readPkgCards(root.querySelector('#ptModsD')||root,'data-modd'); }
 function editClient(t,preset){
   const d=t||preset||{}, a=d.address||{};
   openDrawer({kicker:t?'Client':'New client',title:t?t.name:'New client',wide:true,saveLabel:t?'Save':'Create client',
     body:field('Type of client','ptKind',d.kind||'private',{type:'select',options:CLIENT_KINDS.map(k=>[k.id,k.name]),hint:clientKindOf(d.kind).desc})+
       pair(field('Name','ptN',d.name||'',{ph:'e.g. Walnut Creek Country Club'}),field('Short name','ptS',d.short||'',{ph:'e.g. WCCC'}))+
       (t?'':field('Address (subdomain)','ptSlug','',{ph:'e.g. wccc  →  wccc.'+BASE_DOMAIN})+'<p class="hint">Lower-case letters, digits and dashes. It becomes the club’s address and can’t change later.</p>')+
-      `<div class="fld"><span class="lbl">Plan</span>${seg('ptPlan',[['golf','Golf management'],['club','Club management']],d.plan||'golf')}<p class="hint">Golf management is the package; Point of sale is its add-on for a golf-only client. Club management is the full club — billing, point of sale, bookings and the member portal.</p></div>`+moduleBoxes(modulesOf(t))+
+      moduleBoxes(t?modulesOf(t):(d.modules||clientKindOf(d.kind||'private').modules))+
       (t?'':`<div class="fld"><span class="lbl">Status</span>${seg('ptSt0',[['prospect','Prospect'],['trial','Trial'],['active','Active']],d.status||'active')}</div>`)+
       pair(field('Client since','ptFrom',d.started_on||'',{type:'date'}),field('Renews on','ptRen',d.renews_on||'',{type:'date'}))+
       '<div class="fld"><span class="lbl">Address</span></div>'+field('','ptA1',a.line1||'',{ph:'Street'})+field('','ptA2',a.line2||'',{ph:'Suite, building (optional)'})+
@@ -182,11 +194,11 @@ function editClient(t,preset){
       field('Other host names','ptH',(d.hosts||[]).join(', '),{ph:'e.g. app.wcccmga.org, hub.wcccmga.org'})+'<p class="hint">Other addresses that open this club (their own domain). Each needs a CNAME to the site and a custom domain on Render.</p>'+
       field('Notes','ptNo',d.notes||'',{type:'textarea'})+
       (t?'':`<div class="fld" style="margin-top:6px"><span class="lbl">First staff login (optional)</span>${pair(field('','ptLE','',{type:'email',ph:'head.pro@club.org'}),field('','ptLN','',{ph:'Name'}))}${seg('ptLMode',[['set','Set a password now'],['invite','E-mail an invite']],'set')}<p class="hint">A staff login for the whole club. With “set a password” the password is generated and shown once; an invite e-mails them a link to choose their own.</p></div>`),
-    wire:r=>{ wireModRows(r,'data-modd'); const ks=r.querySelector('#ptKind'); if(ks) ks.onchange=()=>{ const k=clientKindOf(ks.value); const hint=ks.closest('.fld')&&ks.closest('.fld').querySelector('.hint'); if(hint) hint.textContent=k.desc; const ps=r.querySelector('#ptPlan'); if(ps){ ps.dataset.val=k.plan; ps.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===k.plan)); } r.querySelectorAll('[data-modd]').forEach(c=>{ if(c.dataset.modd==='golf') return; c.disabled=false; c.checked=!!k.modules[c.dataset.modd]; }); const club=r.querySelector('[data-modd=club]'); if(club&&club.onchange) club.onchange(); }; wireSeg(r,'ptPlan',v=>{ const p=PLAN_PRESETS[v]||{}; const club=r.querySelector('[data-modd=club]'); r.querySelectorAll('[data-modd]').forEach(c=>{ if(!c.disabled||c.dataset.modd!=='golf') { if(c.dataset.modd!=='golf'){ c.disabled=false; c.checked=!!p[c.dataset.modd]; } } }); if(club) club.onchange(); }); wireSeg(r,'ptSt0'); wireSeg(r,'ptLMode'); },
+    wire:r=>{ const pk=r.querySelector('#ptModsD'); wirePkgCards(pk,'data-modd'); const ks=r.querySelector('#ptKind'); if(ks) ks.onchange=()=>{ const k=clientKindOf(ks.value); const hint=ks.closest('.fld')&&ks.closest('.fld').querySelector('.hint'); if(hint) hint.textContent=k.desc; if(!t) paintPkgCards(pk,'data-modd',k.modules); }; wireSeg(r,'ptSt0'); wireSeg(r,'ptLMode'); },
     save:()=>{ const name=fv('ptN'); if(!name){ toast('Give the club a name'); return false; }
       const slug=(t?t.slug:fv('ptSlug')).toLowerCase(); if(!/^[a-z0-9][a-z0-9-]{1,30}$/.test(slug)||['app','portal','www','api','admin','mail'].includes(slug)){ toast('Choose a different address: letters, digits and dashes'); return false; }
       const body=$('dBody');
-      const rec={name,short:fv('ptS'),kind:fv('ptKind')||'private',plan:body.querySelector('#ptPlan').dataset.val,modules:readModulesD(body),started_on:fv('ptFrom')||null,renews_on:fv('ptRen')||null,
+      const mods=readModulesD(body); const rec={name,short:fv('ptS'),kind:fv('ptKind')||'private',plan:planOf(mods),modules:mods,started_on:fv('ptFrom')||null,renews_on:fv('ptRen')||null,
         address:{line1:fv('ptA1'),line2:fv('ptA2'),city:fv('ptCity'),state:fv('ptState'),zip:fv('ptZip')},phone:fv('ptPh'),website:fv('ptWeb'),billing_email:fv('ptBE'),timezone:fv('ptTz'),
         hosts:fv('ptH').split(/[,\s]+/).map(h=>h.trim().toLowerCase()).filter(Boolean),notes:fv('ptNo'),updated_at:new Date().toISOString()};
       const first=t?null:{email:fv('ptLE'),name:fv('ptLN'),mode:body.querySelector('#ptLMode').dataset.val,status:body.querySelector('#ptSt0').dataset.val};
@@ -523,8 +535,8 @@ function vSuspended(m){
   m.innerHTML=head(TENANT_INFO&&TENANT_INFO.name||'This club','')+`<div class="card pad" style="max-width:640px"><p style="margin:0 0 8px"><b>This hub is paused.</b></p><p class="hint" style="margin:0">Your data is safe. Please contact Flagstick to reactivate the subscription.</p></div>`;
 }
 function vLocked(m,kind){
-  const mod=kind==='group'?'groups':'associations', name=(MODULE_CATALOG.find(x=>x.id===mod)||{}).name||mod;
-  m.innerHTML=head('Not included in your plan','')+`<div class="card pad" style="max-width:640px"><p style="margin:0 0 8px"><b>${esc(name)}</b> is not part of ${esc(CLUB&&CLUB.name||CLUB_META.name)}’s Flagstick subscription.</p><p class="hint" style="margin:0">Its data is kept. Contact Flagstick to add the module.</p><div class="actions" style="margin-top:12px"><button class="btn" id="lkBack">Back to the club hub</button></div></div>`;
+  const mod=kind==='group'?'groups':'associations', name=moduleName(mod);
+  m.innerHTML=head('Not included in your plan','')+`<div class="card pad" style="max-width:640px"><p style="margin:0 0 8px"><b>${esc(name)}</b> is not part of ${esc(CLUB&&CLUB.name||CLUB_META.name)}’s Flagstick subscription.</p><p class="hint" style="margin:0">Its data is kept. Contact Flagstick to add it.</p><div class="actions" style="margin-top:12px"><button class="btn" id="lkBack">Back to the club hub</button></div></div>`;
   $('lkBack').onclick=()=>chooseOrg('club');
 }
 /* a board login landed on a hub it may not open */

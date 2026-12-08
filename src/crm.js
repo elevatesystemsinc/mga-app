@@ -25,7 +25,7 @@ const TAG_NAME=Object.fromEntries(TAGS);
    `crmEdit`); a nonprofit gets the whole Contacts page in place of Donors & guests and Companies (`contactsOn`) */
 const crmOn=()=>!!CLUB&&!!db&&!KEYMODE&&(isClub()||db.kind==='association');
 const crmEdit=()=>crmOn()&&!SCOPED;
-const contactsOn=()=>crmOn()&&isClub()&&typeof isNonprofit==='function'&&isNonprofit();
+const contactsOn=()=>crmOn()&&isClub()&&typeof isNonprofit==='function'&&isNonprofit()&&hasModule('contacts');
 /* read without touching the document (browsing writes nothing); writers call companiesW() */
 const companies=()=>CLUB&&Array.isArray(CLUB.companies)?CLUB.companies:[];
 function companiesW(){ CLUB.companies=Array.isArray(CLUB.companies)?CLUB.companies:[]; return CLUB.companies; }

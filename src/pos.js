@@ -5,7 +5,8 @@
    Outlets, products and stock counts live in CLUB.pos; tickets are rows in pos_tickets (pos-setup.sql). */
 const POS={tickets:null,loading:false,at:0,cur:null,outlet:'',cat:'',q:'',day:'',last:null,dept:''}; CACHE_RESETS.push(()=>{ if(!POS.loading) POS.tickets=null; });
 const outletDept=o=>o.kind==='fnb'?'fnb':(o.dept==='tennis'?'racket':o.dept||'golf');
-const posOn=()=>!!CLUB&&isClub()&&hasModule('pos')&&!KEYMODE&&!SCOPED;
+const posOn=()=>!!CLUB&&isClub()&&hasModule('pos')&&!KEYMODE&&!SCOPED;   // the Facility package's point-of-sale sub-module
+const closeoutOn=()=>posOn()&&hasModule('closeout');
 const posKey=()=>'fs_pos_'+((typeof TENANT!=='undefined'&&TENANT)||'local');
 function posSettings(){ CLUB.pos=CLUB.pos||{}; const p=CLUB.pos;
   if(!Array.isArray(p.outlets)||!p.outlets.length) p.outlets=(typeof isNonprofit==='function'&&isNonprofit())?[{id:'sales',name:'Event sales',kind:'proshop',item:'other',dept:'club'}]:[{id:'grill',name:'Grill',kind:'fnb',item:'fnb'},{id:'proshop',name:'Pro shop',kind:'proshop',item:'proshop'}];   // a nonprofit's register sells merchandise, tickets and raffle tickets — no restaurant

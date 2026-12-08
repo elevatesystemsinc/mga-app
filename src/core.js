@@ -353,33 +353,32 @@ const PORTAL=(()=>{ const q=new URLSearchParams(location.search); if(q.get('port
   return HOSTNAME==='app.'+BASE_DOMAIN; })();   // only app.<domain>: the bare domain and www belong to the marketing website
 const TENANT_HINT=new URLSearchParams(location.search).get('tenant')||HOSTNAME||'';
 let TENANCY=false, TENANT=null, TENANT_INFO=null, ACCESS=null;   // ACCESS = my_access() once signed in
-/* The module switchboard: what a tenant's subscription turns on. `golf` is the base every tenant has; the rest are
-   boxes ticked per tenant in the portal. Gates live in hasModule(): nav items, organization kinds, whole hubs. */
-/* Golf management is THE package — everything built so far: the directory, tournaments, golf, the game library,
-   associations and small groups, dues collection, the club's treasury. Club management is the coming tier for running
-   the whole club through Flagstick, with its own toggles (member billing, point of sale). */
-const MODULE_CATALOG=[
-  {id:'golf', name:'Golf management', base:true, desc:'The package: the club directory, tournaments, rounds and results, live scoring and formats, the game library, associations (MGA, LGA, SMGA…), small groups, dues collection, the club’s treasury and budget'},
-  {id:'pos',  name:'Point of sale', addon:true, desc:'An add-on for a golf-only client (a municipal course, a pro shop): the register for the shop and the grill — products, stock, tickets as cash / card, and to member accounts where billing is on'},
-  {id:'club', name:'Club management', includes:['pos','billing'], desc:'The full club: member accounts & billing (classes, monthly billing, statements, finance charges, the GL), point of sale, bookings (tee sheet, courts, pools, lessons), the member portal with online payment and autopay'},
-  {id:'events', name:'Fundraising events', desc:'For a nonprofit: galas and events with tickets and tables, sponsors, a silent auction members bid in from their phones, the live auction by paddle, raffles with a legitimate drawing, checkout and acknowledgement letters'},
-];
-const PLAN_PRESETS={golf:{golf:true},club:{golf:true,club:true}};
+/* The module switchboard: the four packages a client buys and their sub-modules (modcore.js: PACKAGES, normModules,
+   modulesOn). Gates live in hasModule(): nav items, Settings cards, organization kinds, whole hubs. MODULE_CATALOG is the
+   packages, kept under its old name for the office. The portal flips packages and sub-modules per client. */
+const MODULE_CATALOG=PACKAGES;
+/* a plan is only the price band: 'club' once the Facility package is on */
+const PLAN_PRESETS={golf:{golf:true},club:{golf:true,facility:true,billing:true}};
+const planOf=m=>{ const M=normModules(m); return M.billing||(M.facility&&BOOK_SUBS.some(k=>M.facility[k]))?'club':'golf'; };
 /* the type of client (tenants.kind): what it is decides the plan and modules it starts with, and what the hub calls things.
    The owner, Oct 2026: "ask me the type… and then have feature sets consistent with those types". */
 const CLIENT_KINDS=[
-  {id:'private',   name:'Private country club',     plan:'club', modules:{golf:true,club:true,pos:true,billing:true}, desc:'Members only: the full club — billing, point of sale, bookings, the member portal, associations and groups'},
-  {id:'country',   name:'Country club',             plan:'club', modules:{golf:true,club:true,pos:true,billing:true}, desc:'The full club with a membership and public play'},
-  {id:'semi',      name:'Semi-private golf club',   plan:'golf', modules:{golf:true,pos:true}, desc:'A membership and daily-fee play: tournaments, live scoring, the tee sheet, the shop and the grill'},
-  {id:'muni',      name:'Municipal course',         plan:'golf', modules:{golf:true,pos:true}, desc:'Daily-fee golf: tournaments and leagues, live scoring, the shop and the grill — no member billing'},
-  {id:'nonprofit', name:'Nonprofit organization',   plan:'golf', modules:{golf:true,events:true,pos:true}, desc:'Galas and events, a golf tournament, the silent and live auctions with a cashier, raffle drawings, a register for payments, budgets by event and by year — no club billing, no restaurant'},
-  {id:'other',     name:'Other',                    plan:'golf', modules:{golf:true}, desc:'Start from golf management and switch modules on by hand'},
+  {id:'private',   name:'Private country club',     plan:'club', modules:{golf:true,facility:true,billing:true}, desc:'Members only: the full club — billing, point of sale, bookings, the member portal, associations and groups'},
+  {id:'country',   name:'Country club',             plan:'club', modules:{golf:true,facility:true,billing:true}, desc:'The full club with a membership and public play'},
+  {id:'semi',      name:'Semi-private golf club',   plan:'golf', modules:{golf:true,facility:{teesheet:true,lessons:true,pubbook:true,pos:true,closeout:true,golfshop:true,staff:true,payments:true,reports:true}}, desc:'A membership and daily-fee play: tournaments, live scoring, the tee sheet with public booking, the shop and the grill'},
+  {id:'muni',      name:'Municipal course',         plan:'golf', modules:{golf:{tournaments:true,golfevents:true,library:true,courses:true,groups:true},facility:{teesheet:true,lessons:true,pubbook:true,pos:true,closeout:true,golfshop:true,staff:true,payments:true,reports:true}}, desc:'Daily-fee golf: tournaments and leagues, live scoring, the tee sheet with public booking, the shop and the grill — no member billing'},
+  {id:'nonprofit', name:'Nonprofit organization',   plan:'golf', modules:{golf:{tournaments:true,golfevents:true,library:true,courses:true},fund:true,facility:{pos:true,closeout:true,staff:true,payments:true,reports:true}}, desc:'Galas and events, a golf tournament, the silent and live auctions with a cashier, raffle drawings, a register for payments, budgets by event and by year — no club billing, no restaurant'},
+  {id:'other',     name:'Other',                    plan:'golf', modules:{golf:true}, desc:'Start from golf management and switch packages on by hand'},
 ];
 const clientKindOf=k=>CLIENT_KINDS.find(x=>x.id===k)||CLIENT_KINDS[0];
 const clientKind=()=>(TENANCY&&TENANT_INFO&&TENANT_INFO.kind)||'private';
 const isNonprofit=()=>clientKind()==='nonprofit';
-/* the switches on the tenant row: golf (always), pos, club. Club management includes billing and point of sale. */
-function hasModule(k){ if(k==='golf'||k==='associations'||k==='groups') return true; if(!TENANCY||!TENANT_INFO) return true; const m=TENANT_INFO.modules||{}; if(k==='billing'||k==='pos') return !!(m[k]||m.club); return !!m[k]; }
+/* the switches on the tenant row, read through normModules: a package id ('facility'), a sub-module id ('teesheet',
+   'accounts', 'raffles'…) or one of the old keys ('club' = the facility package, 'events' = fundraising events, 'pos',
+   'billing'). Without tenancy everything is on. */
+let MODS_SRC=null, MODS_CACHE=null;
+function tenantModules(){ const src=TENANT_INFO&&TENANT_INFO.modules; if(!MODS_CACHE||src!==MODS_SRC){ MODS_SRC=src; MODS_CACHE=normModules(src); } return MODS_CACHE; }
+function hasModule(k){ if(!TENANCY||!TENANT_INFO) return true; return modulesOn(tenantModules(),k); }
 /* a login's scope inside the tenant (portal-setup.sql): staff see the whole club; an 'org' login only its organizations */
 let SCOPED=false, SCOPE_ORGS=[], GRANT=null;
 const scopedDB=()=>!!(ACCESS&&ACCESS.grants);          // portal-setup.sql has run

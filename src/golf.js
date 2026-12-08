@@ -236,10 +236,10 @@ function vGolf(m){
   if(view.geid&&GEV()) return vGolfEvent(m,GEV());
   view.geid=null;
   m.innerHTML=head('Golf','Live scoring and leaderboards on '+(golfData().courses.filter(c=>!c.placeholder).map(c=>c.name).slice(0,3).join(', ')||'your courses')+'.',btn('New scoring event','gNew','pri',I.plus))+
-    `<div class="tabs">${[['events','Scoring events'],['courses','Courses']].map(([k,l])=>`<button class="tab${view.gtab===k?' on':''}" data-gt="${k}">${l}</button>`).join('')}</div><div id="gbody" style="display:flex;flex-direction:column;gap:20px"></div>`;
+    `<div class="tabs">${[['events','Scoring events']].concat(hasModule('courses')?[['courses','Courses']]:[]).map(([k,l])=>`<button class="tab${view.gtab===k?' on':''}" data-gt="${k}">${l}</button>`).join('')}</div><div id="gbody" style="display:flex;flex-direction:column;gap:20px"></div>`;
   m.querySelectorAll('[data-gt]').forEach(b=>b.onclick=()=>{ view.gtab=b.dataset.gt; render(); });
   $('gNew').onclick=()=>editEvent(null);
-  (view.gtab==='courses'?gCourses:gEvents)($('gbody'));
+  (view.gtab==='courses'&&hasModule('courses')?gCourses:gEvents)($('gbody'));
 }
 function evStatusChip(e){ return e.status==='live'?'<span class="chip ok">● Live</span>':e.status==='final'?'<span class="chip navy">Final</span>':'<span class="chip">Draft</span>'; }
 function gEvents(el){

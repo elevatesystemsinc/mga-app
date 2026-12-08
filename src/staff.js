@@ -13,7 +13,7 @@ const NP_ROLES=[['board','Board member'],['committee','Committee member'],['staf
 const staffRoles=()=>typeof isNonprofit==='function'&&isNonprofit()?NP_ROLES:STAFF_ROLES;
 const ROLE_NAME=Object.fromEntries(STAFF_ROLES.concat(NP_ROLES).map(([k,l])=>[k,l.split(' — ')[0]]));
 const npUsers=()=>typeof isNonprofit==='function'&&isNonprofit();
-const staffOn=()=>!!CLUB&&isClub()&&(hasModule('club')||hasModule('pos'))&&!KEYMODE&&!SCOPED;
+const staffOn=()=>!!CLUB&&isClub()&&hasModule('staff')&&!KEYMODE&&!SCOPED;   // the Facility package's staff sub-module
 const deptName=k=>k?((DEPTS.find(d=>d[0]===k)||[])[1]||k):'Every department';
 /* the list, with the old restaurant-only list folded in once */
 function clubStaff(){ if(!CLUB) return []; CLUB.staff=Array.isArray(CLUB.staff)?CLUB.staff:[]; const P=CLUB.pos;

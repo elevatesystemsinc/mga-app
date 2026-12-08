@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 BUILD=${BUILD:-$(date -u +%Y%m%d%H%M%S)}; export BUILD
-MODULES="core ui logins portal office treasury golfcore golf games calccore pdffonts calcutta checklist ckcore checkin surveys raffle payouts billcore poscore billing pay pos poslib bookings staff calendar settings comms notices fund crm rounds signup memreg site points tour"
+MODULES="modcore core ui logins portal office treasury golfcore golf games calccore pdffonts calcutta checklist ckcore checkin surveys raffle payouts billcore poscore billing pay pos poslib bookings staff calendar settings comms notices fund crm rounds signup memreg site points tour"
 { cat src/head.html; printf '<script>\n'; for m in $MODULES; do cat "src/$m.js"; done
   sed "s/__BUILD__/$BUILD/" src/autoupdate.js; printf 'boot();\n</script>\n</body>\n</html>\n'; } > index.html
 python3 - <<'PY'
@@ -14,6 +14,7 @@ for page,core,marker in [('cashier','calccore','/*CALCCORE*/'),('checkin','ckcor
     s=open(f'src/{page}_src.html').read()
     assert (not marker or marker in s) and '/*AUTOUPDATE*/' in s, f'{page}: markers missing'
     if marker: s=s.replace(marker,open(f'src/{core}.js').read().strip('\n'))
+    if '/*MODCORE*/' in s: s=s.replace('/*MODCORE*/',open('src/modcore.js').read().strip('\n'))
     if '/*PDFFONTS*/' in s: s=s.replace('/*PDFFONTS*/',open('src/pdffonts.js').read().strip('\n'))
     if '/*POSCORE*/' in s: s=s.replace('/*POSCORE*/',open('src/poscore.js').read().strip('\n'))
     open(f'{page}.html','w').write(s.replace('/*AUTOUPDATE*/',au))

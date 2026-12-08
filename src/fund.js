@@ -11,9 +11,11 @@ const FUND_KINDS=[['gala','Gala / dinner'],['golf','Golf tournament day'],['othe
 const FUND_METHODS=['Cash','Check','Credit card','Zelle','Other'];
 const FUND_TABS=[['overview','Overview'],['guests','Guests & tables'],['sponsors','Sponsors'],['silent','Silent auction'],['live','Live auction'],['raffles','Raffles'],['checkout','Checkout'],['budget','Budget'],['money','Money']];
 /* a golf tournament day leads with the money (sponsors, budget, money) and keeps the gala tabs after; a gala keeps the evening's order */
-const fundTabs=e=>e.kind==='golf'?[['overview','Overview'],['sponsors','Sponsors'],['budget','Budget'],['money','Money'],['raffles','Raffles'],['checkout','Checkout'],['guests','Guests & tables'],['silent','Silent auction'],['live','Live auction']]:FUND_TABS;
+/* the Fundraising package's sub-modules hide the auction, raffle and checkout tabs a nonprofit does not use */
+const FUND_TAB_SUB={silent:'auctions',live:'auctions',raffles:'raffles',checkout:'checkout'};
+const fundTabs=e=>(e.kind==='golf'?[['overview','Overview'],['sponsors','Sponsors'],['budget','Budget'],['money','Money'],['raffles','Raffles'],['checkout','Checkout'],['guests','Guests & tables'],['silent','Silent auction'],['live','Live auction']]:FUND_TABS).filter(([k])=>!FUND_TAB_SUB[k]||hasModule(FUND_TAB_SUB[k]));
 const FB={bids:{},bidders:{},rsvps:{},actions:{},loading:{},at:{},pollT:null}; CACHE_RESETS.push(()=>{ FB.bids={}; FB.bidders={}; FB.rsvps={}; FB.actions={}; FB.at={}; });
-function fundOn(){ return isClub()&&!KEYMODE&&hasModule('events'); }
+function fundOn(){ return isClub()&&!KEYMODE&&hasModule('fundevents'); }
 function fundData(){ CLUB.fund=CLUB.fund||{}; const f=CLUB.fund; f.events=Array.isArray(f.events)?f.events:[]; f.events.forEach(normFundEvent); f.taxId=f.taxId||''; f.thanks=f.thanks||''; return f; }
 /* the golf tournament inside a fundraiser (Battle of the Nines: the tournament, then the gala the night after — one total).
    A charity tournament's places are donated gifts, not money, so its money is entries, sponsors and the 50/50 — never payouts. */
@@ -149,7 +151,7 @@ const FUND_SIG={};
 function fundPublishIfChanged(e){ if(!e.token||!fundCloud()) return; const pub=fundPub(e); if(pub.progress) pub.progress.at=''; const sig=JSON.stringify([pub,fundPriv(e)]); if(FUND_SIG[e.id]===sig) return; FUND_SIG[e.id]=sig; pushFund(e); }
 function vFundEvent(m){ if(!fundOn()){ go('dash'); return; } const e=fundEvent(view.fid); if(!e){ go('fund'); return; } if(!view.ftab) view.ftab='overview'; fundPublishIfChanged(e);
   if(fundCloud()&&!FB.bids[e.id]){ const p=fundLoad(e); if(p&&p.then) p.then(()=>render()); }
-  const S=fundTotals(e), tab=view.ftab;
+  const S=fundTotals(e), tab=fundTabs(e).some(([k])=>k===view.ftab)?view.ftab:'overview';
   m.innerHTML=`<div class="crumb"><button id="feBack">Fundraising</button><span class="muted">/</span><span class="muted">${esc(e.name)}</span></div>`+head(e.name,`${esc(FUND_KINDS.find(k=>k[0]===e.kind)?.[1]||'')} · ${e.date?dateTxt(e.date):'no date yet'}${e.time?' · '+esc(e.time):''}${e.venue?' · '+esc(e.venue):''} · <span class="chip ${e.status==='open'?'ok':e.status==='closed'?'':'warn'}">${e.status}</span>`,btn('Details','feEdit','',I.edit)+(e.token?btn('Event page','feOpen',''):btn('Publish the event page','fePub','pri')))+
     `<div class="tabs">${fundTabs(e).map(([k,l])=>`<button class="tab${tab===k?' on':''}" data-ft="${k}">${l}</button>`).join('')}</div><div id="feBody" class="stack"></div>`;
   $('feBack').onclick=()=>go('fund'); $('feEdit').onclick=()=>fundEventDrawer(e); const pb=$('fePub'); if(pb) pb.onclick=()=>fundPublish(e); const op=$('feOpen'); if(op) op.onclick=()=>fundLinkDrawer(e);

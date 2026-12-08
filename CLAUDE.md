@@ -40,6 +40,7 @@ Read this file first. Then read `README.md` (user-facing feature guide) as neede
 ```
 src/
   head.html            <head>, all CSS, the app shell markup (sidebar, drawer, toast)
+  modcore.js           the four packages and their sub-modules (PACKAGES), normModules() for the old and new tenant rows, modulesOn()   [shared, loads first]
   core.js              data model, normalize(), storage, cloud save/merge (see §3)
   ui.js                every screen + the single edit drawer (openDrawer), render(), TT (tournament tabs)
   treasury.js          season ledger, budget vs actual, bank import
@@ -140,6 +141,7 @@ python3 tests/test_notices.py # the Communications hub against the fake: the com
 python3 tests/test_site.py    # the organization's website against the fake: Settings → Website (host, welcome, a document upload, an extra date, on), the org_sites row (board as names and roles, events with an open sign-up link, no members), the public page on desktop and a phone, site_by_host, Members on → names only, off
 python3 tests/test_points.py  # season points against the fake: the Golf Genius export imported and matched, the hub's own tournaments and meetings counted, a hand link, an adjustment, the rules, the website's Top N tab on a desktop and a phone, off
 python3 tests/test_site_server.py # the site server for an organization's own domain: the branded title / icons / Open Graph tags, /site-icon.png, Flagstick hosts untouched, the rewrite
+python3 tests/test_packages.py # the four packages and their sub-modules against the fake: a golf-only club's rail, Facility without billing (Online payments in place of Billing setup, only its facilities), a nonprofit on the old and the new row shape, the portal and the public booking page refusing, the normalizer
 python3 tests/test_allowance.py # spending allowances on a family account against the fake: acctPost's rules, the hub register, the editor and the Family card, a court fee outside the allowance, the holder's / child's / spouse's portals, the hub reading the portal's change, a station check and member_book refused past it
 git add -A && git commit && git push origin main  # Render deploys main to app.wcccmga.org
 ```
@@ -156,12 +158,35 @@ compare-and-swap, 250 ms polling "realtime"). If you change `core.js` saving/mer
 `tests/test_tenants.py`): a client is a row in `tenants` (`slug` = subdomain, `plan` preset, **`modules`** switchboard,
 `status` prospect/trial/active/suspended/inactive, extra `hosts`, address/contact fields, `login_email`); every row in
 `mga_hub` / `golf_events` / `golf_scores` / `calcutta_share` / `hub_keys` carries `tenant`, `mga_hub`'s key is
-`(tenant, id)`. **Modules — three offerings** (`MODULE_CATALOG`, the owner, Oct 2026): **Golf management** (`golf`, the base = everything
-built for associations and small groups), **Point of sale** (`pos`, an add-on for a golf-only client such as a municipal
-course) and **Club management** (`club`: the full club — member accounts & billing, point of sale, bookings, the member
-portal). The tenant row's `modules` switches are `golf` / `pos` / `club`; `hasModule('billing')` and `hasModule('pos')` are on
-whenever `club` is (the portal also writes `billing` and `pos` explicitly when it saves a club-managed client). Code checks
-`hasModule('billing')` for accounts, `'pos'` for the register, `'club'` for bookings.
+`(tenant, id)`. **Packages — four, each with sub-modules** (`src/modcore.js`: `PACKAGES`, `normModules`, `modulesOn`, `catalogPackages`, `applyPackages`; the owner, Dec 8, 2026:
+"4 Packages that can be toggled on and off for each client… sub modules that can be added or removed as well that way a club only sees the features it
+wants to use"): **Golf management** (`golf`: tournaments · golfevents · library · courses · associations · groups), **Facility or club management**
+(`facility`: teesheet · racket · aquatics · lessons · rooms · pubbook · pos · closeout · golfshop · racketshop · staff · payments · reports), **Member
+billing / private club** (`billing`, needs facility: accounts · family · portal) and **Fundraising / nonprofit** (`fund`: fundevents · auctions · raffles ·
+checkout · contacts). Always on, no package: the directory, the calendar and club events, the Communications hub, surveys, the website, logins,
+Settings, treasury and budget; **Dues collection rides with Associations** (the associations' dues — moved out of Billing so Walnut Creek, golf-only,
+keeps it). `tenants.modules` = `{golf:{tournaments:true,…}|true|false, facility:{…}, billing:{…}, fund:{…}}` (a package `true` = every sub-module);
+**the old flat rows are read as the same shape, no row was rewritten** (club → Facility + Billing whole, pos → the registers without the bookings
+(`POS_ADDON_SUBS`), events → Fundraising whole, billing alone → off); `hasModule(k)` takes a package id, a sub-module id or an old key
+(`MODULE_ALIAS`: club → facility, events → fundevents); `tenantModules()` caches the normalized set; `planOf(m)` = 'club' once billing or a booking
+sub-module is on, else 'golf' (the registers-only add-on prices on the golf plan). Gates: billing.js `acctOn` ('accounts'), `familyOn`, `portalOn`,
+`duesOn` ('associations'), `reportsOn`; bookings.js `bookOn` (facility + any of `BOOK_SUBS`), `facOn(f)` by kind (`facSub`: tee → teesheet, court →
+racket, pool / cabana → aquatics, lesson → lessons, room → rooms; a racket or aquatics facility also needs its department's switch), `bookFacilities()`
+/ `facKinds()` are the lists the hub shows, `pubOn` ('pubbook'); pos.js `posOn` ('pos'), `closeoutOn`; staff.js `staffOn` ('staff'); pay.js
+`payModule` ('payments') — Billing setup becomes the **Online payments** card alone when accounts are off (the rail entry reads so); fund.js
+`fundOn` ('fundevents'), `fundTabs` drops the auction / raffle / checkout tabs by sub-module; crm.js `contactsOn` ('contacts'); golf.js hides the
+Courses tab; ui.js `NAV_GATE` (tournaments, golf, library, games, ledger, golfshop / racketshop, racket / aquatics staff, collections, calendar and
+events always). Settings → General carries a read-only **What's on** card (`whatsOnCard`). The member portal (`member_src.html`) and the public
+booking page (`book_src.html`, marker `/*MODCORE*/`) read `tenant_lookup`'s `modules`: the portal refuses when 'portal' is off and lists only the
+facilities of the sub-modules on (`ME.online` off without 'payments'); book.html refuses when 'pubbook' is off. **The portal** (portal.js
+`pkgCards` / `wirePkgCards` / `readPkgCards` / `paintPkgCards`): the client record and New client show the four package cards with their sub-module
+boxes — a package ticked starts with every feature, Billing is locked until Facility is ticked; the type of client paints its starting set
+(`CLIENT_KINDS[].modules` in the new shape); Save writes the new shape and `plan`; the Clients list chips the packages beyond the plan (partial ones
+as "n of m"). **The office**: a catalog item's `module` is a package id, or the old composite values the live catalog carries (`club` = Facility +
+Billing, `pos` = the registers add-on, `events` = Fundraising; `catalogPackages`); `applySubscription` → `applyPackages` turns the contract's
+packages on **keeping a package's sub-module settings when it is already on**; a lead's "What they are after" chips are the packages; a new
+proposal preselects one catalog item per package wanted. `MODULE_CATALOG` is now an alias of `PACKAGES`; `PLAN_PRESETS.club` = golf + facility + billing.
+`tests/test_packages.py`. Code checks `hasModule('accounts')` for accounts, `'pos'` for the register, a booking sub-module for bookings.
 **Logins** (`tenant_users`): role `staff` = the whole club, created by Flagstick in the portal; role `org` = only the
 organizations in `orgs` (a board login), `manage` = a board administrator who invites its own board; staff invite boards
 from the club hub's Logins page. RLS does the isolation: `can_org(tenant, org)` on every data table, `can_manage_login()`
@@ -1493,6 +1518,10 @@ groups, printed scorecards — the printed cards include a live-scoring QR that 
 
 ## 6. Status / history
 
+- **Built Dec 8, 2026 (packages and sub-modules):** `src/modcore.js` + the gates above; no SQL change (the normalizer reads the old `tenants.modules`
+  rows; the portal writes the new shape on its next save). The live rows that day: wccc and ccc golf-only; bushwood, shadyvalley, sjcc the full club;
+  botn and dco nonprofit with the registers. Known stale tests, not from this: `test_tenants.py`'s three Team-page checks (`[data-rm]` rows, gone with
+  the Dec 3 one-line Team rows) and `test_billing.py`'s six statement checks + the `[data-stmt]` click.
 - **Built Oct 2026 (the Finish tab):** `wrap-setup.sql` (applied to the project) + the scoring page's Finish tab + the hub's
   `wrapSync`: the players close scoring, call out the skins, draw and record the payouts from their phones (§2, small groups).
   (The phone-first quick setup built then — three steps, Same as last time — was scrapped on Nov 20, 2026: New game is the designer.)

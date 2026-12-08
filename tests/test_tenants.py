@@ -136,9 +136,15 @@ async def main():
     au=next((a for a in fdb.auth_users if a['email']=='asst@wccc.org'),None)
     bad+=check('set a staff password later',au and au['password']=='Another-Pass-7',au and au['password'])
     await pp.evaluate("()=>closeDrawer()")
-    await pp.evaluate("()=>{ document.querySelector('[data-mod=club]').checked=true; document.getElementById('ptModSave').click(); }"); await pp.wait_for_timeout(500)
+    # the package cards: Member billing is locked until Facility is ticked; ticking Facility turns every feature of it on
+    r=await pp.evaluate("()=>({billLocked:document.querySelector('[data-mod=billing]').disabled, subsOff:[...document.querySelectorAll('[data-subs=facility] [data-mods]')].every(c=>c.disabled)})")
+    bad+=check('the record page: Billing locked until Facility, a package off has its features greyed',r['billLocked'] and r['subsOff'],r)
+    await pp.evaluate("()=>{ const f=document.querySelector('[data-mod=facility]'); f.checked=true; f.onchange(); document.querySelector('[data-mods=racket]').checked=false; }")
+    r=await pp.evaluate("()=>({billLocked:document.querySelector('[data-mod=billing]').disabled, subsOn:[...document.querySelectorAll('[data-subs=facility] [data-mods]')].filter(c=>c.checked).length})")
+    bad+=check('Facility ticked: Billing unlocks, every facility feature ticked but the one unticked',not r['billLocked'] and r['subsOn']==12,r)
+    await pp.evaluate("()=>{ document.getElementById('ptModSave').click(); }"); await pp.wait_for_timeout(500)
     t=next(t for t in fdb._rows('tenants') if t['slug']=='wccc')
-    bad+=check('modules saved from the record page',t['modules']=={'golf':True,'club':True,'pos':True,'billing':True} and any(e['kind']=='modules' and e['tenant']=='wccc' for e in fdb._rows('tenant_events')),t['modules'])
+    bad+=check('packages saved from the record page in the new shape: golf whole, facility with racket sports off, billing and fundraising off, plan club',all(t['modules']['golf'].values()) and t['modules']['facility']['teesheet'] and t['modules']['facility']['racket'] is False and t['modules']['billing'] is False and t['modules']['fund'] is False and t['plan']=='club' and any(e['kind']=='modules' and e['tenant']=='wccc' for e in fdb._rows('tenant_events')),(t['modules'],t['plan']))
     await pp.evaluate("""()=>{ document.getElementById('ptStatus').click(); document.querySelector('#ptSt [data-v=inactive]').click(); document.getElementById('ptWhy').value='moved on'; document.getElementById('dSave').click(); }"""); await pp.wait_for_timeout(500)
     await pp.evaluate("()=>{ document.getElementById('ptBack').click(); }"); await pp.wait_for_timeout(300)
     r=await pp.evaluate("()=>[...document.querySelectorAll('[data-t]')].map(r=>r.dataset.t)")
@@ -156,12 +162,12 @@ async def main():
     bad+=check('without the function a login is still created (sign-up) and the deploy note shows','Password:' in r and 'not deployed' in r and u and u['role']=='staff' and u['tenant']=='pines',u)
     fdb.fn=True; await pp.evaluate("()=>closeDrawer()")
     # new client with its first staff login
-    await pp.evaluate("""()=>{ PS.view='clients'; vPortal(document.getElementById('main')); document.getElementById('ptNew').click(); document.getElementById('ptN').value='Oak Ridge Golf Club'; document.getElementById('ptS').value='ORGC'; document.getElementById('ptSlug').value='oakridge';
+    await pp.evaluate("""()=>{ PS.view='clients'; vPortal(document.getElementById('main')); document.getElementById('ptNew').click(); const ks=document.getElementById('ptKind'); ks.value='other'; ks.onchange(); document.getElementById('ptN').value='Oak Ridge Golf Club'; document.getElementById('ptS').value='ORGC'; document.getElementById('ptSlug').value='oakridge';
       document.getElementById('ptCity').value='Tulsa'; document.getElementById('ptState').value='OK'; document.getElementById('ptLE').value='pro@oakridge.org'; document.getElementById('ptLN').value='Oak Pro'; document.getElementById('dSave').click(); }""")
     await pp.wait_for_function("()=>document.getElementById('dTitle').textContent==='Login created'",timeout=10000)
     t=next((t for t in fdb._rows('tenants') if t.get('slug')=='oakridge'),None); u=next((x for x in fdb._rows('tenant_users') if x['tenant']=='oakridge'),None); club=fdb.get('mga_hub','club','oakridge')
     r={'tenant':t and (t['plan'],t['modules'],t['status'],t['address'].get('city')),'user':u and (u['email'],u['role']),'club':club and (club.get('name'),club.get('orgs'))}
-    bad+=check('new client: tenant row, club document, first staff login, record page open',r['tenant']==('golf',{'golf':True},'active','Tulsa') and r['user']==('pro@oakridge.org','staff') and r['club']==('Oak Ridge Golf Club',[]) and await pp.evaluate("()=>PS.view==='client'&&PS.slug==='oakridge'"),r)
+    bad+=check('new client: tenant row, club document, first staff login, record page open',r['tenant']==('golf',{'golf':{'tournaments':True,'golfevents':True,'library':True,'courses':True,'associations':True,'groups':True},'facility':False,'billing':False,'fund':False},'active','Tulsa') and r['user']==('pro@oakridge.org','staff') and r['club']==('Oak Ridge Golf Club',[]) and await pp.evaluate("()=>PS.view==='client'&&PS.slug==='oakridge'"),r)
     await pp.evaluate("()=>closeDrawer()")
     r=await pp.evaluate("""()=>{ document.querySelector('[data-pv=team]').click(); return [...document.querySelectorAll('[data-rm]')].length; }""")
     bad+=check('team page lists the Flagstick administrators',r==1,r)

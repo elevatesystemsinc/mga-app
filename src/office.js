@@ -15,8 +15,8 @@ const STAGES=[['new','New'],['contacted','Contacted'],['demo','Demo given'],['pr
 const SYSTEMS=['Golf Genius','Club Essentials','Jonas','ForeTees','Northstar','Chronogolf / Lightspeed','foreUP','GolfNow / EZLinks','Spreadsheets and paper','Nothing yet','Other'];
 const CONTACT_ROLES=['Head golf professional','Director of golf','General manager','Assistant professional','Controller / bookkeeper','Board president','MGA / LGA president','Tournament chair','Executive director','Event chair','Other'];
 const HOLES=[['','—'],['9','9 holes'],['18','18 holes'],['27','27 holes'],['36','36 holes'],['45','45+ holes']];
-const moduleName=id=>{ const m=MODULE_CATALOG.find(x=>x.id===id); return m?m.name:id; };
-const leadMods=l=>Object.keys((l&&l.modules)||{}).filter(k=>l.modules[k]&&k!=='golf');
+/* moduleName, catalogPackages and applyPackages come from modcore.js */
+const leadMods=l=>{ const M=normModules(l&&l.modules); return PACKAGES.filter(p=>p.id!=='golf'&&M[p.id]).map(p=>p.id); };
 const offerPrice=(c,bill)=>bill==='year'?ofN(c.price_year||(parseFloat(c.unit_price)||0)*12):ofN(c.unit_price);
 const STAGE_LABEL=Object.fromEntries(STAGES);
 const EST_STATUS={draft:'Draft',sent:'Sent',accepted:'Accepted',declined:'Declined',expired:'Expired',converted:'Subscribed'};
@@ -166,7 +166,7 @@ function leadDrawer(l){
   openDrawer({kicker:l?leadNo(l)+' · '+STAGE_LABEL[l.stage]:'New lead',title:l?l.company:'New lead',wide:true,saveLabel:l?'Save':'Add lead',
     body:pair(field('Club / organization','olC',l?.company||'',{ph:'e.g. Shady Valley Country Club'}),field('Type of club','olK',l?.kind||'private',{type:'select',options:CLIENT_KINDS.map(k=>[k.id,k.name])}))+
       `<div class="frow2" style="grid-template-columns:1fr 1fr 1.4fr">${field('Holes','olH',l?.holes||'',{type:'select',options:HOLES})}${field('Members','olM',l?.members_n||'',{type:'number',ph:'e.g. 450'})}${field('Runs on today','olSys',l?.current_system||'',{type:'select',options:[['','—']].concat(SYSTEMS.map(x=>[x,x]))})}</div>`+
-      `<div class="fld"><span class="lbl">What they are after</span><div class="chips" id="olMods">${MODULE_CATALOG.filter(x=>!x.base).map(x=>`<label class="check" style="font-size:13px"><input type="checkbox" data-olm="${x.id}"${l&&l.modules&&l.modules[x.id]?' checked':''}>${esc(x.name)}</label>`).join('')}</div><p class="hint">Golf management is always in; tick the rest. The proposal starts from these.</p></div>`+
+      `<div class="fld"><span class="lbl">What they are after</span><div class="chips" id="olMods">${PACKAGES.filter(x=>x.id!=='golf').map(x=>`<label class="check" style="font-size:13px"><input type="checkbox" data-olm="${x.id}"${leadMods(l).includes(x.id)?' checked':''}>${esc(x.name)}</label>`).join('')}</div><p class="hint">Golf management is always in; tick the packages. The proposal starts from these; the features inside each are set on the client record.</p></div>`+
       field('The deal','olT',l?.title||'',{ph:'e.g. Club management for the 2027 season'})+
       `<div class="fld"><span class="lbl">Stage</span>${seg('olS',STAGES,l?.stage||'new')}<p class="hint">Contacted → a demo (the portal’s Demo button on their hub, or ours) → a proposal → a trial hub they run a real event on → the subscription.</p></div>`+
       `<div id="olLost" style="${l?.stage==='lost'?'':'display:none'}">${field('Why it was lost','olWhy',l?.lost_reason||'',{ph:'e.g. stayed with Golf Genius, price, timing, the board said no'})}</div>`+
@@ -186,14 +186,14 @@ function leadDrawer(l){
       r.querySelectorAll('[data-ole]').forEach(b=>b.onclick=()=>{ closeDrawer(); ofGo('estimate',b.dataset.ole); });
       r.querySelector('#olEst').onclick=()=>{ closeDrawer(); estimateDrawer(null,{lead:l}); };
       const ot=r.querySelector('#olOpenT'); if(ot) ot.onclick=()=>{ closeDrawer(); openClient(l.tenant); };
-      const fromLead=status=>{ closeDrawer(); OF.pendingLead=l.id; const mods=Object.assign({golf:true},l.modules||{}); if(mods.club){ mods.pos=true; mods.billing=true; } editClient(null,{name:l.company,kind:l.kind,status,modules:mods,plan:mods.club?'club':'golf',address:{city:l.city,state:l.state},billing_email:l.contact_email,phone:l.contact_phone,notes:l.notes,contact:{name:l.contact_name,title:l.contact_title,email:l.contact_email,phone:l.contact_phone}}); };
+      const fromLead=status=>{ closeDrawer(); OF.pendingLead=l.id; const mods=normModules(Object.assign({golf:true},l.modules||{})); editClient(null,{name:l.company,kind:l.kind,status,modules:mods,plan:planOf(mods),address:{city:l.city,state:l.state},billing_email:l.contact_email,phone:l.contact_phone,notes:l.notes,contact:{name:l.contact_name,title:l.contact_title,email:l.contact_email,phone:l.contact_phone}}); };
       const w=r.querySelector('#olWin'); if(w) w.onclick=()=>fromLead('active');
       const tr=r.querySelector('#olTrial'); if(tr) tr.onclick=()=>fromLead('trial');
       const lt=r.querySelector('#olLinkT'); if(lt) lt.onclick=()=>{ closeDrawer(); pickClientDrawer('Link '+l.company+' to a client',async slug=>{ await ofUpdate('fs_leads',l,{tenant:slug,stage:'won',won_at:l.won_at||new Date().toISOString()}); logEvent(slug,'lead','Lead '+leadNo(l)+' ('+l.company+') won — linked to this client'); toast('Linked'); vPortal($('main')); }); }; },
     del:l?()=>{ if(!confirm('Delete this lead? Its estimates stay.')) return; ofDelete('fs_leads',OF.leads,l).then(()=>vPortal($('main'))).catch(ofErr); }:null,
     save:()=>{ const company=fv('olC'); if(!company){ toast('Name the club'); return false; }
       const stage=$('dBody').querySelector('#olS').dataset.val;
-      const mods={}; $('dBody').querySelectorAll('[data-olm]').forEach(c=>{ if(c.checked) mods[c.dataset.olm]=true; });
+      const mods={golf:true}; $('dBody').querySelectorAll('[data-olm]').forEach(c=>{ if(c.checked) mods[c.dataset.olm]=true; }); if(mods.billing) mods.facility=true;
       const rec={company,kind:fv('olK')||'private',title:fv('olT'),stage,lost_reason:stage==='lost'?fv('olWhy'):'',holes:parseInt(fv('olH'))||null,members_n:parseInt(fv('olM'))||null,current_system:fv('olSys'),modules:mods,contact_name:fv('olN'),contact_title:fv('olTitle'),contact_email:fv('olE'),contact_phone:fv('olP'),owner:fv('olO'),city:fv('olCity'),state:fv('olSt'),value_recurring:ofN(fv('olR')),value_onetime:ofN(fv('olOne')),live_by:fv('olLive')||null,expected_close:fv('olX')||null,source:fv('olSrc'),notes:fv('olNo')};
       if(stage==='won'&&!(l&&l.won_at)) rec.won_at=new Date().toISOString(); if(stage==='lost'&&!(l&&l.lost_at)) rec.lost_at=new Date().toISOString(); if(stage==='demo'&&!(l&&l.demo_at)) rec.demo_at=new Date().toISOString();
       (async()=>{ try{ if(l){ const was=l.stage; await ofUpdate('fs_leads',l,rec); if(was!==stage){ const log=(l.log||[]).concat([{id:uid(),at:new Date().toISOString(),by:ofWho(),text:'Stage → '+STAGE_LABEL[stage]+(stage==='lost'&&rec.lost_reason?' — '+rec.lost_reason:'')}]); await ofUpdate('fs_leads',l,{log}); logEvent(l.tenant,'lead','Lead '+leadNo(l)+' ('+company+') → '+STAGE_LABEL[stage]); } }
@@ -245,7 +245,7 @@ function offeringsBlock(e){ const offers=OF.catalog.filter(c=>c.module&&c.active
     <div class="mini">${offers.map(c=>`<label class="mr" style="grid-template-columns:28px minmax(0,1fr) 120px;cursor:pointer"><input type="checkbox" data-offer="${esc(c.id)}"${on.has(c.id)?' checked':''}><span><b>${esc(c.name)}</b><br><span class="muted" style="font-size:12.5px">${esc(c.descr)}</span></span><span class="num muted" style="font-size:12.5px;text-align:right">${ofMoney(c.unit_price)}/mo${c.price_year?'<br>'+ofMoney(c.price_year)+'/yr':''}</span></label>`).join('')||'<div class="mr"><span class="muted">No module items in the catalog yet — give a catalog item a module.</span></div>'}</div>
     <p class="hint">Tick what the club is buying; each is a line below, priced per club. Set-up, the roster import, course cards and training come from the catalog under the lines.</p></div>`; }
 function wireOfferings(r){ const bill=()=>r.querySelector('#oeBill').dataset.val;
-  r.querySelectorAll('[data-offer]').forEach(cb=>cb.onchange=()=>{ const c=OF.catalog.find(x=>x.id===cb.dataset.offer); if(!c) return; if(cb.checked) r._oi.add({catalog_id:c.id,descr:c.name,detail:(MODULE_CATALOG.find(m=>m.id===c.module)||{}).desc||c.descr,qty:1,unit_price:offerPrice(c,bill()),taxable:!!c.taxable,recurring:true,every:bill()}); else r._oi.remove(c.id); });
+  r.querySelectorAll('[data-offer]').forEach(cb=>cb.onchange=()=>{ const c=OF.catalog.find(x=>x.id===cb.dataset.offer); if(!c) return; if(cb.checked) r._oi.add({catalog_id:c.id,descr:c.name,detail:c.descr||catalogPackages(c.module).map(([p])=>PKG_BY_ID[p].desc).join('; '),qty:1,unit_price:offerPrice(c,bill()),taxable:!!c.taxable,recurring:true,every:bill()}); else r._oi.remove(c.id); });
   wireSeg(r,'oeBill',v=>{ r.querySelectorAll('#oiList .oi').forEach(row=>{ const c=OF.catalog.find(x=>x.id===row.dataset.cat); if(!c||!c.module) return; row.querySelector('[data-k=unit_price]').value=offerPrice(c,v); const ev=row.querySelector('[data-k=every]'); if(ev) ev.value=v; }); r._oi.sum(); }); }
 /* ----- Estimates ----- */
 function vEstimates(m){
@@ -268,7 +268,7 @@ function estimateDrawer(e,o={}){
   const lead=o.lead||(e&&e.lead_id?OF.leads.find(l=>l.id===e.lead_id):null), t=e&&e.tenant?tenantOf(e.tenant):(o.tenant?tenantOf(o.tenant):null);
   const d=e||{company:(lead&&lead.company)||(t&&t.name)||'',contact_name:(lead&&lead.contact_name)||'',contact_email:(lead&&lead.contact_email)||(t&&t.billing_email)||'',title:(lead&&lead.title)||'',issued_on:ofToday(),expires_on:ofAddDays(ofToday(),30),terms:(ofSettings().billing||{}).estimate_terms||'',items:[],discount_pct:0,billing:'month'};
   // a new proposal starts from the modules the lead asked for (or the client already has), as monthly lines
-  if(!e){ const want=lead?Object.assign({golf:true},lead.modules||{}):(t?modulesOf(t):{golf:true}); OF.catalog.filter(c=>c.module&&c.active!==false&&want[c.module]).forEach(c=>d.items.push({id:uid(),catalog_id:c.id,descr:c.name,detail:(MODULE_CATALOG.find(m=>m.id===c.module)||{}).desc||c.descr,qty:1,unit_price:offerPrice(c,'month'),taxable:!!c.taxable,recurring:true,every:'month'})); }
+  if(!e){ const want=normModules(lead?Object.assign({golf:true},lead.modules||{}):(t?t.modules:{golf:true})); const covered=new Set(); OF.catalog.filter(c=>c.module&&c.active!==false).sort((a,b)=>catalogPackages(b.module).length-catalogPackages(a.module).length).filter(c=>{ const ps=catalogPackages(c.module); if(!ps.length||!ps.every(([p])=>want[p])||ps.some(([p])=>covered.has(p))) return false; ps.forEach(([p])=>covered.add(p)); return true; }).forEach(c=>d.items.push({id:uid(),catalog_id:c.id,descr:c.name,detail:c.descr||catalogPackages(c.module).map(([p])=>PKG_BY_ID[p].desc).join('; '),qty:1,unit_price:offerPrice(c,'month'),taxable:!!c.taxable,recurring:true,every:'month'})); }
   const T=(PS.tenants||[]).filter(x=>x.status!=='inactive');
   openDrawer({kicker:e?estNo(e):'New proposal',title:e?e.company:'New proposal',wide:true,saveLabel:e?'Save':'Create proposal',
     body:pair(field('Club / organization','oeC',d.company),field('Client (if already set up)','oeT',(e?e.tenant:o.tenant)||'',{type:'select',options:[['','— not a client yet —']].concat(T.map(x=>[x.slug,x.name]))}))+
@@ -341,9 +341,9 @@ function convertDrawer(e){
 const ctModules=c=>[...new Set((c.items||[]).map(it=>{ const cat=it.catalog_id?OF.catalog.find(x=>x.id===it.catalog_id):null; return cat&&cat.module; }).filter(Boolean))];
 async function applySubscription(c){
   const t=tenantOf(c.tenant), mods=ctModules(c); if(!t||!mods.length) return null;
-  const m=Object.assign({},t.modules||{},{golf:true}); mods.forEach(k=>{ m[k]=true; if(k==='club'){ m.pos=true; m.billing=true; } });
+  const m=applyPackages(t.modules,mods.flatMap(catalogPackages));
   const start=c.start_on||ofToday(), a=new Date(start+'T12:00:00Z'); a.setUTCFullYear(a.getUTCFullYear()+1);
-  const rec={modules:m,plan:m.club?'club':'golf',started_on:t.started_on||start,renews_on:isoOf(a),updated_at:new Date().toISOString()}; if(t.status==='prospect'||t.status==='trial'||t.status==='suspended') { rec.status='active'; rec.ended_on=null; }
+  const rec={modules:m,plan:planOf(m),started_on:t.started_on||start,renews_on:isoOf(a),updated_at:new Date().toISOString()}; if(t.status==='prospect'||t.status==='trial'||t.status==='suspended') { rec.status='active'; rec.ended_on=null; }
   const {error}=await sb.from('tenants').update(rec).eq('slug',t.slug); if(error) throw error; Object.assign(t,rec);
   logEvent(t.slug,'modules','Subscription '+ctNo(c)+' active: '+mods.map(moduleName).join(', ')+' on · renews '+fdate(rec.renews_on)+' — the hub picks it up on its next load'); return mods;
 }
@@ -566,7 +566,7 @@ function catalogDrawer(c){
   openDrawer({kicker:'Catalog',title:c?c.name:'New item',saveLabel:c?'Save':'Add item',
     body:field('Name','okN',c?.name||'')+field('Description','okD',c?.descr||'',{type:'textarea'})+pair(field('Kind','okK',c?.kind||'subscription',{type:'select',options:CAT_KINDS}),field('Unit (per…)','okU',c?.unit||'',{ph:'club, course, day'}))+
       pair(field('Price','okP',c?.unit_price??'',{type:'number'}),field('Billed','okR',c?(c.recurring?(c.every==='year'?'year':'month'):'once'):'month',{type:'select',options:[['month','Monthly'],['year','Yearly'],['once','One-time']]}))+
-      pair(field('Module it switches on','okMod',c?.module||'',{type:'select',options:[['','— not a module —']].concat(MODULE_CATALOG.map(x=>[x.id,x.name]))}),field('Yearly price (when billed annually)','okPY',c?.price_year??'',{type:'number',ph:'blank = 12 × monthly'}))+'<p class="hint">A module item is what a proposal’s product block offers; activating a contract that carries it switches that module on for the club’s hub.</p>'+
+      pair(field('Package it switches on','okMod',c?.module||'',{type:'select',options:[['','— not a package —']].concat(PACKAGES.map(x=>[x.id,x.name])).concat([['club','Facility + Member billing (the full club)'],['pos','Point of sale add-on (the registers, no bookings)']])}),field('Yearly price (when billed annually)','okPY',c?.price_year??'',{type:'number',ph:'blank = 12 × monthly'}))+'<p class="hint">A module item is what a proposal’s product block offers; activating a contract that carries it switches that module on for the club’s hub.</p>'+
       `<label class="check"><input type="checkbox" id="okT"${c?.taxable?' checked':''}>Taxable</label>`+(c?`<label class="check"><input type="checkbox" id="okA"${c.active===false?'':' checked'}>Offered (untick to retire it)</label>`:'')+field('GL code','okG',c?.gl||'',{ph:'optional'}),
     del:c?()=>{ if(!confirm('Remove '+c.name+' from the catalog? Documents that used it keep their lines.')) return; ofDelete('fs_catalog',OF.catalog,c).then(()=>vPortal($('main'))).catch(ofErr); }:null,
     save:()=>{ const name=fv('okN'); if(!name){ toast('Name the item'); return false; } const r=fv('okR');

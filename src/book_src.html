@@ -60,6 +60,7 @@ main{max-width:680px;margin:0 auto;padding:16px 14px 110px}
 <header class="top"><img id="hLogo" src="flagstick-crest-light.svg" alt=""><div class="t"><b id="hTitle">Book</b><small id="hSub">Court &amp; tee time booking</small></div></header>
 <main id="main"><div class="card"><p style="color:var(--muted);margin:0">Loading…</p></div></main>
 <script>
+/*MODCORE*/
 /* ============ Public booking — book.html?c=<club> (public-booking-setup.sql, the `payments` function's public_* actions) ============
    A guest, no account: pick a facility the club has opened to the public, a day inside the public windows, a time with room, say how many,
    leave a name / e-mail / mobile, pay by card on Deluxe's hosted form (the card never touches Flagstick) and get a confirmation e-mail with a
@@ -100,11 +101,12 @@ function roomAt(f,sl,t,u){ const taken=(sl.taken||[]).filter(x=>x.time===t&&x.un
 function bestUnit(f,sl,t){ let best=0,room=0; for(let u=1;u<=f.units;u++){ const r=roomAt(f,sl,t,u); if(r>room){ room=r; best=u; } } return {unit:best,room}; }
 async function load(){
   if(!sb) return msg('Not connected','Booking is not available right now.');
-  if(!CLUB){ const {data}=await sb.rpc('tenant_lookup',{p_host:location.hostname}); if(data&&data.slug) CLUB=data.slug; }
+  const {data:tl}=await sb.rpc('tenant_lookup',{p_host:CLUB||location.hostname}); if(tl&&tl.slug) CLUB=tl.slug;   // the slug or the host; the club's packages ride along
   if(!CLUB) return msg('No club at this address','Open the booking link the club gave you.');
+  const MODS=normModules(tl&&tl.modules); if(!modulesOn(MODS,'pubbook')) return msg('Public booking is not open here','Ask the club.');
   const {data,error}=await sb.rpc('public_booking_doc',{p_tenant:CLUB});
   if(error||!data) return msg('No club at this address','Open the booking link the club gave you.');
-  D=data; D.facilities=D.facilities||[]; header();
+  D=data; D.facilities=(D.facilities||[]).filter(f=>modulesOn(MODS,({tee:'teesheet',court:'racket',pool:'aquatics',cabana:'aquatics',lesson:'lessons',room:'rooms'})[f.kind]||'rooms')); header();
   if(MANAGE) return manage();
   if(!D.facilities.length) return msg(D.club,'Public booking is not open here yet.');
   if(!D.online) return msg(D.club,'Online booking is not taking payments yet — please call the club.');

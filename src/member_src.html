@@ -101,19 +101,21 @@ p{margin:0;color:#2B3940} .muted{color:var(--muted)} .hint{font-size:13.5px;colo
 <main id="main"><div class="card"><p class="muted">Loading…</p></div></main>
 <script>
 /*PDFFONTS*/
+/*MODCORE*/
 /*BILLCORE*/
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const CFG=window.MM_CONFIG||{}; const sb=(CFG.url&&CFG.anonKey&&window.supabase)?window.supabase.createClient(CFG.url,CFG.anonKey):null;
-const qs=new URLSearchParams(location.search); let TENANT=null, ME=null, BUSY=false;
+const qs=new URLSearchParams(location.search); let TENANT=null, ME=null, BUSY=false, MODS=normModules({});   // MODS: the club's packages (modcore.js)
 const fmt=bcFmt, dt=bcDate; const sign=i=>i.kind==='charge'?(parseFloat(i.amount)||0):-(parseFloat(i.amount)||0);
 function toast(m){ const d=document.createElement('div'); d.className='toast'; d.textContent=m; document.body.appendChild(d); setTimeout(()=>d.remove(),2800); }
 function msg(title,text,extra){ $('main').innerHTML=`<div class="card"><h1>${esc(title)}</h1><p class="muted">${esc(text)}</p>${extra||''}</div>`; }
 const here=()=>location.origin+location.pathname+(qs.get('tenant')?'?tenant='+encodeURIComponent(qs.get('tenant')):'');
-async function resolveTenant(){ try{ const {data,error}=await sb.rpc('tenant_lookup',{p_host:qs.get('tenant')||location.hostname}); if(!error&&data&&data.slug){ TENANT=data.slug; $('hSub').textContent=data.name+' · Member account'; $('rClub').textContent=data.name; document.title='My account · '+data.name; } }catch(_){} }
+async function resolveTenant(){ try{ const {data,error}=await sb.rpc('tenant_lookup',{p_host:qs.get('tenant')||location.hostname}); if(!error&&data&&data.slug){ TENANT=data.slug; MODS=normModules(data.modules); $('hSub').textContent=data.name+' · Member account'; $('rClub').textContent=data.name; document.title='My account · '+data.name; } }catch(_){} }
 async function boot(){
   if(!sb) return msg('Not connected','The member portal is not available right now.');
   await resolveTenant(); if(!TENANT) return msg('No club at this address','Open the member portal from your club’s own address.');
+  if(!modulesOn(MODS,'portal')) return msg('The member portal is not on at this club','Ask the club office about your account.');
   const {data:{session}}=await sb.auth.getSession();
   if(qs.get('paid')) { history.replaceState(null,'',here()); toast('Thank you — your payment is in'); }
   if(qs.get('autopay')) { history.replaceState(null,'',here()); toast('Autopay is set up'); }
@@ -133,7 +135,8 @@ async function load(){
   const {data,error}=AS?await sb.rpc('member_me_as',{p_tenant:TENANT,p_member:AS}):await sb.rpc('member_me',{p_tenant:TENANT});
   if(error){ if(/function|schema cache/i.test(error.message||'')) return msg('Not ready','The member portal is not switched on for this club yet.'); return msg('Something went wrong',error.message||''); }
   if(!data||!data.member){ $('hOut').hidden=false; const {data:{session}}=await sb.auth.getSession(); return msg('We couldn’t find your account',`${(session&&session.user&&session.user.email)||'This e-mail'} isn’t on ${data&&data.club?data.club+'’s':'the club’s'} directory. Ask the club office to add it, then sign in again.`,'<div class="acts"><button class="btn" id="out2">Sign out</button></div>'),($('out2').onclick=signOut); }
-  ME=data; if(!ME.staffView){ try{ const {data:sm}=await sb.functions.invoke('sms',{body:{tenant:TENANT,action:'my_consent'}}); if(sm&&!sm.error) ME.sms=sm; }catch(_){ } } if(ME.online==null){ try{ const {data:on}=await sb.rpc('pay_online',{p_tenant:TENANT}); if(on===true) ME.online=true; }catch(_){ } } $('hOut').hidden=false; $('hOut2').hidden=false; $('hTitle').textContent=[ME.member.first,ME.member.last].filter(Boolean).join(' ')||'My account'; $('rName').textContent=$('hTitle').textContent; $('rSub').textContent=[ME.member.memberNo?'Member #'+ME.member.memberNo:'',ME.sub?'on '+(ME.holderName||'the family')+'’s account':''].filter(Boolean).join(' · ')||'Member account'; if(ME.brand){ const im=document.querySelector('.top img'); im.src=ME.brand; im.style.width='auto'; im.style.maxWidth='120px'; const rl=$('rLogo'); rl.src=ME.brand; rl.style.width='auto'; rl.style.maxWidth='110px'; } render();
+  ME=data; ME.facilities=(ME.facilities||[]).filter(f=>modulesOn(MODS,({tee:'teesheet',court:'racket',pool:'aquatics',cabana:'aquatics',lesson:'lessons',room:'rooms'})[f.kind]||'rooms')); if(!modulesOn(MODS,'payments')) ME.online=false;   // only the facilities and payments the club's packages carry
+  if(!ME.staffView){ try{ const {data:sm}=await sb.functions.invoke('sms',{body:{tenant:TENANT,action:'my_consent'}}); if(sm&&!sm.error) ME.sms=sm; }catch(_){ } } if(ME.online==null){ try{ const {data:on}=await sb.rpc('pay_online',{p_tenant:TENANT}); if(on===true) ME.online=true; }catch(_){ } } $('hOut').hidden=false; $('hOut2').hidden=false; $('hTitle').textContent=[ME.member.first,ME.member.last].filter(Boolean).join(' ')||'My account'; $('rName').textContent=$('hTitle').textContent; $('rSub').textContent=[ME.member.memberNo?'Member #'+ME.member.memberNo:'',ME.sub?'on '+(ME.holderName||'the family')+'’s account':''].filter(Boolean).join(' · ')||'Member account'; if(ME.brand){ const im=document.querySelector('.top img'); im.src=ME.brand; im.style.width='auto'; im.style.maxWidth='120px'; const rl=$('rLogo'); rl.src=ME.brand; rl.style.width='auto'; rl.style.maxWidth='110px'; } render();
 }
 async function signOut(){ await sb.auth.signOut(); ME=null; signIn(); }
 const UI={tab:(()=>{ try{ return localStorage.getItem('fs_portal_tab')||''; }catch(_){ return ''; } })(),acct:'activity'};
