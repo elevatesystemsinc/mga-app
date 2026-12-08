@@ -180,7 +180,7 @@ events always). Settings → General carries a read-only **What's on** card (`wh
 booking page (`book_src.html`, marker `/*MODCORE*/`) read `tenant_lookup`'s `modules`: the portal refuses when 'portal' is off and lists only the
 facilities of the sub-modules on (`ME.online` off without 'payments'); book.html refuses when 'pubbook' is off. **The portal** (portal.js
 `pkgCards` / `wirePkgCards` / `readPkgCards` / `paintPkgCards`): the client record and New client show the four package cards with their sub-module
-boxes — a package ticked starts with every feature, Billing is locked until Facility is ticked; the type of client paints its starting set
+boxes — a package ticked starts with every feature, Billing is locked until Facility is ticked (the owner, Dec 8, on the first cut of plain checkboxes: "doesn't look as clean as it should": each package is a `.pkg` card with a switch (`.sw`), the name and one line, an "n of m" count on the right, and its features as a grid of `.pill` toggles — navy when on; a package that is off folds its features away, "needs Facility" shows only while it is locked); the type of client paints its starting set
 (`CLIENT_KINDS[].modules` in the new shape); Save writes the new shape and `plan`; the Clients list chips the packages beyond the plan (partial ones
 as "n of m"). **The office**: a catalog item's `module` is a package id, or the old composite values the live catalog carries (`club` = Facility +
 Billing, `pos` = the registers add-on, `events` = Fundraising; `catalogPackages`); `applySubscription` → `applyPackages` turns the contract's
