@@ -911,6 +911,12 @@ flight positions (lots matched by member id or name). **Results sheet (PDF)** = 
   their own dropped on a team joins it with no question. `moveTeams(ev, moves)` writes it (a tournament: the field's team numbers, every round synced; an event
   of its own: the players' `D<n>` keys, a team left with one cleared) and `groupsFollow` moves the group seat with the player when the groups were built on the
   teams (they sat with their old team, or in no group, and the new team sits together) — on every round. The toast has Undo (`teamSnap`).
+  **The partner differential rule is a tick box** (the owner, Dec 9, on the Top 50's field showing a +1.6's partners pulled down to 8.4: "There also needs to be
+  a partner differential rule checkbox on the tournament setup page… this tournament doesnt have that rule" — `t.hcpDiff` was a select buried in Tournament
+  details, and a copied tournament had carried 10 along): `diffRuleField(id, val)` / `diffRuleRead(id)` (golf.js) draw and read a checkbox plus the cap
+  (8 / 10 / 12 strokes) in Tournament details and New tournament, and `diffRuleBar(t, ev)` / `wireDiffRule(t)` put the same box on the builder's Field and
+  Teams steps of a team tournament's round — ticked it names the cap and how many players are capped (↓), unticked "everyone plays their own index"; a change
+  saves `t.hcpDiff` (0 = off), republishes every round and says so. A Golf event of its own has no such rule.
   **Teams of up to six** (the owner, Dec 9: "the ability go up to 6 person teams in the tournament setup and group sized"): Tournament details and New
   tournament offer 1–6 players per team (they stopped at 4); the catalog's *Front & back differ* (`split`) and *Yellow ball* take 2–6 and the Florida
   scramble 3–6 (`engineFrom` clamps a team size to the game's `sizes`, so a 6-man scramble / shamble round was being cut to 4); a Golf event's own Flights
