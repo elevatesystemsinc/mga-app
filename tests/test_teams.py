@@ -42,7 +42,7 @@ async def main():
       r['tab']=='teams' and 'No teams yet' in r['empty'] and '12 players make 3 teams of 4' in r['empty'] and r['method']=='snake' and '3 teams of 4' in r['sum'] and r['rows']==3,json.dumps(r)[:400])
     check('saved: the field carries teams 1–3 of four, one player from each tier on every team; the event follows; the flight stays',
       r['nums']==[1,2,3] and r['sizes']==[4,4,4] and r['tiers']==['0123']*3 and r['evTeams']==['T1','T2','T3'] and r['cards']==3 and '3 teams' in r['status'] and r['flights']=='A'*12 and r['of']=={'T1':'A','T2':'A','T3':'A'},json.dumps(r)[:500])
-    r=await pg.evaluate("""()=>{ const t=db.tournaments.find(x=>x.name==='Fall Bash'); const before=evPlayers(GEV()).map(x=>x.p.team).join(); go('tournament',{tid:t.id,ttab:'field'}); const rows=document.querySelectorAll('[data-team]').length, banner=!!document.getElementById('fTeams');
+    r=await pg.evaluate("""()=>{ const t=db.tournaments.find(x=>x.name==='Fall Bash'); const before=evPlayers(GEV()).map(x=>x.p.team).join(); view.fseg='teams'; go('tournament',{tid:t.id,ttab:'field'}); const rows=document.querySelectorAll('[data-team]').length, banner=!!document.getElementById('fTeams');
       const ev=roundEvent(t.rounds[0]); return {same:before===evPlayers(ev).map(x=>x.p.team).join(), rows, banner}; }""")
     check('a render of the tournament keeps the teams (they used to be put back from the field); its Field tab shows three teams and no hint',r['same'] and r['rows']==3 and not r['banner'],json.dumps(r))
     # ---- 4. by hand: take a player off, see them listed, put them on another team
@@ -136,14 +136,14 @@ async def main():
       return {toast, undo:!!u, groups:ev.groups.length, codes:ev.groups.map(g=>g.code).join(), teams:teamUnits(ev).multi.length, flights:ev.flights.count, fl:evPlayers(ev).map(x=>x.p.flight).join(''), pool:ev.pool.length}; }""")
     check('a Golf event: Reset setup lists 2 groups, 4 teams and 2 flights, all ticked, and clears them — the eight players stay, in no group, on no team, in no flight',
       r['btn'] and '8 players in the field stay' in r['txt'] and 'Groups — 2' in r['txt'] and 'Teams — 4' in r['txt'] and 'Flights — 2' in r['txt'] and r['ticks']==[True,True,True] and not r['scoreRow']
-      and r['groups']==0 and r['pool']==8 and r['teams']==0 and r['flights']==0 and r['fl']=='' and r['tab']=='field' and not r['again'],json.dumps(r)[:500])
+      and r['groups']==0 and r['pool']==8 and r['teams']==0 and r['flights']==0 and r['fl']=='' and r['tab']=='field' and r['again'],json.dumps(r)[:500])
     check('Undo puts the groups (same IDs), the teams and the flights back',r2['undo'] and 'Setup reset' in r2['toast'] and r2['groups']==2 and r2['codes']==r['codes'] and r2['teams']==4 and r2['flights']==2 and r2['fl']=='AAAABBBB' and r2['pool']==0,json.dumps(r2))
     # ---- 8c. Reset setup on a tournament's Field tab: every round; sponsors' teams and sign-up teams stay; scores only when ticked
     r=await pg.evaluate("""()=>{ const t=db.tournaments.find(x=>x.name==='Fall Bash'), ev=roundEvent(t.rounds[0]);
       ['m20','m21','m22','m23'].forEach((id,i)=>{ CLUB.members.push({id,first:'Q'+i,last:'Extra',hcp:'12.0',status:'Active'}); db.memberships.push({id,status:'Active',joined:'',notes:''}); });
       t.sponsors.push({id:'sp1',company:'Acme',tier:'',amount:0}); t.field.push({id:uid(),memberId:'m20',team:50,sponsorId:'sp1',paid:true},{id:uid(),memberId:'',team:50,tbd:true,name:'TBD',sponsorId:'sp1',paid:true});
       t.field.push({id:uid(),memberId:'m21',team:51,reg:{id:'e1'}},{id:uid(),memberId:'m22',team:51,reg:{id:'e1'}}); persist();
-      go('tournament',{tid:t.id,ttab:'field'}); const pid=ev.groups[0].players[0].id; (golfData().localScores[ev.id]=golfData().localScores[ev.id]||{})[pid]={1:4,2:5}; render();
+      view.fseg='teams'; go('tournament',{tid:t.id,ttab:'field'}); const pid=ev.groups[0].players[0].id; (golfData().localScores[ev.id]=golfData().localScores[ev.id]||{})[pid]={1:4,2:5}; render();
       const before={groups:ev.groups.length, codes:ev.groups.map(g=>g.code).join(), flights:t.flights.count, of:JSON.stringify(t.flights.of), teams:JSON.stringify(t.field.map(f=>f.team))};
       document.getElementById('fReset').click(); const txt=document.getElementById('rsBody').textContent.replace(/\\s+/g,' '), ticks=['rsG','rsT','rsF','rsS'].map(id=>document.getElementById(id).checked);
       document.getElementById('dSave').click(); const nums=t.field.map(f=>f.team), own=nums.filter(n=>n<50);
@@ -160,7 +160,7 @@ async def main():
       r2['undo'] and r2['groups']==3 and r2['codes']==r['before']['codes'] and r2['flights']==2 and r2['of']==r['before']['of'] and r2['teams']==r['before']['teams'] and r2['evF']==2 and r2['built'],json.dumps(r2)[:400])
     r3=await pg.evaluate("""async()=>{ const t=db.tournaments.find(x=>x.name==='Fall Bash'), ev=roundEvent(t.rounds[0]); render(); document.getElementById('fReset').click(); document.getElementById('rsS').checked=true; document.getElementById('dSave').click();
       await new Promise(r=>setTimeout(r,60)); return {scores:Object.keys(golfData().localScores[ev.id]||{}).length, groups:ev.groups.length, undo:!!document.querySelector('#toast button'), toast:document.getElementById('toast').textContent, btn:!!document.getElementById('fReset')}; }""")
-    check('with Scores ticked they are deleted too, there is no Undo, and with nothing left to clear the button is gone',r3['scores']==0 and r3['groups']==0 and not r3['undo'] and 'scores' in r3['toast'] and not r3['btn'],json.dumps(r3))
+    check('with Scores ticked they are deleted too and there is no Undo; the button stays (the field itself can still be cleared)',r3['scores']==0 and r3['groups']==0 and not r3['undo'] and 'scores' in r3['toast'] and r3['btn'],json.dumps(r3))
     # ---- 8d. the flight's start: a shotgun has a time and nothing else; tee times have first / gap / hole; the time prints on the card
     r=await pg.evaluate("""()=>{ const t=db.tournaments.find(x=>x.name==='Fall Bash'), ev=roundEvent(t.rounds[0]); view.geid=ev.id; view.getab='flights'; go('golf'); const sel=document.getElementById('tfN').value; document.getElementById('tfSet').click();
       const head=()=>[...document.querySelectorAll('#gebody .tr.th span')].map(x=>x.textContent).filter(Boolean), q=s=>document.querySelector(s);
@@ -175,6 +175,53 @@ async def main():
       r['sel']=='1' and 'Shotgun time' in r['h1'] and 'Gap (min)' not in r['h1'] and 'Off hole' not in r['h1'] and r['dis'] is False and not r['gap1'] and not r['hole1'] and not r['first1'] and r['stored']=='08:30' and r['evAt']=='08:30' and r['kept']=='08:30',json.dumps(r)[:500])
     check('tee times bring First tee time, Gap and Off hole (enabled); the shotgun’s time is on the scorecard and the hole-assignments card, and its groups carry no tee time',
       'First tee time' in r['h2'] and 'Gap (min)' in r['h2'] and 'Off hole' in r['h2'] and r['tee']=={'first':True,'gap':True,'hole':True,'at':False,'dis':False} and r['sub']=='Shotgun · 8:30 AM' and 'shotgun at 8:30 AM' in r['boardHead'] and r['groups']>0 and r['times']==0,json.dumps(r)[-400:])
+    # ---- 8e. the tournament's Field tab is the field: a searchable list of players; the team grid is the Teams view
+    r=await pg.evaluate("""()=>{ const t=db.tournaments.find(x=>x.name==='Fall Bash'); delete view.fseg; go('tournament',{tid:t.id,ttab:'field'});
+      const rows=()=>[...document.querySelectorAll('[data-fpl]')], head=()=>document.querySelector('#fRows .tr.th').textContent.replace(/\\s+/g,' '), q=document.getElementById('fQ');
+      const all=rows().length, h0=head(), names=rows().slice(0,3).map(x=>x.querySelector('b').textContent.trim()), grid=document.querySelectorAll('[data-team]').length, seg=[...document.querySelectorAll('[data-fseg]')].map(b=>b.textContent+(b.classList.contains('on')?'*':''));
+      const type=v=>{ q.focus(); q.value=v; q.dispatchEvent(new Event('input')); return rows().length; };
+      const one=type('p03'), h1=head(), focus=document.activeElement===document.getElementById('fQ'), oneName=rows()[0].querySelector('b').textContent.trim();
+      const team=type('team 50'), teamTxt=rows().map(x=>x.textContent.replace(/\\s+/g,' ').trim()), spon=type('acme'), none=type('zzz'), empty=(document.querySelector('#fRows .empty')||{}).textContent||'';
+      type('q1'); rows()[0].click(); const ttl=document.getElementById('dTitle').textContent, open=drawerOpen(); closeDrawer();
+      render(); const kept=document.getElementById('fQ').value;
+      document.querySelector('[data-fseg="teams"]').click(); const tg=document.querySelectorAll('[data-team]').length, hid=document.getElementById('fQ').hidden, add=document.getElementById('fAdd').textContent.trim();
+      document.querySelector('[data-fseg="players"]').click(); const add2=document.getElementById('fAdd').textContent.trim(); view.geid='solo1'; go('golf');
+      return {all, h0, names, grid, seg, one, h1, focus, oneName, team, teamTxt, spon, none, empty, ttl, open, kept, tg, hid, add, add2}; }""")
+    check('the Field tab lists the players A–Z (16 with the sponsor’s TBD seat last), not the team grid; Players | Teams switches',
+      r['all']==16 and 'Player · 16' in r['h0'] and r['names']==['Q0 Extra','Q1 Extra','Q2 Extra'] and r['grid']==0 and r['seg']==['Players*','Teams'] and r['tg']==14 and r['hid'] and r['add']=='Add team' and r['add2']=='Add players',json.dumps(r)[:600])
+    check('search repaints only the rows (the box keeps the cursor): a name, “team 50” (the sponsor’s player and the TBD seat), the sponsor’s name, an empty result; a row opens its editor; the search survives a render',
+      r['one']==1 and '1 of 16' in r['h1'] and r['focus'] and r['oneName'].startswith('P03') and r['team']==2 and any('TBD' in x and 'Acme' in x for x in r['teamTxt']) and r['spon']==2 and r['none']==0 and 'Nobody matches' in r['empty'] and r['open'] and r['ttl']=='Team 51' and r['kept']=='q1',json.dumps(r)[-700:])
+    # ---- 8f. the roster import never puts a family member in for the player named: the wife carries his GHIN, the son his father's e-mail
+    r=await pg.evaluate("""()=>{ const t=db.tournaments.find(x=>x.name==='Fall Bash');
+      const add=(id,first,last,x)=>{ CLUB.members.push(Object.assign({id,first,last,status:'Active',hcp:''},x)); db.memberships.push({id,status:'Active',joined:'',notes:''}); };
+      add('h1','Hayes','Harris',{ghin:'1111111',email:'hayes@x.test',hcp:'10.8'}); add('h2','Seth','Harris',{ghin:'1111111',email:'seth@x.test',hcp:'10.8'});
+      add('w1','Brody','Witt',{ghin:'2222222',email:'witt@x.test'}); add('w2','Schyler','Witt',{ghin:'',email:''});
+      add('n1','Robert','Nickel',{ghin:'3333333'}); add('n2','Ann','Maiden',{ghin:'4444444'}); add('n3','Carol','Solo',{email:'solo@x.test'});
+      const M=p=>{ const r=matchPerson(Object.assign({first:'',last:'',ghin:'',email:'',memberNo:'',ggId:''},p),new Set(),true); return r?r.m.id+':'+r.how:null; };
+      const m={seth:M({first:'Seth',last:'Harris',ghin:'1111111'}), schyler:M({first:'Schyler',last:'Witt',email:'witt@x.test',ghin:'2222222'}), typo:M({first:'Schuyler',last:'Witt',email:'witt@x.test'}),
+        bob:M({first:'Bob',last:'Nickel',ghin:'3333333'}), married:M({first:'Ann',last:'Newname',ghin:'4444444'}), husband:M({first:'Dave',last:'Solo',email:'solo@x.test'}), fit:[firstNamesFit('Bob','Robert'),firstNamesFit('Tom','Thomas'),firstNamesFit('Seth','Hayes'),firstNamesFit('Brody','Schyler'),firstNamesFit('Shannon','Schyler')]};
+      const before=t.field.length; previewField(t,{people:[{first:'Seth',last:'Harris',ghin:'1111111',email:'',hcp:'10.8',team:'61',answers:{}},{first:'Schyler',last:'Witt',ghin:'2222222',email:'witt@x.test',hcp:'3.7',team:'61',answers:{}}],questions:[],fileDate:'2026-12-09'},'roster.xlsx');
+      const rem=document.getElementById('fiRem'); if(rem) rem.checked=false; document.getElementById('dSave').click();
+      const in61=t.field.filter(f=>f.team===61).map(f=>f.memberId).sort(), sch=personById('w2'), brody=personById('w1');
+      return {m, in61, added:t.field.length-before, schGhin:sch.ghin, schHcp:sch.hcp, brodyHcp:brody.hcp||'', hayesIn:t.field.some(f=>f.memberId==='h1'||f.memberId==='w1')}; }""")
+    check('an identifier decides only when the name agrees: Seth (not Hayes, who carries his GHIN), Schyler (not Brody, who has the e-mail and the GHIN); a name nobody has, on an e-mail that is someone else’s, matches nobody (it is listed as new)',
+      r['m']['seth']=='h2:ghin' and r['m']['schyler']=='w2:name' and r['m']['typo'] is None and r['m']['husband'] is None,json.dumps(r['m']))
+    check('an identifier alone still matches a nickname (Bob = Robert) and a changed surname; Tom = Thomas, Seth ≠ Hayes, Brody ≠ Schyler, Shannon ≠ Schyler',r['m']['bob']=='n1:ghin' and r['m']['married']=='n2:ghin' and r['m']['fit']==[True,True,False,False,False],json.dumps(r['m']))
+    check('the import puts Seth and Schyler in the field, updates Schyler’s index (not Brody’s) and does not copy a GHIN that Brody already carries',
+      r['in61']==['h2','w2'] and r['added']==2 and r['schHcp']=='3.7' and r['brodyHcp']=='' and r['schGhin']=='' and not r['hayesIn'],json.dumps(r)[-300:])
+    # ---- 8g. Reset setup → Players: the whole field goes (groups, teams, flights with it); a sponsor's seats go back to TBD; Undo
+    r=await pg.evaluate("""async()=>{ const t=db.tournaments.find(x=>x.name==='Fall Bash'), ev=roundEvent(t.rounds[0]); t.tiers.push({id:'tz',name:'Title',amt:1,spots:2}); t.sponsors.find(x=>x.id==='sp1').tier='Title'; go('tournament',{tid:t.id,ttab:'field'}); const n0=t.field.length, g0=ev.groups.length, p0=evPlayers(ev).length;
+      document.getElementById('fReset').click(); const box=document.getElementById('rsP'), was=box.checked, lbl=box.parentElement.textContent.replace(/\\s+/g,' '); box.click();
+      const locked=['rsG','rsT','rsF'].map(id=>{ const c=document.getElementById(id); return c.checked&&c.disabled; }); document.getElementById('dSave').click(); await new Promise(r=>setTimeout(r,60));
+      const out={n0,g0,p0,was,lbl:lbl.slice(0,60),locked, field:t.field.length, tbd:t.field.filter(f=>f.tbd).length, evPlayers:evPlayers(ev).length, groups:ev.groups.length, hasF:!!t.flights, toast:document.getElementById('toast').textContent, empty:/No field yet/.test(document.getElementById('main').textContent), members:!!personById('m0')};
+      const u=document.querySelector('#toast button'); out.undo=!!u; if(u) u.click(); out.back=[t.field.length,ev.groups.length,evPlayers(ev).length]; return out; }""")
+    check('Players is off until ticked; ticked, it takes groups, teams and flights with it and empties the field — the sponsor’s seats stay as TBD, the people stay in Members',
+      not r['was'] and 'Players — remove all' in r['lbl'] and r['locked']==[True,True,True] and r['field']==2 and r['tbd']==2 and r['evPlayers']==0 and r['groups']==0 and not r['hasF'] and 'Field cleared' in r['toast'] and r['members'],json.dumps(r))
+    check('Undo brings the whole field back, with its groups',r['undo'] and r['back']==[r['n0'],r['g0'],r['p0']],json.dumps(r))
+    r=await pg.evaluate("""async()=>{ view.geid='solo1'; view.getab='field'; go('golf'); const ev=GEV(); (golfData().localScores[ev.id]=golfData().localScores[ev.id]||{})[evPlayers(ev)[0].p.id]={1:4}; render();
+      document.getElementById('gfReset').click(); document.getElementById('rsP').click(); document.getElementById('dSave').click(); await new Promise(r=>setTimeout(r,60));
+      return {players:evPlayers(ev).length, groups:ev.groups.length, scores:Object.keys(golfData().localScores[ev.id]||{}).length, undo:!!document.querySelector('#toast button'), btn:!!document.getElementById('gfReset'), empty:/No players yet/.test(document.getElementById('gebody').textContent)}; }""")
+    check('a Golf event: Players empties it, scores and all (no Undo once scores are deleted), and the button goes with the last player',r['players']==0 and r['groups']==0 and r['scores']==0 and not r['undo'] and not r['btn'] and r['empty'],json.dumps(r))
     # ---- 9. an individual event has no Teams step; a small group's game has neither
     r=await pg.evaluate("""()=>{ view.geid='solo1'; const ev=GEV(); Object.assign(ev,{game:'stroke',format:'stroke',teamSize:1}); view.getab='teams'; render(); return {steps:[...document.querySelectorAll('[data-get]')].map(x=>x.textContent), tab:view.getab}; }""")
     check('stroke play: Field · Flights · Groups, and a stale Teams tab falls back to Groups',r['steps']==['1 · Field','2 · Flights','3 · Groups','Leaderboard'] and r['tab']=='groups',json.dumps(r))

@@ -884,6 +884,23 @@ flight positions (lots matched by member id or name). **Results sheet (PDF)** = 
   `first` stays the first tee time) — and bring First tee time · Gap · Off hole only when a flight goes off on tee times (a mixed card dashes the shotgun
   row's cells). `shotgunAt(ev, grp)` reads it: the scorecard's header says "Shotgun · 8:30 AM" and the hole-assignments card "shotgun at 8:30 AM"; shotgun
   groups still carry no `teeTime`. Not on the phones' scoring page yet.
+  **Players too, when asked** (the owner, an hour later: "I want the reset to reset the whole filed and remove the players if i ask it to"): the drawer
+  ends with **Players — remove all N from the field** (`#rsP`, off; ticking it ticks and locks the other boxes; a confirm): every player leaves every
+  round with their scores, `t.field` keeps only TBD seats and `sponsorTeamSync` turns a sponsor's named seats back into TBD; the people stay in Members /
+  the Directory; Undo unless scores were deleted. The button therefore shows whenever the field has players.
+  **The tournament's Field tab is the field** (the owner, the same day, on the grid of Team · Player 1–4: "this should just be the field. a searchable
+  list of players"): `tField` lists the players A–Z (`[data-fpl]` rows: name with the Not Active / Skins / Shop pairing chips and the sign-up answers,
+  Team n or — when they are on their own, index, entry Paid / $ due; TBD seats last) under a search box (`#fQ`: a name, "team 5" or a bare team number, a
+  sponsor's name; only `#fRows` repaints so the box keeps its cursor; `view.fq` / `view.fqT`); a tap opens that player's team in `editTeam`. The old grid
+  is the **Teams** view beside it (`view.fseg`, the `[data-fseg]` seg; `[data-team]` rows, open seats, shop pairings) and is still where a tournament
+  whose teams are sold whole (`tbdSeatsOn`) opens. **The roster import never swaps in a family member** (the owner, the same day: "when inporting the
+  roster it is replacing seth harris with hayes harris his wife and schyler witt with his son brody" — in the live directory the wife's and the son's
+  records carried the player's GHIN and index, filled in by an earlier import, and `matchPerson` tried the GHIN before the name): `matchPerson` (the
+  field import, the club roster import and Update indexes share it) now takes an identifier (member number → Golf Genius ID → GHIN → e-mail) only from
+  someone of the SAME NAME, then the same name alone, and an identifier alone only when exactly one person holds it and the names could be one person
+  (`firstNamesFit`: a short form, the `NICKNAMES` table, two edits of spelling — or the same first name with a new surname); anything else is listed as
+  a new player in the preview. The field import no longer copies a GHIN onto a record when someone else already carries it. The two live records were
+  left as they are (the owner to say whether to clear them).
 
 ### Calcutta (`calccore.js`, `calcutta.js`, `payouts.js`)
 Sub-tabs: Lots · Bidders · Buyers & shares · Money · Results · Payouts · Setup.

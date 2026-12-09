@@ -755,33 +755,40 @@ function setupState(t,ev){
     S.teams=(t.teamSize||1)>1?S.breakable.size:0; S.flights=t.flights&&t.flights.count||0; S.built=!!t.teamsBuilt||evs.some(e=>e.draw); }
   else { S.teams=teamUnits(ev).multi.length; S.flights=ev.flights&&ev.flights.count||0; S.built=true; }
   S.scores=evs.reduce((n,e)=>n+Object.values(scoresFor(e)).reduce((k,m)=>k+Object.values(m||{}).filter(v=>v!=null).length,0),0);
-  S.any=S.groups+S.teams+S.flights+S.scores>0; return S;
+  S.any=S.groups+S.teams+S.flights+S.scores+S.players>0; return S;
 }
 const canResetSetup=(t,ev)=>!(ev&&ev.gameId)&&setupState(t,ev).any;
 function resetSetup(t,ev){
   if(!t&&ev) t=evTourney(ev);
   let S=setupState(t,ev); const evs=S.evs, many=evs.length>1, pl=(n,w)=>`${n} ${w}${n===1?'':'s'}`;
   const row=(id,on,head,txt,dis)=>`<label class="check" style="align-items:flex-start;margin-top:12px${dis?';opacity:.55':''}"><input type="checkbox" id="${id}"${on&&!dis?' checked':''}${dis?' disabled':''}><span><b>${head}</b><br><span class="muted" style="font-size:13px">${txt}</span></span></label>`;
-  const body=()=>`<p class="muted" style="font-size:13.5px">Clears what was built on top of the field so ${esc(t?t.name:ev.name)} can be set up from the start${many?` — on all ${evs.length} rounds`:''}. <b>The ${pl(S.players,'player')} in the field stay</b>${t?', with their entry fees and sign-up answers':''}.</p>
+  const body=()=>`<p class="muted" style="font-size:13.5px">Clears what was built on top of the field so ${esc(t?t.name:ev.name)} can be set up from the start${many?` — on all ${evs.length} rounds`:''}. <b>The ${pl(S.players,'player')} in the field stay</b>${t?', with their entry fees and sign-up answers':''} — unless you tick Players at the bottom.</p>
     ${row('rsG',true,`Groups${S.groups?' — '+S.groups:''}`,S.groups?`Every group, its starting hole and tee time. The group IDs go with them: scoring links and printed cards for these groups stop working.`:'No groups have been built.',!S.groups)}
     ${row('rsT',S.built,`Teams${S.teams?' — '+S.teams:''}`,S.teams?`Each player goes back on their own.${S.kept?` ${pl(S.kept,'team')} stay: sponsors’ teams and teams that signed up together.`:''}${S.built?'':' These teams came with the field (a roster import or sign-ups) — tick this only if you mean to pair everyone again.'}`:(S.kept?`Nothing to clear — the ${pl(S.kept,'team')} here are sponsors’ teams or signed up together, and stay.`:'No teams have been made.'),!S.teams)}
     ${row('rsF',true,`Flights${S.flights>1?' — '+S.flights:''}`,S.flights>1?`The flights, who is in each, and their courses and starts.`:S.flights?'The one flight everyone is in, with its course, start and start time.':'No flights have been set.',!S.flights)}
-    ${S.scores?row('rsS',false,`Scores — ${S.scores} hole${S.scores===1?'':'s'} entered`,`Leave this off to keep them: scores belong to the player and come back with the next groups. Ticked, they are deleted for good — that part cannot be undone.`,false):''}`;
+    ${S.scores?row('rsS',false,`Scores — ${S.scores} hole${S.scores===1?'':'s'} entered`,`Leave this off to keep them: scores belong to the player and come back with the next groups. Ticked, they are deleted for good — that part cannot be undone.`,false):''}
+    ${S.players?`<div style="border-top:1px solid var(--line);margin-top:16px"></div>`+row('rsP',false,`Players — remove all ${S.players} from the field`,`Start with an empty field. ${t?'Their entry-fee marks, sign-up answers and check-ins go with them, and so do':'It takes'} the groups, teams, flights and scores${t?'':' with it'}. The people stay in ${isClub()?'the Directory':'Members'}${t&&S.kept?'; sponsors’ seats go back to TBD':''}.`,false):''}`;
   openDrawer({kicker:t?t.name:ev.name,title:'Reset setup',saveLabel:'Reset',body:`<div id="rsBody">${body()}</div>`,
-    wire(){ if(CLOUD&&sessionOK&&!KEYMODE) Promise.all(evs.map(e=>fetchScores(e))).then(()=>{ const b=$('rsBody'); if(!b) return; const n=setupState(t,ev).scores; if(n===S.scores) return;   // scores the hub had not loaded yet
-          const keep=['rsG','rsT','rsF'].map(id=>$(id)&&$(id).checked); S=setupState(t,ev); b.innerHTML=body(); ['rsG','rsT','rsF'].forEach((id,i)=>{ const c=$(id); if(c&&!c.disabled) c.checked=keep[i]; }); },()=>{}); },
-    save(){ const on=id=>{ const c=$(id); return !!(c&&c.checked&&!c.disabled); }, o={groups:on('rsG'),teams:on('rsT'),flights:on('rsF'),scores:on('rsS')};
-      if(!o.groups&&!o.teams&&!o.flights&&!o.scores){ toast('Nothing ticked'); return false; }
-      if(o.scores&&!confirm(`Delete ${S.scores} score${S.scores===1?'':'s'}? This cannot be undone.`)) return false;
-      const undo=doResetSetup(t,ev,o), did=[o.groups&&'groups',o.teams&&'teams',o.flights&&'flights',o.scores&&'scores'].filter(Boolean);
+    wire(r){ r.addEventListener('change',e=>{ if(!e.target||e.target.id!=='rsP') return; const on=e.target.checked; ['rsG','rsT','rsF','rsS'].forEach(id=>{ const c=$(id); if(!c) return; if(on){ c.dataset.was=c.checked?'1':''; c.dataset.dis=c.disabled?'1':''; c.checked=true; c.disabled=true; } else { c.checked=!!c.dataset.was; c.disabled=!!c.dataset.dis; if(c.disabled) c.checked=false; } }); });
+      if(CLOUD&&sessionOK&&!KEYMODE) Promise.all(evs.map(e=>fetchScores(e))).then(()=>{ const b=$('rsBody'); if(!b) return; const n=setupState(t,ev).scores; if(n===S.scores) return;   // scores the hub had not loaded yet
+          const keep=['rsG','rsT','rsF','rsP'].map(id=>$(id)&&$(id).checked); if(keep[3]) return; S=setupState(t,ev); b.innerHTML=body(); ['rsG','rsT','rsF'].forEach((id,i)=>{ const c=$(id); if(c&&!c.disabled) c.checked=keep[i]; }); },()=>{}); },
+    save(){ const on=id=>{ const c=$(id); return !!(c&&c.checked&&!c.disabled); }, o={groups:on('rsG'),teams:on('rsT'),flights:on('rsF'),scores:on('rsS'),players:on('rsP')};
+      if(o.players){ if(!confirm(`Remove all ${pl(S.players,'player')} from the field${S.scores?` and delete ${S.scores} score${S.scores===1?'':'s'}`:''}?${S.scores?' The scores cannot be brought back.':''}`)) return false; o.scores=S.scores>0; }
+      else { if(!o.groups&&!o.teams&&!o.flights&&!o.scores){ toast('Nothing ticked'); return false; }
+        if(o.scores&&!confirm(`Delete ${S.scores} score${S.scores===1?'':'s'}? This cannot be undone.`)) return false; }
+      const undo=doResetSetup(t,ev,o), did=o.players?['the field']:[o.groups&&'groups',o.teams&&'teams',o.flights&&'flights',o.scores&&'scores'].filter(Boolean);
       if(view.page==='golf') view.getab='field';
-      setTimeout(()=>toast(`Setup reset — ${did.join(', ')} cleared`,o.scores?null:()=>{ undo(); persist(); render(); toast('Setup put back'); }),0); }});
+      setTimeout(()=>toast(o.players?`Field cleared — ${pl(S.players,'player')} removed`:`Setup reset — ${did.join(', ')} cleared`,o.scores?null:()=>{ undo(); persist(); render(); toast('Setup put back'); }),0); }});
 }
 /* does the reset; answers a function that puts back what it cleared (never the scores) */
 function doResetSetup(t,ev,o){
   const evs=t?tournamentRounds(t).map(roundEvent).filter(Boolean):[ev];
-  const snap={field:t?t.field.map(f=>[f.id,f.team]):null,flights:t&&t.flights?clone(t.flights):null,hadF:!!(t&&t.flights),built:t?t.teamsBuilt:ev.teamsBuilt,
+  const snap={all:o.players&&t?clone(t.field):null,field:t?t.field.map(f=>[f.id,f.team]):null,flights:t&&t.flights?clone(t.flights):null,hadF:!!(t&&t.flights),built:t?t.teamsBuilt:ev.teamsBuilt,
     evs:evs.map(e=>({e,groups:clone(e.groups),pool:clone(e.pool||[]),flights:clone(e.flights||null),draw:e.draw?clone(e.draw):null}))};
+  if(o.players){   // the whole field: every player out of every round (their scores with them); a sponsor's named seats go back to TBD
+    evs.forEach(e=>{ evPlayers(e).forEach(x=>dropPlayerScores(e,x.p.id)); e.groups=[]; e.pool=[]; e.flights={count:0,names:[]}; delete e.draw; delete e.teamsBuilt; });
+    if(t){ t.field=t.field.filter(f=>f.tbd); delete t.flights; delete t.teamsBuilt; (t.sponsors||[]).forEach(sp=>{ if(typeof sponsorTeamSync==='function') sponsorTeamSync(t,sp); }); }
+    o={players:true}; }
   if(o.scores) evs.forEach(e=>evPlayers(e).forEach(x=>dropPlayerScores(e,x.p.id)));
   if(o.groups) evs.forEach(e=>{ e.pool=evPlayers(e).map(x=>x.p); e.groups=[]; if(e.flights) delete e.flights.holes; });
   if(o.flights){ if(t) delete t.flights; evs.forEach(e=>{ e.flights={count:0,names:[]}; evPlayers(e).forEach(x=>{ x.p.flight=''; }); }); }
@@ -793,9 +800,10 @@ function doResetSetup(t,ev,o){
       delete t.teamsBuilt; evs.forEach(e=>{ delete e.draw; syncRoundEvent(t,e); if(F) applyFlights(t,e); }); }
     else { evPlayers(ev).forEach(x=>{ x.p.team=''; }); delete ev.draw; delete ev.teamsBuilt; } }
   persist(); evs.forEach(e=>publishEvent(e));
-  return ()=>{ if(t){ const m=new Map(snap.field); t.field.forEach(f=>{ if(m.has(f.id)) f.team=m.get(f.id); }); if(snap.hadF) t.flights=snap.flights; else delete t.flights; if(snap.built) t.teamsBuilt=snap.built; }
+  return ()=>{ if(t&&snap.all) t.field=snap.all;
+    if(t){ const m=new Map(snap.field); t.field.forEach(f=>{ if(m.has(f.id)) f.team=m.get(f.id); }); if(snap.hadF) t.flights=snap.flights; else delete t.flights; if(snap.built) t.teamsBuilt=snap.built; }
     else if(snap.built) ev.teamsBuilt=snap.built;
-    snap.evs.forEach(x=>{ const have=new Set(evPlayers(x.e).map(y=>y.p.id)), back=new Set(x.groups.flatMap(g=>g.players).concat(x.pool).map(p=>p.id)), late=evPlayers(x.e).map(y=>y.p).filter(p=>!back.has(p.id));   // anyone added since stays, in the pool
+    snap.evs.forEach(x=>{ const have=o.players?new Set(x.groups.flatMap(g=>g.players).concat(x.pool).map(p=>p.id)):new Set(evPlayers(x.e).map(y=>y.p.id)), back=new Set(x.groups.flatMap(g=>g.players).concat(x.pool).map(p=>p.id)), late=evPlayers(x.e).map(y=>y.p).filter(p=>!back.has(p.id));   // anyone added since stays, in the pool
       x.groups.forEach(g=>{ g.players=g.players.filter(p=>have.has(p.id)); }); x.e.groups=x.groups; x.e.pool=x.pool.filter(p=>have.has(p.id)).concat(late);
       if(x.flights) x.e.flights=x.flights; if(x.draw) x.e.draw=x.draw; if(t) syncRoundEvent(t,x.e); publishEvent(x.e); }); };
 }
