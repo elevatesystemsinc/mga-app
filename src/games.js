@@ -396,7 +396,7 @@ function wireGroupDrag(m,ev,move){
         if(gid!==drag.to){ clear(); drag.to=gid; if(gid&&gid!==drag.from.id) rowsOf(gid).forEach(r=>r.classList.add('dropto')); }
         if(ev2.clientY<70) window.scrollBy(0,-8); else if(ev2.clientY>innerHeight-70) window.scrollBy(0,8); };
       const end=()=>{ if(!drag) return; const d=drag; drag=null; d.ghost.remove(); document.body.classList.remove('dragging'); clear(); el.onpointermove=null; el.onpointerup=null; el.onpointercancel=null;
-        const to=d.to&&ev.groups.find(x=>x.id===d.to); if(d.moved&&to&&to!==d.from) move(d.p,d.from,to); };
+        const to=d.to&&ev.groups.find(x=>x.id===d.to); if(d.moved&&to&&to!==d.from) move(d.p,d.from,to); else if(render.late) render(); };
       el.onpointerup=end; el.onpointercancel=end; }; });
 }
 /* live standings for one competition, from the day's scores */

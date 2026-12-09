@@ -169,7 +169,7 @@ python3 tests/test_points.py  # season points against the fake: the Golf Genius 
 python3 tests/test_site_server.py # the site server for an organization's own domain: the branded title / icons / Open Graph tags, /site-icon.png, Flagstick hosts untouched, the rewrite
 python3 tests/test_packages.py # the four packages and their sub-modules against the fake: a golf-only club's rail, Facility without billing (Online payments in place of Billing setup, only its facilities), a nonprofit on the old and the new row shape, the portal and the public booking page refusing, the normalizer
 python3 tests/test_allowance.py # spending allowances on a family account against the fake: acctPost's rules, the hub register, the editor and the Family card, a court fee outside the allowance, the holder's / child's / spouse's portals, the hub reading the portal's change, a station check and member_book refused past it
-python3 tests/test_teams.py    # the event builder: Field → Flights → Teams → Groups on a tournament round (one flight, teams one from each tier, by hand, groups one team each, two flights) and on a Golf event of its own; stroke play has no Teams step
+python3 tests/test_teams.py    # the event builder: Field → Flights → Teams → Groups on a tournament round (one flight, the A-B-C-D snake, by hand, groups one team each, the hole-assignment board dragged with the mouse, the holes a shotgun uses, two flights) and on a Golf event of its own; stroke play has no Teams step
 git add -A && git commit && git push origin main  # Render deploys main to app.wcccmga.org
 ```
 Tests need `pip install playwright && playwright install chromium` and `cd tests && npm i xlsx@0.18.5`.
@@ -846,6 +846,29 @@ flight positions (lots matched by member id or name). **Results sheet (PDF)** = 
   group (players per group ÷ the usual team size), order by team number (the default once teams are made — Team 1 on hole 1), by handicap or a random
   draw, the summary and any odd group shown before saving; banners when the teams are not set or a one-ball team is split across groups. The blank
   Flights tab was a crash: `gFlights` read `g.courses` with no `g` since the course-library change. `tests/test_teams.py`.
+  **The same day, the owner's follow-ups.** *"I need to be able to do a ABCD Snake so the best A goes with the worst D… that would be a balanced ABCD"*:
+  Build teams leads with, and defaults to, the **A-B-C-D snake** (`drawTeams` 'snake': the A's dealt best to worst, the B's back the other way…, so Team 1
+  = the best A, the worst B, the best C, the worst D); the option says so in words, the preview shows each player's tier letter and index; the random
+  one-from-each-tier draw ('abcd') stays as "A-B-C-D draw". *"Better functionality for hole assignments and better verbage for building the groups. Teams
+  will almost always be set before building the groups in MGA events… click and drag for hole assignments"*: **Build groups from the teams**
+  (`buildGroupsFromFlights`) speaks in teams — *Teams in each group* (One team — 4 players), *Who starts where* (In team order — Team 1 on the first hole ·
+  by handicap · random draw), **Shotgun holes to use** (`F.holes`, `parseHoles` / `holesTxt`: "1-18", "1-6, 8-18" leaves 7 open, "10-18, 1-9" starts on the
+  back; past the list the groups double up, par 5s first) and a *What you will get* preview, hole by hole with the team and last names. The Groups step has
+  a **List · Hole assignments** switch (`view.ggv`; the second reads Tee times / Tee sheet when groups have times). The list's Starts cell is a hole select
+  on the row (`data-ggh`). **Hole assignments** (`teeSheetHTML` / `wireTeeSheet` / `sheetDrop`, `.ts-*` in head.html) is the drag board: a card per course
+  with its eighteen holes (par, the groups starting there, A / B when two share one) or its tee-time columns; **drag a group by its navy bar** to an open
+  hole, onto another group (the two swap), or onto the "+ a second group" strip; **drag a team** (a player where there are no teams) onto another group
+  (joins it), onto another team (the two swap), onto an open hole (a new group with its own ID) or onto the *Not in a group* tray; a group left empty is
+  removed; the pencil opens the group editor. Pointer events — the mouse drags the whole bar or row, a finger drags by the dots (`.dh`) so the page still
+  scrolls; `sheetAccepts` says what may land where, a drop back on its own group does nothing. `sheetRelabel(ev)` rewrites only the labels the builders
+  wrote ("Pecan 7", "Pecan 2A / 2B", a tee time, the "· Flight X" suffix kept); a typed label stays. Group IDs never change on a move; scores are keyed by
+  player and follow. **`render()` waits while `body.dragging`** (`render.late`; the drag's end paints) — a live-score poll or a remote save used to be able
+  to rebuild the page under the pointer (the small groups' player drag too). **One flight publishes no flight on the players either** (`publicEvent`), so
+  cards and boards never say "Flight A". **Scorecards fit a half sheet** (the owner: "half of a 8.5X11… torn in half horizontally so the score cards would
+  be 4.25X11"): Print scorecards → Layout **Half sheet** (the default; `HALF_CSS` on top of `PRINT_CSS`): the page prints landscape, two cards of
+  11 × 4¼ in with a dashed cut line across the middle, 0.22 / 0.28 in inside each half for the printer's margins; a team card with no other team in its
+  group has no Marker line. Not built: a printed pairings / hole-assignment sheet, tee-time rows re-timed by dragging (a group dropped on another swaps
+  times; the last slot of a column takes the next time).
 
 ### Calcutta (`calccore.js`, `calcutta.js`, `payouts.js`)
 Sub-tabs: Lots · Bidders · Buyers & shares · Money · Results · Payouts · Setup.

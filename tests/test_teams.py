@@ -61,7 +61,40 @@ async def main():
       const gs=ev.groups.slice().sort((a,b)=>a.startHole-b.startHole);
       return {tab, empty:empty.slice(0,400), sum, size, orders, groups:gs.map(g=>[g.startHole,g.course,g.label,[...new Set(g.players.map(p=>p.team))].join()]), sizes:gs.map(g=>g.players.length), pool:ev.pool.length, teams:eventTeams(publicEvent(ev)).map(t=>t.members.length), rows:document.querySelectorAll('[data-gg]').length, sub:document.querySelector('[data-gg] small').textContent}; }""")
     check('Build groups reads the teams: three groups, one team each, by team number on holes 1–3 of the tournament’s course, no “Flight A” in the label',
-      r['tab']=='groups' and 'from the 3 teams' in r['empty'] and '3 groups · one team each' in r['sum'] and r['size']=='4' and r['orders']==['hcp','team','random'] and r['groups']==[[1,'pecan','Pecan 1','T1'],[2,'pecan','Pecan 2','T2'],[3,'pecan','Pecan 3','T3']] and r['sizes']==[4,4,4] and r['pool']==0 and r['teams']==[4,4,4] and r['rows']==3 and 'Team 1' in r['sub'],json.dumps(r))
+      r['tab']=='groups' and 'The 3 teams are set' in r['empty'] and '3 groups · one team each' in r['sum'] and r['size']=='4' and r['orders']==['hcp','team','random'] and r['groups']==[[1,'pecan','Pecan 1','T1'],[2,'pecan','Pecan 2','T2'],[3,'pecan','Pecan 3','T3']] and r['sizes']==[4,4,4] and r['pool']==0 and r['teams']==[4,4,4] and r['rows']==3 and 'Team 1' in r['sub'],json.dumps(r))
+    # ---- 5b. hole assignments: the board, dragged with the mouse; the list's hole select; the holes a shotgun uses
+    async def drag(src,dst,dy=0):
+      a=await pg.locator(src).first.bounding_box(); b=await pg.locator(dst).first.bounding_box()
+      await pg.mouse.move(a['x']+a['width']/2,a['y']+a['height']/2); await pg.mouse.down(); await pg.mouse.move(a['x']+a['width']/2+8,a['y']+a['height']/2+8,steps=2)
+      await pg.mouse.move(b['x']+b['width']/2,b['y']+(b['height']-10 if dy else b['height']/2),steps=6); await pg.mouse.up(); await pg.wait_for_timeout(120)
+    snap="""()=>{ const ev=GEV(); return {groups:ev.groups.map(g=>[g.startHole,g.label,[...new Set(g.players.map(p=>p.team))].sort().join('+'),g.players.length]).sort((a,b)=>a[0]-b[0]||a[1].localeCompare(b[1])), pool:(ev.pool||[]).length, holes:document.querySelectorAll('.ts-hole').length, open:document.querySelectorAll('.ts-hole.open').length, cards:document.querySelectorAll('.tsg').length, tray:!!document.querySelector('.ts-tray.none'), pub:publicEvent(ev).groups.map(g=>g.startHole).sort((a,b)=>a-b)}; }"""
+    await pg.set_viewport_size({'width':1280,'height':2800}); await pg.evaluate("()=>{ scrollTo(0,0); document.querySelectorAll('*').forEach(e=>{ if(e.scrollTop) e.scrollTop=0; }); }")
+    await pg.click('[data-ggv="sheet"]'); r=await pg.evaluate(snap)
+    check('Hole assignments: eighteen holes, the three groups on 1–3, fifteen open',r['holes']==18 and r['open']==15 and r['cards']==3 and r['tray'],json.dumps(r))
+    await drag('.ts-hole[data-th="1"] .tsg-h','.ts-hole[data-th="7"]'); r=await pg.evaluate(snap)
+    check('a group dragged by its bar to an open hole starts there; its label follows; the published copy too',r['groups']==[[2,'Pecan 2','T2',4],[3,'Pecan 3','T3',4],[7,'Pecan 7','T1',4]] and r['pub']==[2,3,7],json.dumps(r))
+    await drag('.ts-hole[data-th="7"] .tsg-h','.ts-hole[data-th="2"] .tsg-h'); r=await pg.evaluate(snap)
+    check('dropped on another group, the two swap holes',r['groups']==[[2,'Pecan 2','T1',4],[3,'Pecan 3','T3',4],[7,'Pecan 7','T2',4]],json.dumps(r))
+    await drag('.ts-hole[data-th="3"] .tsu','.ts-hole[data-th="2"] .tsg-h'); r=await pg.evaluate(snap)
+    check('a team dragged onto another group joins it; the group it left was empty and is gone',r['groups']==[[2,'Pecan 2','T1+T3',8],[7,'Pecan 7','T2',4]] and r['cards']==2,json.dumps(r))
+    await drag('.ts-hole[data-th="2"] .tsu[data-du="T3"]','.ts-hole[data-th="7"] .tsu'); r=await pg.evaluate(snap)
+    check('a team dropped on a team in another group swaps the two',r['groups']==[[2,'Pecan 2','T1+T2',8],[7,'Pecan 7','T3',4]],json.dumps(r))
+    await drag('.ts-hole[data-th="2"] .tsu[data-du="T2"]','.ts-hole[data-th="5"]'); r=await pg.evaluate(snap)
+    check('a team dropped on an open hole starts a new group there',[g[0] for g in r['groups']]==[2,5,7] and r['groups'][1][2:]==['T2',4] and r['groups'][1][1]=='Pecan 5' and r['pool']==0,json.dumps(r))
+    await drag('.ts-hole[data-th="5"] .tsg-h','.ts-hole[data-th="5"] .tsu'); r2=await pg.evaluate(snap)
+    check('a group dropped back on itself changes nothing',r2['groups']==r['groups'],json.dumps(r2))
+    await drag('.ts-hole[data-th="5"] .tsg-h','.ts-hole[data-th="2"] .ts-add'); r=await pg.evaluate(snap)
+    check('a group dropped on an occupied hole (not on its group) doubles up there as A and B',[g[:2] for g in r['groups']]==[[2,'Pecan 2A'],[2,'Pecan 2B'],[7,'Pecan 7']],json.dumps(r))
+    r=await pg.evaluate("""()=>{ document.querySelector('[data-ggv="list"]').click(); const ev=GEV(), g=ev.groups.find(x=>x.label==='Pecan 2B'), sel=document.querySelector(`[data-ggh="${g.id}"]`); sel.value='9'; sel.dispatchEvent(new Event('change'));
+      const open=!!document.querySelector('#drawer.open,.drawer.open'); return {groups:ev.groups.map(x=>[x.startHole,x.label]).sort((a,b)=>a[0]-b[0]), page:view.getab, sels:document.querySelectorAll('[data-ggh]').length, drawer:drawerOpen()}; }""")
+    check('the list: a group’s starting hole is a select right on its row; changing it relabels both groups and opens nothing',r['groups']==[[2,'Pecan 2'],[7,'Pecan 7'],[9,'Pecan 9']] and r['sels']==3 and not r['drawer'],json.dumps(r))
+    r=await pg.evaluate("""()=>{ const ev=GEV(); document.getElementById('ggBuild').click(); const ttl=document.getElementById('dTitle')?document.getElementById('dTitle').textContent:document.querySelector('#drawer h2').textContent, lbl=[...document.querySelectorAll('#dBody .lbl')].map(x=>x.textContent), nOpt=[...document.getElementById('bgN').options].map(o=>o.textContent), oOpt=document.getElementById('bgO').selectedOptions[0].textContent;
+      const h=document.getElementById('bgH'); h.value='10-18, 1-9'; h.dispatchEvent(new Event('input')); const prev=[...document.querySelectorAll('.ts-prev .mr')].map(x=>x.textContent.replace(/\\s+/g,' ').trim()); document.getElementById('dSave').click(); const back=ev.groups.map(g=>[g.startHole,g.label,[...new Set(g.players.map(p=>p.team))].join()]).sort((a,b)=>a[0]-b[0]);
+      document.getElementById('ggBuild').click(); const kept=document.getElementById('bgH').value; document.getElementById('bgH').value='1-18'; document.getElementById('bgH').dispatchEvent(new Event('input')); document.getElementById('dSave').click();
+      return {ttl, lbl, nOpt, oOpt, prev, back, kept, now:ev.groups.map(g=>[g.startHole,g.label,[...new Set(g.players.map(p=>p.team))].join()]).sort((a,b)=>a[0]-b[0]), holes:ev.flights.holes||''}; }""")
+    check('Build groups speaks in teams: “Build groups from the teams”, Teams in each group, Team 1 on the first hole; the holes to use are a list (10-18, 1-9 → 10, 11, 12), previewed group by group and remembered',
+      'from the teams' in r['ttl'] and 'Teams in each group' in r['lbl'] and 'Who starts where' in r['lbl'] and 'Shotgun holes to use' in r['lbl'] and r['nOpt'][0].startswith('One team') and 'Team 1 on the first hole' in r['oOpt']
+      and r['prev'][0].startswith('Hole 10') and 'Team 1' in r['prev'][0] and r['back']==[[10,'Pecan 10','T1'],[11,'Pecan 11','T2'],[12,'Pecan 12','T3']] and r['kept']=='10-18, 1-9' and r['now']==[[1,'Pecan 1','T1'],[2,'Pecan 2','T2'],[3,'Pecan 3','T3']] and r['holes']=='',json.dumps(r))
     # ---- 6. Teams = the groups, after clearing
     r=await pg.evaluate("""()=>{ const ev=GEV(), t=db.tournaments.find(x=>x.name==='Fall Bash'); view.getab='teams'; render(); document.getElementById('tmClear').click();
       const cleared=teamUnits(ev).multi.length, nums=new Set(t.field.map(f=>f.team)).size, hint=document.getElementById('gebody').textContent.includes('No teams yet');

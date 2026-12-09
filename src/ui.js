@@ -132,6 +132,8 @@ function statusChip(t){ const d=daysOut(t); const st=t.status||'Planning';
 
 /* ---------- render root ---------- */
 function render(){
+  if(document.body.classList.contains('dragging')){ render.late=true; return; }   // a drag in progress owns what is under the pointer: paint when it ends
+  render.late=false;
   const ae=document.activeElement, keep=ae&&ae.id&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)&&!ae.closest('#drawer')?{id:ae.id,s:ae.selectionStart,e:ae.selectionEnd,v:ae.value}:null, sy=window.scrollY;
   renderInner();
   if(typeof tourAfterRender==='function') tourAfterRender();
