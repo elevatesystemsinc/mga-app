@@ -340,6 +340,18 @@ async def main():
     srt=lambda a: a==sorted(a) and len(a)==6
     check('the printed scorecards list a team lowest index first — the rows, the names up top and the signature lines — on the team card and the group card, though the group seats them the other way',
       r['seat']!=sorted(r['seat']) and srt(r['team']) and srt(r['who']) and srt(r['sig']) and srt(r['group']),json.dumps(r))
+    # ---- 8m. a front / back round: how many balls count in the shamble
+    r=await pg.evaluate("""()=>{ const t=db.tournaments.find(x=>x.name==='Fall Bash'), rd=tournamentRounds(t)[0], ev=roundEvent(rd); go('tournament',{tid:t.id,ttab:'rounds'}); editRound(t,rd);
+      const c=document.getElementById('rdCnt'), shown=c.parentElement.style.display!=='none', lbl=c.parentElement.querySelector('.lbl').textContent, open=[...c.options].filter(o=>!o.disabled).map(o=>o.textContent), was=c.value;
+      const bk=document.getElementById('rdBk'); bk.value='foursomes'; bk.onchange(); const hid=c.parentElement.style.display==='none'; bk.value='shamble'; bk.onchange();
+      c.value='2'; document.getElementById('dSave').click(); const sum=formatSummary(rd), pub=publicEvent(ev), key=allowKey(pub,'shamble');
+      const g=pub.groups[0]||{players:evPlayers(ev).slice(0,4).map(x=>({id:x.p.id,set:'M',ph:0,team:x.p.team}))}, team=groupTeams({players:evPlayers(ev).slice(0,4).map(x=>({id:x.p.id,name:x.p.name,set:'M',ch:0,ph:0,team:'TX'}))})[0];
+      const sc={}; team.members.forEach((p,i)=>{ sc[p.id]={10:3+i}; }); const P=Object.assign({},pub,{scoring:'gross'}), course=Object.values(pub.courses)[0]||(()=>{ const c0=courseById(ev.defaultCourse||homeCourseId()); return {par:c0.par,hcp:c0.hcp}; })();
+      const h=teamHole(P,course,team,10,sc);
+      editEvent(ev); const e=document.getElementById('geCnt'), eShown=e.parentElement.style.display!=='none', eVal=e.value, eLbl=e.parentElement.querySelector('.lbl').textContent, rows=document.getElementById('geAllow').textContent.replace(/\\s+/g,' '); closeDrawer(); view.geid='solo1'; go('golf');
+      return {shown, lbl, open, was, hid, rc:rd.count, ec:ev.count, sum, key, n:team.members.length, gross:h&&h.gross, eShown, eVal, eLbl, rows}; }""")
+    check('a scramble / shamble round shows Balls that count for the shamble (best 1–3 of 4; hidden when neither nine counts balls); best 2 reaches the round, its event, the allowance and the scoring — the two low balls add up',
+      r['shown'] and r['lbl']=='Balls that count — shamble' and r['open']==['Best 1','Best 2','Best 3'] and r['was']=='1' and r['hid'] and r['rc']==2 and r['ec']==2 and 'best 2 of 4' in r['sum'] and r['key']=='shamble2of4' and r['n']==4 and r['gross']==7 and r['eShown'] and r['eVal']=='2' and r['eLbl']=='Balls that count — shamble' and 'best 2 of 4' in r['rows'],json.dumps(r))
     # ---- 9. an individual event has no Teams step; a small group's game has neither
     r=await pg.evaluate("""()=>{ view.geid='solo1'; const ev=GEV(); Object.assign(ev,{game:'stroke',format:'stroke',teamSize:1}); view.getab='teams'; render(); return {steps:[...document.querySelectorAll('[data-get]')].map(x=>x.textContent), tab:view.getab}; }""")
     check('stroke play: Field · Flights · Groups, and a stale Teams tab falls back to Groups',r['steps']==['1 · Field','2 · Flights','3 · Groups','Leaderboard'] and r['tab']=='groups',json.dumps(r))

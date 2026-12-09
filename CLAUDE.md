@@ -931,6 +931,11 @@ flight positions (lots matched by member id or name). **Results sheet (PDF)** = 
   lowest full index first** inside a team on the board (`byIdx`), in the list view's Players cell, and on the **printed scorecards** (`byH` in
   `printCardHTML`: the player rows, the names up top, the signature lines; a group card keeps its teams in seat order). The stored seat order in a group is
   not changed — the phones' scoring page still lists a group as seated.
+  **A front / back round says how many balls count** (the owner, Dec 9, on a scramble / shamble round stuck at "best 1 of 4": "i need to make sure that i can
+  select how many balls of 4 are in the shamble"): the round and event editors hid *Balls that count* for the catalog's *Front & back differ* and `engineFrom`
+  forced `count` to 1. Now the select shows whenever a nine counts balls (`splitCounts(front, back)`: shamble, best ball, team Stableford…), labelled
+  "Balls that count — shamble" (`cntLabel`), best 1 to team size − 1 (`countOf` clamps there — every ball counting is not offered), and `engineFrom` keeps it for
+  a split round; a split of two one-ball formats saves 1. The allowance is keyed by it (`shamble2of4`), so a percentage typed for best 1 of 4 does not carry over.
   **Teams of up to six** (the owner, Dec 9: "the ability go up to 6 person teams in the tournament setup and group sized"): Tournament details and New
   tournament offer 1–6 players per team (they stopped at 4); the catalog's *Front & back differ* (`split`) and *Yellow ball* take 2–6 and the Florida
   scramble 3–6 (`engineFrom` clamps a team size to the game's `sizes`, so a 6-man scramble / shamble round was being cut to 4); a Golf event's own Flights

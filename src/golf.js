@@ -116,8 +116,12 @@ function pointsEditor(id,fmt,table){ const t=Object.assign({},PTS[fmt]||{},table
     <p class="hint">Standard: ${PTS_ROWS.map(([k,l])=>`${l.toLowerCase().replace(' or worse','+')} ${PTS[fmt][k]}`).join(' · ')}. <a href="#" data-ptsreset="${id}">Reset</a></p></div>`; }
 function readPoints(root,id,fmt){ const t={}; let diff=false; for(const [k] of PTS_ROWS){ const el=root.querySelector('#'+id+'_'+k); if(!el) return null; const v=parseFloat(el.value); t[k]=isFinite(v)?v:0; if(t[k]!==+(PTS[fmt]||{})[k]) diff=true; } return diff?t:null; }
 function wirePointsReset(root,id,fmt){ const a=root.querySelector(`[data-ptsreset="${id}"]`); if(a) a.onclick=e=>{ e.preventDefault(); for(const [k] of PTS_ROWS){ const el=root.querySelector('#'+id+'_'+k); if(el) el.value=PTS[fmt][k]??0; } root.querySelectorAll(`[data-pts="${id}"] input`).forEach(i=>i.dispatchEvent(new Event('input'))); }; }
+/* the nines of a front / back round that count balls (a shamble, best ball…): the round's Balls that count is theirs (the owner, Dec 9, on a
+   scramble / shamble round stuck at best 1 of 4: "i need to make sure that i can select how many balls of 4 are in the shamble") */
+const splitCounts=(fr,bk)=>[...new Set([fr,bk])].filter(f=>(FORMATS[f]||{}).count);
+const cntLabel=(sel,fs)=>{ const l=sel.parentElement.querySelector('.lbl'); if(l) l.textContent=fs.length?`Balls that count — ${fs.map(f=>FORMAT_LABEL[f].toLowerCase()).join(' & ')}`:'Balls that count'; };
 function engineFrom(C,teamSize,count){ const e=C.engine, F=FORMATS[e.format]||FORMATS.stroke; const sizes=C.sizes||null; let ts=sizes?Math.min(Math.max(+teamSize||e.teamSize||sizes[0],sizes[0]),sizes[sizes.length-1]):(e.teamSize||1); if(e.format==='match'&&!e.teamSize&&!sizes) ts=1;
-  return {game:C.id,format:e.format,teamSize:ts,count:C.count?Math.max(1,Math.min(ts-1,+count||1)):1,countPattern:e.countPattern||'',quotaBase:e.quotaBase||36,cap:e.cap||'',matchScoring:e.matchScoring||'holes',matchForm:e.matchForm||'',matchBy:e.matchBy||'holes',all918:!!e.all918}; }
+  return {game:C.id,format:e.format,teamSize:ts,count:C.count||e.format==='split'?Math.max(1,Math.min(ts-1,+count||1)):1,countPattern:e.countPattern||'',quotaBase:e.quotaBase||36,cap:e.cap||'',matchScoring:e.matchScoring||'holes',matchForm:e.matchForm||'',matchBy:e.matchBy||'holes',all918:!!e.all918}; }
 const EV_GAME_KEYS=['game','format','teamSize','count','countPattern','quotaBase','cap','matchScoring','matchForm','matchBy','noPar3','points','all918'];
 const CODE_CHARS='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function newCode(ev){ let c; do{ c=Array.from({length:5},()=>CODE_CHARS[Math.floor(Math.random()*CODE_CHARS.length)]).join(''); }while(ev.groups.some(g=>g.code===c)); return c; }
@@ -303,10 +307,10 @@ function editEvent(ev){
     wire:r=>{ const n=r.querySelector('#geN'), s=r.querySelector('#geS'); let touched=!!ev; s.oninput=()=>touched=true; n.oninput=()=>{ if(!touched) s.value=slugify(n.value); };
       const A=clone(ev?.allow||{});   // overrides only; anything not set falls back to the default for its key
       const PT=clone(ev?.points||{}); r._pts=PT;   // point tables that differ from the standard ones, by format
-      const cur=()=>{ const C=catalogById(r.querySelector('#geF').value)||catalogById('stroke'); return Object.assign(engineFrom(C,+r.querySelector('#geTS').value,+r.querySelector('#geCnt').value),{C,front:r.querySelector('#geFr').value,back:r.querySelector('#geBk').value,allow:A}); };
+      const cur=()=>{ const C=catalogById(r.querySelector('#geF').value)||catalogById('stroke'), E=engineFrom(C,+r.querySelector('#geTS').value,+r.querySelector('#geCnt').value), fr=r.querySelector('#geFr').value, bk=r.querySelector('#geBk').value; if(E.format==='split'&&!splitCounts(fr,bk).length) E.count=1; return Object.assign(E,{C,front:fr,back:bk,allow:A}); };
       const drawAllow=()=>{ const P=cur(), C=P.C, F=FORMATS[P.format]||FORMATS.stroke, sizes=C.sizes||null, team=!!sizes||P.format==='split'; const fixed=C.engine.teamSize||F.size;
         r.querySelector('#geTeamRow').style.display=team?'grid':'none'; const tsSel=r.querySelector('#geTS'); tsSel.disabled=!!fixed||(sizes&&sizes.length===1); [...tsSel.options].forEach(o=>{ o.hidden=sizes?!sizes.includes(+o.value):false; }); if(fixed) tsSel.value=fixed; else if(sizes&&!sizes.includes(+tsSel.value)) tsSel.value=sizes[0];
-        const ts=fixed||+tsSel.value; r.querySelector('#geCnt').parentElement.style.display=C.count?'':'none';
+        const ts=fixed||+tsSel.value, sc=P.format==='split'?splitCounts(P.front,P.back):[]; r.querySelector('#geCnt').parentElement.style.display=C.count||sc.length?'':'none'; cntLabel(r.querySelector('#geCnt'),sc);
         [...r.querySelector('#geCnt').options].forEach(o=>{ o.disabled=+o.value>=ts; }); if(+r.querySelector('#geCnt').value>=ts) r.querySelector('#geCnt').value=1;
         const P2=cur(); const rows=[]; const fs=[...new Set(eventFormats(P2))];
         fs.forEach(f=>{ const key=allowKey(P2,f), v=pctFor(P2,key), usga=USGA_ALLOW[key]!=null&&!/^(scramble[56]|bestball[12]of3|shamble|teamstable|quota|match)$/.test(key.replace(/\dof\d$/,'')) , custom=A[key]!=null;
@@ -325,7 +329,7 @@ function editEvent(ev){
     save:()=>{ const name=fv('geN'); if(!name){ toast('Name the event'); return false; }
       const slug=slugify(fv('geS')||name);
       if(g.events.some(e=>e!==ev&&e.slug===slug)){ toast('Another event already uses that link'); return false; }
-      const C=catalogById(fv('geF'))||catalogById('stroke'), E=engineFrom(C,+fv('geTS'),+fv('geCnt')); if(E.format==='split'&&fv('geFr')===fv('geBk')){ toast('Front and back use the same format — pick it as the game instead'); return false; }
+      const C=catalogById(fv('geF'))||catalogById('stroke'), E=engineFrom(C,+fv('geTS'),+fv('geCnt')); if(E.format==='split'&&!splitCounts(fv('geFr'),fv('geBk')).length) E.count=1; if(E.format==='split'&&fv('geFr')===fv('geBk')){ toast('Front and back use the same format — pick it as the game instead'); return false; }
       if(E.format==='split') E.teamSize=+fv('geTS')||2;
       const data=Object.assign({name,date:fv('geD'),defaultTee:fv('geT'),slug,tournamentId:fv('geTour'),front:fv('geFr'),back:fv('geBk'),scoring:fv('geSc'),allow:clone($('dBody')._allow||{})},E,{noPar3:$('geNP3').checked,points:clone($('dBody')._pts||{})});
       if(ev) Object.assign(ev,data); else { const e=Object.assign({id:uid(),status:'live',groups:[],pool:[],flights:{count:0,names:[]},createdAt:new Date().toISOString()},data); g.events.push(e); view.geid=e.id; view.getab='field'; ev=e; }
