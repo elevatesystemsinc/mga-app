@@ -459,6 +459,8 @@ body.touring #main{padding-bottom:280px} @media (max-width:640px){ .tour-text b{
 .tml-r.dropto{background:#FFF7DF;box-shadow:inset 3px 0 0 var(--gold)} .tm-swap .tmp{cursor:pointer} .tm-swap .dh{display:none} .tm-swap .tml-p{padding-left:10px} .tm-swap .tml-p:hover,.tm-swap .tr.tmp:hover{border-color:var(--gold);background:#FFF7DF} .tm-swap .tml-r,.tm-swap .tmc{cursor:default} .tm-swap .tml-r:hover{background:transparent}
 .tmp.sel,.tm-swap .tmp.sel:hover{background:var(--navy);border-color:var(--navy);color:#fff} .tmp.sel small,.tmp.sel .muted,.tmp.sel b{color:#fff}
 .tm-swapbar{position:sticky;top:8px;z-index:6;background:var(--navy);border-color:var(--navy);color:#fff;padding:10px 12px 10px 16px;display:flex;align-items:center;gap:12px;font-size:14px;box-shadow:0 6px 18px rgba(15,42,56,.25)} .tm-swapbar span{flex:1;min-width:0} .tm-swapbar .btn{height:34px}
+.ts-swap .tsg-h,.ts-swap .tsu{cursor:pointer} .ts-swap .tsg-h .dh,.ts-swap .tsu .dh{display:none} .ts-swap .tsu:not(.none):hover{background:#FFF7DF} .ts-swap .tsg-h:hover{filter:brightness(1.25)}
+.tsg-h.sel{background:var(--goldl);color:var(--navy)} .tsg-h.sel .ib{color:var(--navy)} .tsu.sel,.ts-swap .tsu.sel:hover{background:var(--navy);color:#fff} .tsu.sel b,.tsu.sel span{color:#fff}
 @media (max-width:1100px){ .tml-ps{grid-template-columns:repeat(var(--nm),minmax(0,1fr))} }
 @media (max-width:900px){ .tm-swapbar{top:62px} }
 @media (max-width:640px){ .tml-h{display:none} .tml-r{grid-template-columns:28px minmax(0,1fr) 28px;gap:8px;padding:10px;align-items:start} .tml-r:first-of-type,.tml-h+.tml-r{border-top:0} .tml-n{font-size:22px;padding-top:8px} .tml-ps{grid-template-columns:repeat(2,minmax(0,1fr))} .tml-p{font-size:13px;padding-right:8px}
@@ -6695,6 +6697,7 @@ function editEventTeam(ev,u,start){
 }
 
 /* ============ Step 4 · Groups ============ */
+let SSW=null;   // Swap is on for the hole-assignments board of this event: {ev, k:'g'|'u'|'' (what is picked), g, u, n}
 function gGroups(el,ev){
   const cols='grid-template-columns:100px minmax(0,1.1fr) 110px 96px minmax(0,2fr) 40px';
   const F=ev.flights||{}, pool=ev.pool||[], TM=needsTeams(ev), U=TM?teamUnits(ev):null, n=evPlayers(ev).length;
@@ -6702,15 +6705,17 @@ function gGroups(el,ev){
   const split=oneBall?U.multi.filter(u=>u.members.every(m=>m.grp)&&new Set(u.members.map(m=>m.grp.id)).size>1):[];
   const timed=ev.groups.length&&ev.groups.every(g=>g.teeTime), sheetName=timed?'Tee times':ev.groups.some(g=>g.teeTime)?'Tee sheet':'Hole assignments';
   const sheet=view.ggv==='sheet'&&n>0, teamsReady=TM&&U.multi.length>0;
+  if(SSW&&(SSW.ev!==ev.id||!sheet||!ev.groups.length)) SSW=null; const swap=SSW, unitW=teamsReady?'team':'player';
   const buildLbl=ev.groups.length?'Rebuild groups':teamsReady?'Build groups from the teams':'Build groups';
   const holeSel=g=>`<select class="inp tsel" data-ggh="${g.id}" aria-label="Starting hole for group ${esc(g.code)}">${Array.from({length:18},(_,i)=>`<option value="${i+1}"${(+g.startHole||1)===i+1?' selected':''}>Hole ${i+1}</option>`).join('')}</select>`;
-  el.innerHTML=`<div class="toolbar"><div class="actions"><button class="btn${ev.groups.length&&!pool.length&&!split.length?'':' pri'}" id="ggBuild"${n?'':' disabled'}>${buildLbl}</button><button class="btn" id="ggAdd">${I.plus}Add group</button>${ev.groups.length?`<button class="btn" id="ggPrint">Print scorecards</button>`:''}</div>
+  el.innerHTML=`<div class="toolbar"><div class="actions"><button class="btn${ev.groups.length&&!pool.length&&!split.length?'':' pri'}" id="ggBuild"${n?'':' disabled'}>${buildLbl}</button><button class="btn" id="ggAdd">${I.plus}Add group</button>${sheet&&ev.groups.length?`<button class="btn${swap?' pri':''}" id="ggSwap">${swap?'Done swapping':'Swap'}</button>`:''}${ev.groups.length?`<button class="btn" id="ggPrint">Print scorecards</button>`:''}</div>
     ${n?`<div class="seg" style="margin-left:auto">${[['list','List'],['sheet',sheetName]].map(([k,l])=>`<button class="${(sheet?'sheet':'list')===k?'on':''}" data-ggv="${k}">${l}</button>`).join('')}</div>`:''}</div>
   ${TM&&!U.multi.length&&n?`<div class="banner" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><span style="flex:1 1 280px">The teams are not set yet, so groups would only be players in order. Set the teams first and each group is built from whole teams.</span><button class="btn sm pri" id="ggTeams">Set the teams</button></div>`:''}
   ${split.length?`<div class="banner">${split.length} team${split.length===1?' is':'s are'} split across groups (${esc(split.slice(0,6).map(u=>'Team '+u.n).join(', '))}${split.length>6?'…':''}). Put each team back together${sheet?' — drag it onto its group':''}, or rebuild the groups.</div>`:''}
   ${pool.length&&!sheet?`<div class="banner">${pool.length} player${pool.length===1?' isn’t':'s aren’t'} in a group yet. ${ev.groups.length?`Rebuild the groups, or place them on ${sheetName.toLowerCase()}.`:'Build the groups to place them.'}</div>`:''}
+  ${swap?`<div class="card tm-swapbar" id="ggSwapBar"><span>${swap.k?`<b>${esc(swap.n)}</b> — now tap the ${swap.k==='g'?'group to trade starts with':unitW+' to trade groups with'}`:`<b>Swap</b> — tap a group’s navy bar to trade starts with another group, or a ${unitW} to trade groups with another ${unitW}`}</span><button class="btn" id="ggSwapDone">Done</button></div>`:''}
   ${sheet?teeSheetHTML(ev):`<div class="card" style="overflow:hidden">${ev.groups.length?`<div class="tw"><div class="t" style="min-width:840px"><div class="tr th" style="${cols}"><span>Group ID</span><span>Group</span><span>Course</span><span>Starts</span><span>Players</span><span></span></div>
-   ${ev.groups.slice().sort((a,b)=>(a.teeTime?1:0)-(b.teeTime?1:0)||a.course.localeCompare(b.course)||(a.teeTime||'').localeCompare(b.teeTime||'')||(+a.startHole-+b.startHole)).map(g=>`<div class="tr click" data-gg="${g.id}" style="${cols}"><b style="letter-spacing:.06em;color:var(--navy)">${esc(g.code)}</b>${(()=>{ const hs=g.players.map(p=>playerHcp(ev,g,p).ch); const tot=hs.every(v=>v!=null)&&hs.length?hs.reduce((a,v)=>a+v,0):null; const tk=TM?[...new Set(g.players.map(p=>p.team).filter(Boolean))].map(teamNo).filter(isFinite):[]; return `<div class="cell2"><span class="trunc">${esc(g.label||'—')}</span><small>${[tk.length&&tk.length<=2&&U.multi.length?'Team '+tk.join(' & '):'',tot!=null?'Combined '+fmtH(tot,'course'):''].filter(Boolean).join(' · ')}</small></div>`; })()}<span class="muted">${esc(courseById(g.course)?.name||'')}</span><span class="num">${g.teeTime?fmtTime(g.teeTime):holeSel(g)}</span><span class="trunc">${g.players.map(p=>{ const h=playerHcp(ev,g,p); return esc(p.name)+(h.ch!=null?` <span class="muted">(${fmtH(h.ch,'course')})</span>`:''); }).join(', ')||'<span class="muted">No players</span>'}</span><span class="ib">${I.edit}</span></div>`).join('')}</div></div>
+   ${ev.groups.slice().sort((a,b)=>(a.teeTime?1:0)-(b.teeTime?1:0)||a.course.localeCompare(b.course)||(a.teeTime||'').localeCompare(b.teeTime||'')||(+a.startHole-+b.startHole)).map(g=>`<div class="tr click" data-gg="${g.id}" style="${cols}"><b style="letter-spacing:.06em;color:var(--navy)">${esc(g.code)}</b>${(()=>{ const hs=g.players.map(p=>playerHcp(ev,g,p).ch); const tot=hs.every(v=>v!=null)&&hs.length?hs.reduce((a,v)=>a+v,0):null; const tk=TM?[...new Set(g.players.map(p=>p.team).filter(Boolean))].map(teamNo).filter(isFinite):[]; return `<div class="cell2"><span class="trunc">${esc(g.label||'—')}</span><small>${[tk.length&&tk.length<=2&&U.multi.length?'Team '+tk.join(' & '):'',tot!=null?'Combined '+fmtH(tot,'course'):''].filter(Boolean).join(' · ')}</small></div>`; })()}<span class="muted">${esc(courseById(g.course)?.name||'')}</span><span class="num">${g.teeTime?fmtTime(g.teeTime):holeSel(g)}</span><span class="trunc">${g.players.slice().sort((a,b)=>(playerIndex(a)??99)-(playerIndex(b)??99)||a.name.localeCompare(b.name)).map(p=>{ const h=playerHcp(ev,g,p); return esc(p.name)+(h.ch!=null?` <span class="muted">(${fmtH(h.ch,'course')})</span>`:''); }).join(', ')||'<span class="muted">No players</span>'}</span><span class="ib">${I.edit}</span></div>`).join('')}</div></div>
    <p class="hint" style="margin:0;padding:10px 22px 14px">Each group gets its own group ID — players enter it on the scoring page. Change a starting hole right here, or open <b>${sheetName}</b> to drag groups and teams into place.</p>`
    :`<div class="empty"><b>No groups yet</b><span>${teamsReady?`The ${U.multi.length} teams are set. Build the groups from them — each team plays together${F.count>1?', inside its flight':''} — then put them on their holes.`:F.count>1?'Build the groups from the flights — groups stay inside each flight.':'Build the groups from the field, or add them by hand.'}</span></div>`}</div>`}`;
   $('ggAdd').onclick=()=>editGroup(ev,null); $('ggBuild').onclick=()=>buildGroups(ev);
@@ -6720,7 +6725,8 @@ function gGroups(el,ev){
   el.querySelectorAll('[data-gg]').forEach(r=>r.onclick=()=>editGroup(ev,ev.groups.find(g=>g.id===r.dataset.gg)));
   el.querySelectorAll('[data-ggh]').forEach(sel=>{ sel.onclick=e=>e.stopPropagation(); sel.onchange=()=>{ const g=ev.groups.find(x=>x.id===sel.dataset.ggh); if(!g) return; g.startHole=+sel.value||1; ev.groups=ev.groups.filter(x=>x!==g).concat([g]);
       const same=ev.groups.filter(x=>!x.teeTime&&x.course===g.course&&(+x.startHole||1)===g.startHole).length; sheetRelabel(ev); golfSave(ev); render(); toast(`${g.code} starts on hole ${g.startHole}${same>1?` — ${same} groups there now`:''}`); }; });
-  if(sheet) wireTeeSheet(el,ev);
+  const sw=$('ggSwap'), sd=$('ggSwapDone'), tog=()=>{ SSW=SSW?null:{ev:ev.id,k:'',g:'',u:'',n:''}; render(); }; if(sw) sw.onclick=tog; if(sd) sd.onclick=tog;
+  if(sheet){ el.classList.toggle('ts-swap',!!swap); wireTeeSheet(el,ev); } else el.classList.remove('ts-swap');
 }
 /* ---- Hole assignments: every group on its hole (a shotgun) or its time, dragged into place; teams dragged between groups ---- */
 const TS_AUTO=/^(.*?) (\d{1,2} ?[A-F]?|#\d+|\d{1,2}:\d{2} [AP]M)( · Flight .+)?$/;
@@ -6732,8 +6738,10 @@ function sheetRelabel(ev){ const names=new Set(golfData().courses.map(c=>courseS
 function teeSheetHTML(ev){
   const F=ev.flights||{}, TM=needsTeams(ev), U=TM?teamUnits(ev):{multi:[],solo:[]}, tn=new Map(U.multi.map(u=>[u.key,u.n])), pool=ev.pool||[], t=evTourney(ev);
   const unitsOf=ps=>{ const m=new Map(); ps.forEach(p=>{ const k=tn.has(p.team)?p.team:'p~'+p.id; (m.get(k)||m.set(k,[]).get(k)).push(p); }); return [...m.entries()].map(([key,players])=>({key,players,n:tn.get(key)})); };
-  const unitHTML=(u,gid)=>`<div class="tsu" data-dk="u" data-dg="${gid}" data-du="${esc(u.key)}" data-dn="${esc(u.n!=null?'Team '+u.n:u.players[0].name)}" data-tk="unit" data-tg="${gid}" data-tu="${esc(u.key)}"><span class="dh" aria-hidden="true">⋮⋮</span><div>${u.n!=null?`<b>Team ${u.n}</b>`:''}${u.players.map(p=>`<span>${esc(p.name)}</span>`).join('')}</div></div>`;
-  const groupHTML=(grp,tag)=>`<div class="tsg" data-tk="group" data-tg="${grp.id}"><div class="tsg-h" data-dk="g" data-dg="${grp.id}" data-dn="${esc('Group '+grp.code)}" title="Drag to another hole · drop on another group to swap"><span class="dh" aria-hidden="true">⋮⋮</span><b>${esc(tag)}</b><span class="tsg-c">${esc(grp.code)}</span><button class="ib" type="button" data-tse="${grp.id}" aria-label="Edit group ${esc(grp.code)}">${I.edit}</button></div>${unitsOf(grp.players).map(u=>unitHTML(u,grp.id)).join('')||'<div class="tsu none"><span class="muted">No players</span></div>'}</div>`;
+  const sw=SSW&&SSW.ev===ev.id?SSW:null, selU=(u,gid)=>sw&&sw.k==='u'&&sw.g===gid&&sw.u===u.key?' sel':'', selG=grp=>sw&&sw.k==='g'&&sw.g===grp.id?' sel':'';
+  const byIdx=ps=>ps.slice().sort((a,b)=>(playerIndex(a)??99)-(playerIndex(b)??99)||a.name.localeCompare(b.name));   // the A player on top (the owner, Dec 9: "organized by handicap. A player on top")
+  const unitHTML=(u,gid)=>`<div class="tsu${selU(u,gid)}" data-dk="u" data-dg="${gid}" data-du="${esc(u.key)}" data-dn="${esc(u.n!=null?'Team '+u.n:u.players[0].name)}" data-tk="unit" data-tg="${gid}" data-tu="${esc(u.key)}"><span class="dh" aria-hidden="true">⋮⋮</span><div>${u.n!=null?`<b>Team ${u.n}</b>`:''}${byIdx(u.players).map(p=>`<span>${esc(p.name)}</span>`).join('')}</div></div>`;
+  const groupHTML=(grp,tag)=>`<div class="tsg" data-tk="group" data-tg="${grp.id}"><div class="tsg-h${selG(grp)}" data-dk="g" data-dg="${grp.id}" data-dn="${esc('Group '+grp.code+' · '+(grp.teeTime?fmtTime(grp.teeTime):'hole '+(+grp.startHole||1)))}" title="Drag to another hole · drop on another group to swap"><span class="dh" aria-hidden="true">⋮⋮</span><b>${esc(tag)}</b><span class="tsg-c">${esc(grp.code)}</span><button class="ib" type="button" data-tse="${grp.id}" aria-label="Edit group ${esc(grp.code)}">${I.edit}</button></div>${unitsOf(grp.players).map(u=>unitHTML(u,grp.id)).join('')||'<div class="tsu none"><span class="muted">No players</span></div>'}</div>`;
   const cids=[...new Set(ev.groups.map(g=>g.course).concat(Object.values(F.count?flightPlan(ev):{}).map(p=>p.course)).filter(Boolean))]; if(!cids.length) cids.push((t&&t.course)||ev.defaultCourse||homeCourseId());
   const courseHTML=cid=>{ const c=courseById(cid), on=ev.groups.filter(g=>g.course===cid), shot=on.filter(g=>!g.teeTime), timed=on.filter(g=>g.teeTime), par=c&&c.par?(c.par.M||[]):[];
     const open=Array.from({length:18},(_,i)=>i+1).filter(h=>!shot.some(g=>(+g.startHole||1)===h));
@@ -6743,7 +6751,10 @@ function teeSheetHTML(ev){
     const cols=timed.length?`<div class="ts-cols">${starts.map(h=>{ const gs=timed.filter(g=>(+g.startHole||1)===h).sort((a,b)=>a.teeTime.localeCompare(b.teeTime)), next=addMin(gs[gs.length-1].teeTime,gap);
         return `<div class="ts-col"><div class="ts-colh">Off hole ${h}</div>${gs.map(x=>`<div class="ts-slot"><span class="ts-time num">${fmtTime(x.teeTime)}</span>${groupHTML(x,fmtTime(x.teeTime))}</div>`).join('')}<div class="ts-slot ts-next" data-tk="time" data-tc="${esc(cid)}" data-th="${h}" data-tt="${next}"><span class="ts-time num">${fmtTime(next)}</span><span class="ts-open">Drop here for the next time</span></div></div>`; }).join('')}</div>`:'';
     return `<div class="card" style="overflow:hidden"><div class="cardhead"><div><h2 class="h2">${esc(c?c.name:cid)}</h2><span class="muted">${on.length} group${on.length===1?'':'s'} · ${on.reduce((a,g)=>a+g.players.length,0)} players${shot.length&&shotgunAt(ev,shot[0])?` · shotgun at ${fmtTime(shotgunAt(ev,shot[0]))}`:''}${shot.length&&open.length&&open.length<=6?` · open: hole${open.length===1?'':'s'} ${open.join(', ')}`:''}</span></div></div>${grid}${cols}</div>`; };
-  return `<p class="hint ts-how" style="margin:0">Drag a group by its navy bar to another hole — drop it on another group and the two swap. Drag a ${TM&&U.multi.length?'team':'player'} onto another group to move ${TM&&U.multi.length?'it':'them'}, onto another ${TM&&U.multi.length?'team':'player'} to swap, or onto an open hole to start a group there. On a phone, drag by the dots.</p>
+  if(sw) return `<p class="hint ts-how" style="margin:0">Tap two groups and they trade starting ${ev.groups.some(g=>g.teeTime)?'holes or times':'holes'}; tap two ${TM&&U.multi.length?'teams':'players'} in different groups and they trade groups. Nothing drags while Swap is on.</p>
+    ${cids.map(courseHTML).join('')}
+    <div class="card ts-tray${pool.length?'':' none'}" data-tk="tray"><b>Not in a group${pool.length?` · ${pool.length} player${pool.length===1?'':'s'}`:''}</b><div class="ts-trayu">${unitsOf(pool).map(u=>unitHTML(u,'pool')).join('')||'<span class="muted">Nobody is waiting for a group.</span>'}</div></div>`;
+  return `<p class="hint ts-how" style="margin:0">Drag a group by its navy bar to another hole — drop it on another group and the two swap. Drag a ${TM&&U.multi.length?'team':'player'} onto another group to move ${TM&&U.multi.length?'it':'them'}, onto another ${TM&&U.multi.length?'team':'player'} to swap, or onto an open hole to start a group there. On a phone, drag by the dots — or use <b>Swap</b> and tap the two that trade places.</p>
     ${cids.map(courseHTML).join('')}
     <div class="card ts-tray${pool.length?'':' none'}" data-tk="tray"><b>Not in a group${pool.length?` · ${pool.length} player${pool.length===1?'':'s'}`:''}</b><div class="ts-trayu">${unitsOf(pool).map(u=>unitHTML(u,'pool')).join('')||'<span class="muted">Drop here to take someone out of the groups.</span>'}</div></div>`;
 }
@@ -6755,6 +6766,16 @@ function wireTeeSheet(root,ev){
   const target=(x,y)=>{ d.ghost.style.display='none'; let el=document.elementFromPoint(x,y); d.ghost.style.display=''; el=el&&el.closest?el.closest('[data-tk]'):null;
     while(el){ const t=el.dataset; if(t.tk==='group'&&t.tg===d.g) return null;   // back on its own group: nothing happens
       if(sheetAccepts(d,t)) return el; el=el.parentElement?el.parentElement.closest('[data-tk]'):null; } return null; };
+  /* Swap (the owner, Dec 9: "the same way the team builder has the swap button the hole assignment needs the same thing"): the first tap
+     picks a group (its bar) or a team, the second — the same kind — trades places with it through sheetDrop, as a drag would */
+  if(SSW&&SSW.ev===ev.id){ root.querySelectorAll('[data-dk]').forEach(el=>{ el.onpointerdown=null; el.onclick=e=>{ if(e.target.closest('button')||!SSW) return; e.stopPropagation(); const k=el.dataset.dk, g=el.dataset.dg, u=el.dataset.du||'', n=el.dataset.dn||'', what=k==='g'?'group':'team or player';
+        const take=()=>Object.assign(SSW,{k,g,u,n});
+        if(!SSW.k){ take(); render(); return; }
+        if(SSW.k===k&&SSW.g===g&&SSW.u===u){ SSW.k=''; render(); return; }   // tapped again: not picked any more
+        if(SSW.k!==k){ take(); render(); toast(`Now tap another ${what}`); return; }
+        if(k==='u'&&SSW.g===g){ take(); render(); toast(g==='pool'?'Neither is in a group — pick one that is':'Both are in the same group — pick one in another group'); return; }
+        let d={k,g:SSW.g,u:SSW.u}, t=k==='g'?{tk:'group',tg:g}:{tk:'unit',tg:g,tu:u}; if(k==='u'&&g==='pool'){ d={k,g,u}; t={tk:'unit',tg:SSW.g,tu:SSW.u}; }   // the one waiting for a group is the one that moves in
+        SSW.k=''; sheetDrop(ev,d,t); }; }); return; }
   root.querySelectorAll('[data-dk]').forEach(el=>{ el.onpointerdown=e=>{ if(e.button!==undefined&&e.button!==0) return; if(e.target.closest('button')) return; if(e.pointerType!=='mouse'&&!e.target.closest('.dh')) return;   // a finger drags by the dots, so the page still scrolls
       const src=el.dataset, grp=ev.groups.find(x=>x.id===src.dg); e.preventDefault(); e.stopPropagation();
       const ghost=document.createElement('div'); ghost.className='gdrag'; ghost.textContent=src.dn||''; ghost.style.display='none'; document.body.appendChild(ghost);
@@ -6861,6 +6882,8 @@ function printCardHTML(ev,pub,grp,teamKeyOnly){
   const pg0=pub.groups.find(x=>x.id===grp.id), c=pub.courses[grp.course]; if(!pg0||!c) return '';
   const allTeams=isTeamEvent(pub)?groupTeams(pg0):[], mine=teamKeyOnly?allTeams.find(t=>t.key===teamKeyOnly):null;
   const pg=mine?{...pg0,players:mine.members}:pg0, markers=mine?allTeams.filter(t=>t!==mine):[];
+  /* players print lowest Handicap Index first — the A player on top (the owner, Dec 9: "The score cards should also be in handicap order") */
+  const ixOf=new Map(grp.players.map(p=>[p.id,playerIndex(p)])), byH=ps=>ps.slice().sort((a,b)=>(ixOf.get(a.id)??99)-(ixOf.get(b.id)??99)||a.name.localeCompare(b.name));
   const TEAM=isTeamEvent(pub)||isMatchEvent(pub)&&teamSizeOf(pub)>=2, net=pub.scoring==='net', start=+grp.startHole||1, split=pub.format==='split';
   const hc=p=>c.hcp[p.set||'M']||c.hcp.M;
   const tees=[...new Set(pg.players.map(p=>p.tee))].filter(t=>c.tees&&c.tees[t]);
@@ -6887,18 +6910,18 @@ function printCardHTML(ev,pub,grp,teamKeyOnly){
   return `<section class="pc${mine?' team':''}">
   <header><img src="${crestSrc()}" alt=""><div class="ttl"><b>${esc(pub.name)}</b><span>${esc([pub.date?new Date(pub.date+'T12:00').toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'}):'',c.name].filter(Boolean).join(' · '))}</span><span>${esc(formatSummary(pub))} · ${net?'Net':'Gross'}${pg.players[0]&&pg.players[0].flight?' · Flight '+esc(pg.players[0].flight):''}</span></div>
     <div class="grp"><span>${esc(startSub)}</span><b class="when">${esc(startBig)}</b><em>Group ${esc(grp.code)}</em></div></header>
-  ${mine?`<div class="who"><div><span>Team</span><b>${esc(mine.members.map(p=>p.name).join(' & '))}</b></div>${markers.length?`<div><span>Marker — keeps this card</span><b>${esc(markers.map(t=>t.members.map(p=>p.name).join(' & ')).join(' · '))}</b></div>`:''}</div>`:''}
+  ${mine?`<div class="who"><div><span>Team</span><b>${esc(byH(mine.members).map(p=>p.name).join(' & '))}</b></div>${markers.length?`<div><span>Marker — keeps this card</span><b>${esc(markers.map(t=>byH(t.members).map(p=>p.name).join(' & ')).join(' · '))}</b></div>`:''}</div>`:''}
   <table>
     ${fmtRow}
     <tr class="hd"><th>Hole</th>${cells(h=>typeof h==='number'?h:h==='out'?'Out':h==='in'?'In':'Tot')}<td class="sum">Hcp</td><td class="sum">Net</td></tr>
     ${tees.map(t=>`<tr class="yd"><th>${esc(t)}</th>${cells(h=>typeof h==='number'?c.tees[t][h-1]:sumP(c.tees[t],h))}<td class="sum"></td><td class="sum"></td></tr>`).join('')}
     <tr class="pa"><th>Par</th>${cells(h=>typeof h==='number'?(anyW&&c.par.W[h-1]!==c.par.M[h-1]?c.par.M[h-1]+'/'+c.par.W[h-1]:c.par.M[h-1]):sumP(c.par.M,h))}<td class="sum"></td><td class="sum"></td></tr>
     <tr class="si"><th>Handicap</th>${cells(h=>typeof h==='number'?c.hcp.M[h-1]:'')}<td class="sum"></td><td class="sum"></td></tr>
-    ${TEAM&&!isMatchEvent(pub)?teams.map((t,i)=>t.members.map(pRow).join('')+tRow(t,i)).join(''):pg.players.map(pRow).join('')}
+    ${TEAM&&!isMatchEvent(pub)?teams.map((t,i)=>byH(t.members).map(pRow).join('')+tRow(t,i)).join(''):byH(pg.players).map(pRow).join('')}
     ${anyW?`<tr class="si"><th>Women’s hcp</th>${cells(h=>typeof h==='number'?c.hcp.W[h-1]:'')}<td class="sum"></td><td class="sum"></td></tr>`:''}
   </table>
   <footer><div class="notes"><span><i></i> Stroke received${pg.players.some(p=>typeof p.ph==='number'&&p.ph<0)?' · <i class="plus">+</i> stroke given back':''}${oneBallFmt?' · <b class="xk"></b> team-score hole — one score per team':''} · <b class="stk">▌</b> first hole${net?` · Allowances: ${esc(allowTxt)}`:''}</span>
-      <div class="sig">${mine?mine.members.map(p=>`<span>${esc(p.name)}</span>`).join('')+'<span>Marker</span>':'<span>Scorer</span><span>Attest</span>'}</div></div>
+      <div class="sig">${mine?byH(mine.members).map(p=>`<span>${esc(p.name)}</span>`).join('')+'<span>Marker</span>':'<span>Scorer</span><span>Attest</span>'}</div></div>
     <div class="qr"><div class="qrc" data-qr="${esc(groupLink(ev,grp))}"></div><div><b>Live scoring</b><span>Scan with your phone camera — opens group ${esc(grp.code)} ready to score.</span></div></div></footer>
 </section>`;
 }
@@ -13682,7 +13705,7 @@ if(tourWanted()) setInterval(tourAuto,500);
    page counts, and a reload is tried once per build — if the page that comes back is still the old one, the CDN
    hasn't caught up; wait a while before trying that build again. */
 (function(){
-  const ME='20261209225338', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
+  const ME='20261209230331', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
   const typing=()=>{ const a=document.activeElement; return a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value&&a.type!=='search'; };
   const safe=()=>!typing()&&(typeof window.__canReload!=='function'||window.__canReload());
   const tried=()=>{ try{ const [b,t]=(sessionStorage.getItem(KEY)||'').split('|'); return b?{build:b,at:+t||0}:null; }catch(_){ return null; } };

@@ -923,6 +923,14 @@ flight positions (lots matched by member id or name). **Results sheet (PDF)** = 
   first tap picks a player (navy), the second — someone on another team, or not on one — trades places with them at once (`moveTeams`, group seats follow,
   the toast has Undo); a teammate tapped second just becomes the pick; the mode stays on until Done. While it is on nothing drags and a tap never opens the
   team editor. Dragging works in the list as on the cards.
+  **Swap on the hole-assignments board, and handicap order** (the owner, Dec 9: "the same way the team builder has the swap button the hole assignment needs
+  the same thing"; "these should also be organized by handicap. A player on top"; "The score cards should also be in handicap order"): the Groups step's
+  board has **Swap** (`#ggSwap`, module state `SSW = {ev, k:'g'|'u'|'', g, u, n}`, the same navy bar): the first tap picks a group (its bar turns gold) or a
+  team / player (navy), the second of the same kind trades with it through `sheetDrop` — two groups trade starting holes or times, two teams in different
+  groups trade groups (someone waiting for a group moves in); a tap of the other kind just becomes the pick; nothing drags while it is on. **Players read
+  lowest full index first** inside a team on the board (`byIdx`), in the list view's Players cell, and on the **printed scorecards** (`byH` in
+  `printCardHTML`: the player rows, the names up top, the signature lines; a group card keeps its teams in seat order). The stored seat order in a group is
+  not changed — the phones' scoring page still lists a group as seated.
   **Teams of up to six** (the owner, Dec 9: "the ability go up to 6 person teams in the tournament setup and group sized"): Tournament details and New
   tournament offer 1–6 players per team (they stopped at 4); the catalog's *Front & back differ* (`split`) and *Yellow ball* take 2–6 and the Florida
   scramble 3–6 (`engineFrom` clamps a team size to the game's `sizes`, so a 6-man scramble / shamble round was being cut to 4); a Golf event's own Flights

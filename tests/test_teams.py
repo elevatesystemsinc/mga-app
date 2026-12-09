@@ -312,6 +312,34 @@ async def main():
     hot=await drag(f'.tml-p[data-tp="{A}"]',f'.tml-p[data-tp="{B}"]')
     r=await pg.evaluate("()=>{ const b=document.getElementById('dBody'), o=document.getElementById('drawer').classList.contains('show'), v=o?b.querySelector('input[name=tmR]:checked').value:''; closeDrawer(); view.tmv='cards'; render(); const cards=document.querySelectorAll('.tmc').length, rows=document.querySelectorAll('.tml-r').length; delete view.tmv; return {o, v, cards, rows}; }")
     check('dragging works in the list too (dropped on a player → the move drawer with that player suggested); Cards shows the cards',hot['drop']==['T2'] and r['o'] and r['v']==B and r['cards']==2 and r['rows']==0,json.dumps([hot,r]))
+    # ---- 8l. Swap on the hole-assignments board: two groups trade starting holes, two teams trade groups
+    r=await pg.evaluate("()=>{ "+six+""" view.geid=ev.id; view.getab='groups'; view.ggv='list'; go('golf'); const inList=!!document.getElementById('ggSwap'); view.ggv='sheet'; render();
+      const g=ev.groups; window.__H0=g.map(x=>[x.id,+x.startHole,x.players.map(p=>p.team)[0]]);
+      return {inList, btn:(document.getElementById('ggSwap')||{}).textContent, drags:!!document.querySelector('.tsg-h').onpointerdown, ids:g.map(x=>x.id), holes:g.map(x=>+x.startHole), teams:g.map(x=>[...new Set(x.players.map(p=>p.team))].join(''))}; }""")
+    G1,G2=r['ids']; H=r['holes']; T=r['teams']
+    check('the hole-assignments board has a Swap button (the list view has none)',not r['inList'] and r['btn']=='Swap' and r['drags'] and H[0]!=H[1] and T==['T1','T2'],json.dumps(r))
+    await pg.click('#ggSwap'); await pg.click(f'.tsg-h[data-dg="{G1}"]')
+    r1=await pg.evaluate("()=>({bar:document.getElementById('ggSwapBar').textContent, sel:[...document.querySelectorAll('.tsg-h.sel')].map(x=>x.dataset.dg), drags:!!document.querySelector('.tsg-h').onpointerdown, how:document.querySelector('.ts-how').textContent, btn:document.getElementById('ggSwap').textContent})")
+    await pg.click(f'.tsg-h[data-dg="{G2}"]'); await pg.wait_for_timeout(60)
+    r2=await pg.evaluate("()=>{ "+six+" return {holes:ev.groups.slice().sort((a,b)=>window.__H0.findIndex(x=>x[0]===a.id)-window.__H0.findIndex(x=>x[0]===b.id)).map(x=>+x.startHole), teams:window.__H0.map(x=>[...new Set(ev.groups.find(g=>g.id===x[0]).players.map(p=>p.team))].join('')), toast:document.getElementById('toast').textContent, still:!!document.getElementById('ggSwapBar'), sel:document.querySelectorAll('.sel').length, labels:ev.groups.map(g=>g.label)}; }")
+    check('Swap: the first tap picks a group (its bar turns gold, the bar above names it, nothing drags), the second group trades starting holes with it, and Swap stays on',
+      'now tap the group to trade starts with' in r1['bar'] and f'hole {H[0]}' in r1['bar'] and r1['sel']==[G1] and not r1['drags'] and 'Nothing drags' in r1['how'] and r1['btn']=='Done swapping' and r2['holes']==[H[1],H[0]] and r2['teams']==['T1','T2'] and 'Swapped' in r2['toast'] and r2['still'] and r2['sel']==0,json.dumps([r1,r2]))
+    await pg.click(f'.tsg-h[data-dg="{G1}"]'); await pg.click(f'.tsu[data-dg="{G1}"][data-du="T1"]')
+    r1=await pg.evaluate("()=>({selG:document.querySelectorAll('.tsg-h.sel').length, selU:[...document.querySelectorAll('.tsu.sel')].map(x=>x.dataset.du), toast:document.getElementById('toast').textContent, bar:document.getElementById('ggSwapBar').textContent})")
+    await pg.click(f'.tsu[data-dg="{G2}"][data-du="T2"]'); await pg.wait_for_timeout(60)
+    r2=await pg.evaluate("()=>{ "+six+" const out={teams:window.__H0.map(x=>[...new Set(ev.groups.find(g=>g.id===x[0]).players.map(p=>p.team))].join('')), sizes:window.__H0.map(x=>ev.groups.find(g=>g.id===x[0]).players.length), toast:document.getElementById('toast').textContent}; document.getElementById('ggSwapDone').click(); out.off=!document.getElementById('ggSwapBar'); out.drags=!!document.querySelector('.tsg-h').onpointerdown; out.btn=document.getElementById('ggSwap').textContent; delete view.ggv; return out; }")
+    check('a team tapped after a group becomes the pick; the second team, in another group, trades groups with it (six players each way); Done turns dragging back on',
+      r1['selG']==0 and r1['selU']==['T1'] and 'Now tap another team' in r1['toast'] and 'Team 1' in r1['bar'] and 'to trade groups with' in r1['bar'] and r2['teams']==['T2','T1'] and r2['sizes']==[6,6] and 'swapped into' in r2['toast'] and r2['off'] and r2['drags'] and r2['btn']=='Swap',json.dumps([r1,r2]))
+    r=await pg.evaluate("()=>{ "+six+""" ev.groups.forEach(g=>g.players.reverse()); view.geid=ev.id; view.getab='groups'; view.ggv='sheet'; go('golf'); const u=document.querySelector('.tsu[data-du="T1"]'), names=[...u.querySelectorAll(':scope > div > span')].map(x=>x.textContent), ix=names.map(n=>playerIndex(evPlayers(ev).find(x=>x.p.name===n).p));
+      view.ggv='list'; render(); const row=document.querySelector('[data-gg] .trunc:last-of-type'); delete view.ggv; view.geid='solo1'; go('golf'); return {n:names.length, ix}; }""")
+    check('on the board each team lists its players lowest index first — the A player on top — whatever order they sit in the group',r['n']==6 and r['ix']==sorted(r['ix']) and r['ix'][0]<r['ix'][-1],json.dumps(r))
+    r=await pg.evaluate("()=>{ "+six+""" const pub=publicEvent(ev), g=ev.groups[0], seat=g.players.map(p=>playerIndex(p)), d=document.createElement('div');
+      d.innerHTML=printCardHTML(ev,pub,g,g.players[0].team); const tn=[...d.querySelectorAll('tr.pr th b')].map(x=>x.textContent), who=d.querySelector('.who b').textContent.split(' & '), sig=[...d.querySelectorAll('.sig span')].map(x=>x.textContent).slice(0,-1);
+      d.innerHTML=printCardHTML(ev,pub,g); const gn=[...d.querySelectorAll('tr.pr th b')].map(x=>x.textContent); const ix=n=>playerIndex(g.players.find(p=>p.name===n));
+      return {seat, team:tn.map(ix), who:who.map(ix), sig:sig.map(ix), group:gn.map(ix)}; }""")
+    srt=lambda a: a==sorted(a) and len(a)==6
+    check('the printed scorecards list a team lowest index first — the rows, the names up top and the signature lines — on the team card and the group card, though the group seats them the other way',
+      r['seat']!=sorted(r['seat']) and srt(r['team']) and srt(r['who']) and srt(r['sig']) and srt(r['group']),json.dumps(r))
     # ---- 9. an individual event has no Teams step; a small group's game has neither
     r=await pg.evaluate("""()=>{ view.geid='solo1'; const ev=GEV(); Object.assign(ev,{game:'stroke',format:'stroke',teamSize:1}); view.getab='teams'; render(); return {steps:[...document.querySelectorAll('[data-get]')].map(x=>x.textContent), tab:view.getab}; }""")
     check('stroke play: Field · Flights · Groups, and a stale Teams tab falls back to Groups',r['steps']==['1 · Field','2 · Flights','3 · Groups','Leaderboard'] and r['tab']=='groups',json.dumps(r))
