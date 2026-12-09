@@ -222,6 +222,19 @@ async def main():
       document.getElementById('gfReset').click(); document.getElementById('rsP').click(); document.getElementById('dSave').click(); await new Promise(r=>setTimeout(r,60));
       return {players:evPlayers(ev).length, groups:ev.groups.length, scores:Object.keys(golfData().localScores[ev.id]||{}).length, undo:!!document.querySelector('#toast button'), btn:!!document.getElementById('gfReset'), empty:/No players yet/.test(document.getElementById('gebody').textContent)}; }""")
     check('a Golf event: Players empties it, scores and all (no Undo once scores are deleted), and the button goes with the last player',r['players']==0 and r['groups']==0 and r['scores']==0 and not r['undo'] and not r['btn'] and r['empty'],json.dumps(r))
+    # ---- 8h. six-person teams: Tournament details and New tournament offer 5 and 6, a split round takes 6, the teams and the groups are sixes
+    r=await pg.evaluate("""()=>{ const t=newTournament({season:Y(),name:'Six Pack',days:1,startDate:Y()+'-12-19',venue:'',teamSize:6}); t.course='pecan'; db.tournaments.push(t);
+      for(let i=0;i<12;i++){ const id='x'+i; CLUB.members.push({id,first:'S'+String(i).padStart(2,'0'),last:'Sixer',hcp:String(2+i*1.5),status:'Active'}); db.memberships.push({id,status:'Active',joined:'',notes:''}); t.field.push({id:uid(),memberId:id,team:i+1,paid:true,skins:false,answers:{}}); }
+      t.rounds=defaultRounds(t); Object.assign(t.rounds[0],{game:'split',format:'split',front:'scramble',back:'shamble',count:2,teamSize:6,scoring:'net'}); persist();
+      go('tournament',{tid:t.id,ttab:'field'}); editTournament(t); const det=[...document.getElementById('eTeam').options].map(o=>+o.value), cur=document.getElementById('eTeam').value; closeDrawer();
+      const eng=engineFrom(catalogById('split'),6,2).teamSize, yb=engineFrom(catalogById('yellowball'),6,1).teamSize;
+      view.ttab='rounds'; render(); document.querySelector('[data-rgo]').click(); document.getElementById('tfSet').click(); const ev=GEV();
+      view.getab='teams'; render(); document.getElementById('tmBuild').click(); const sum=document.getElementById('btSum').textContent; document.getElementById('dSave').click();
+      view.getab='groups'; render(); document.getElementById('ggBuild').click(); const per=[...document.getElementById('bgN').options].map(o=>o.textContent); document.getElementById('dSave').click();
+      const U=teamUnits(ev); view.geid='solo1'; go('golf');
+      return {det, cur, eng, yb, sum, per, teams:U.multi.map(u=>u.members.length), solo:U.solo.length, groups:ev.groups.map(g=>[g.players.length,new Set(g.players.map(p=>p.team)).size]), size:teamSizeOf(ev)}; }""")
+    check('six-person teams: the details offer 1–6, a scramble / shamble round keeps 6, Build teams makes two teams of six and Build groups puts one team — 6 players — in each group',
+      r['det']==[1,2,3,4,5,6] and r['cur']=='6' and r['eng']==6 and r['yb']==6 and '2 teams of 6' in r['sum'] and r['per']==['One team — 6 players'] and r['teams']==[6,6] and r['solo']==0 and r['groups']==[[6,1],[6,1]] and r['size']==6,json.dumps(r))
     # ---- 9. an individual event has no Teams step; a small group's game has neither
     r=await pg.evaluate("""()=>{ view.geid='solo1'; const ev=GEV(); Object.assign(ev,{game:'stroke',format:'stroke',teamSize:1}); view.getab='teams'; render(); return {steps:[...document.querySelectorAll('[data-get]')].map(x=>x.textContent), tab:view.getab}; }""")
     check('stroke play: Field · Flights · Groups, and a stale Teams tab falls back to Groups',r['steps']==['1 · Field','2 · Flights','3 · Groups','Leaderboard'] and r['tab']=='groups',json.dumps(r))

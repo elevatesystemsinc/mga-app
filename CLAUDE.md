@@ -901,6 +901,11 @@ flight positions (lots matched by member id or name). **Results sheet (PDF)** = 
   (`firstNamesFit`: a short form, the `NICKNAMES` table, two edits of spelling — or the same first name with a new surname); anything else is listed as
   a new player in the preview. The field import no longer copies a GHIN onto a record when someone else already carries it. The two live records were
   left as they are (the owner to say whether to clear them).
+  **Teams of up to six** (the owner, Dec 9: "the ability go up to 6 person teams in the tournament setup and group sized"): Tournament details and New
+  tournament offer 1–6 players per team (they stopped at 4); the catalog's *Front & back differ* (`split`) and *Yellow ball* take 2–6 and the Florida
+  scramble 3–6 (`engineFrom` clamps a team size to the game's `sizes`, so a 6-man scramble / shamble round was being cut to 4); a Golf event's own Flights
+  step offers 2–6 players per group. Everything downstream already ran on the size — the round and event editors, Build teams, Build groups ("One team —
+  6 players"), the team editor's six seats, the registration page's slots, the half-sheet scorecard (six player rows fit).
 
 ### Calcutta (`calccore.js`, `calcutta.js`, `payouts.js`)
 Sub-tabs: Lots · Bidders · Buyers & shares · Money · Results · Payouts · Setup.
