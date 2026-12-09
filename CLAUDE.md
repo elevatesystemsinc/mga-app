@@ -901,6 +901,16 @@ flight positions (lots matched by member id or name). **Results sheet (PDF)** = 
   (`firstNamesFit`: a short form, the `NICKNAMES` table, two edits of spelling — or the same first name with a new surname); anything else is listed as
   a new player in the preview. The field import no longer copies a GHIN onto a record when someone else already carries it. The two live records were
   left as they are (the owner to say whether to clear them).
+  **Players drag between teams** (the owner, Dec 9, on the Teams step's cards: "These players should be drag and drop, so I can drag one player from one team to
+  the other. What it should also ask me… is if I want to select a player to replace them on the team I pulled them from"): every player row on a team card
+  (`.tmp`, `data-tp` / `data-tpk`) and in the Not-on-a-team list drags — the mouse by the row, a finger by the dots (`wireTeamDrag`; a plain tap still opens
+  the team, `drag.just()` swallows the click that ends a drag). Dropped on another team → `teamMove(ev, pid, toKey, hint)`: a drawer "Move to Team n" asking
+  **Who takes their place on Team m?** — Nobody (the default) · a player on the team they are joining (a swap; the player they were dropped ON is preselected) ·
+  someone else from a select (not on a team · on another team) — with an *After the move* box (each team's size, combined index and was). Dropped on the
+  Not-on-a-team strip (`[data-tmtray]`, shown only while dragging when nobody is unteamed) the player comes off the team, with the same question; a player on
+  their own dropped on a team joins it with no question. `moveTeams(ev, moves)` writes it (a tournament: the field's team numbers, every round synced; an event
+  of its own: the players' `D<n>` keys, a team left with one cleared) and `groupsFollow` moves the group seat with the player when the groups were built on the
+  teams (they sat with their old team, or in no group, and the new team sits together) — on every round. The toast has Undo (`teamSnap`).
   **Teams of up to six** (the owner, Dec 9: "the ability go up to 6 person teams in the tournament setup and group sized"): Tournament details and New
   tournament offer 1–6 players per team (they stopped at 4); the catalog's *Front & back differ* (`split`) and *Yellow ball* take 2–6 and the Florida
   scramble 3–6 (`engineFrom` clamps a team size to the game's `sizes`, so a 6-man scramble / shamble round was being cut to 4); a Golf event's own Flights
