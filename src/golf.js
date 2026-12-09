@@ -127,23 +127,6 @@ const gamecastLink=ev=>SITE_BASE+'gamecast.html?e='+encodeURIComponent(ev.slug);
 function playerIndex(p){ const own=p.index!=null&&String(p.index).trim()!==''?p.index:null; const m=p.memberId?memberById(p.memberId):null; return parseIndex(own!=null?own:(m?m.hcp:null)); }
 /* the index a player plays off in an event: the tournament's partner differential cap (e.g. 10 strokes) pulls the
    higher partner's index down to the lowest partner's index + cap before the course handicap is worked out */
-/* ---------- the partner differential rule (t.hcpDiff, 0 = off) ----------
-   The owner, Dec 9, 2026, on the Top 50's field showing a +1.6's partners pulled down to 8.4: "There also needs to be a partner
-   differential rule checkbox on the tournament setup page… this tournament doesnt have that rule." It was a select buried in
-   Tournament details; it is a tick box now — there, on New tournament, and on the builder's Field and Teams steps. */
-const DIFF_STROKES=[8,10,12];
-function diffRuleField(id,val){ const on=+val>0, n=on?+val:10;
-  return `<div class="fld"><label class="check" for="${id}On"><input type="checkbox" id="${id}On"${on?' checked':''}><span><b>Partner differential rule</b></span></label>
-    <div style="display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap"><span class="muted" style="font-size:13.5px">Cap a partner at the team’s lowest index +</span><select class="inp" id="${id}" style="width:auto;min-width:120px">${[...new Set(DIFF_STROKES.concat(n))].sort((a,b)=>a-b).map(v=>`<option value="${v}"${v===n?' selected':''}>${v} strokes</option>`).join('')}</select></div>
-    <p class="hint">Ticked, the higher partner’s index is pulled down to the lowest index on the team + the cap before course handicaps are worked out (a +2 with a 10 plays as +2 and 8 under a 10-stroke cap). Unticked, everyone plays their own index.</p></div>`; }
-const diffRuleRead=id=>{ const c=$(id+'On'); return c&&c.checked?(+fv(id)||10):0; };
-/* the same rule on the builder, where the capped indexes show */
-function diffRuleBar(t,ev){ if(!t||!((t.teamSize||1)>1||needsTeams(ev))) return ''; const on=+t.hcpDiff>0, n=on?+t.hcpDiff:10, capped=on?evPlayers(ev).filter(x=>effIndex(ev,x.p).capped).length:0;
-  return `<div class="card" id="dfBar" style="padding:10px 16px;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><label class="check" for="dfOn" style="margin:0"><input type="checkbox" id="dfOn"${on?' checked':''}><span><b>Partner differential rule</b></span></label>
-    <span class="muted" style="font-size:13px">${on?'a partner’s index is capped at the team’s lowest +':'off — everyone plays their own index'}</span>${on?`<select class="inp" id="dfN" style="width:auto;min-width:112px;padding-top:6px;padding-bottom:6px">${[...new Set(DIFF_STROKES.concat(n))].sort((a,b)=>a-b).map(v=>`<option value="${v}"${v===n?' selected':''}>${v} strokes</option>`).join('')}</select>`:''}
-    ${on?`<span class="muted" style="font-size:13px;margin-left:auto">${capped?`${capped} player${capped===1?'':'s'} capped (↓)`:'nobody is capped'}</span>`:''}</div>`; }
-function wireDiffRule(t){ const c=$('dfOn'); if(!c||!t) return; const set=v=>{ t.hcpDiff=v; persist(); tournamentRounds(t).forEach(r=>{ const e=roundEvent(r); if(e) publishEvent(e); }); render(); toast(v?`Partner differential rule on — ${v} strokes`:'Partner differential rule off — everyone plays their own index'); };
-  c.onchange=()=>set(c.checked?10:0); const s=$('dfN'); if(s) s.onchange=()=>set(+s.value||10); }
 function effIndex(ev,p){ const raw=playerIndex(p); const t=ev&&ev.tournamentId?db.tournaments.find(x=>x.id===ev.tournamentId):null, cap=t?+t.hcpDiff||0:0;
   if(!cap||raw==null||!p.team) return {idx:raw,raw,capped:false,cap};
   const mates=evPlayers(ev).map(x=>x.p).filter(x=>x.team===p.team&&x.id!==p.id).map(playerIndex).filter(v=>v!=null); if(!mates.length) return {idx:raw,raw,capped:false,cap};
@@ -547,7 +530,6 @@ function gField(el,ev){
   const cols='grid-template-columns:minmax(0,1.5fr) 90px 64px 56px 70px 60px 90px 40px';
   el.innerHTML=`<div class="toolbar"><div class="actions">${t?`<button class="btn pri" id="gfImp">${I.down}Import field from ${esc(t.name)}</button>`:''}<button class="btn" id="gfAdd">${I.plus}Add player</button>${all.length>=2&&!needsTeams(ev)&&enabledGames().some(g=>g.tool)?`<button class="btn" id="gfDraw">Draw partners</button>`:''}${all.length&&canResetSetup(t,ev)?`<button class="btn" id="gfReset">Reset setup</button>`:''}</div>
     <span class="muted" style="margin-left:auto;font-size:13px">${all.length} players${BB||t?` · ${new Set(all.map(x=>x.p.team).filter(Boolean)).size} teams`:''}${noIdx?` · <span class="neg">${noIdx} without an index</span>`:''}</span></div>
-  ${all.length?diffRuleBar(t,ev):''}
   ${!t&&!all.length?'<div class="banner">Link this event to a tournament in Details to import its field, or add players one at a time.</div>':''}
   <div class="card" style="overflow:hidden">${all.length?`<div class="tw"><div class="t" style="min-width:860px"><div class="tr th" style="${cols}"><span>Player</span><span>Team</span><span class="r">Index</span><span class="r">CH</span><span>Tee</span><span>Flight</span><span>Group</span><span></span></div>
     ${rows.map(({p,grp})=>{ const h=hcpOf(ev,p,grp); return `<div class="tr num click" data-fp="${p.id}" style="${cols}"><div class="cell2"><b class="trunc">${esc(p.name)}</b>${p.memberId?'':'<small>Guest</small>'}</div><span class="muted">${p.team?'Team '+(/^T\d+$/.test(p.team)?p.team.slice(1):teamN.get(p.team)):'—'}</span><span class="r">${h.idx==null?'<span class="neg">—</span>':idxTxt(h.idx)}${h.capped?`<small class="muted" title="Capped from ${idxTxt(h.raw)}: the tournament’s ${h.cap}-stroke partner differential rule"> ↓${idxTxt(h.raw)}</small>`:''}</span><span class="r">${fmtH(h.ch,'course')}</span><span class="muted">${esc(p.tee||ev.defaultTee)}</span><span>${p.flight?`<span class="chip gold">${esc(p.flight)}</span>`:'<span class="muted">—</span>'}</span><span class="muted">${grp?esc(grp.code):'—'}</span><span class="ib">${I.edit}</span></div>`; }).join('')}</div></div>`
@@ -555,7 +537,7 @@ function gField(el,ev){
   ${all.length?`<div style="display:flex;justify-content:flex-end"><button class="btn pri" id="gfNext">Next: ${ev.gameId?'groups':'flights'} ${I.chev}</button></div>`:''}`;
   const imp=$('gfImp'); if(imp) imp.onclick=()=>importFieldToEvent(ev,t);
   const dr=$('gfDraw'); if(dr) dr.onclick=()=>drawPartners(ev);
-  const rs=$('gfReset'); if(rs) rs.onclick=()=>resetSetup(t,ev); wireDiffRule(t);
+  const rs=$('gfReset'); if(rs) rs.onclick=()=>resetSetup(t,ev);
   $('gfAdd').onclick=()=>editFieldPlayer(ev,null);
   const nx=$('gfNext'); if(nx) nx.onclick=()=>{ view.getab=ev.gameId?'groups':'flights'; render(); };   // a small group's game never has flights
   el.querySelectorAll('[data-fp]').forEach(r=>r.onclick=()=>editFieldPlayer(ev,all.find(x=>x.p.id===r.dataset.fp)));
@@ -837,7 +819,6 @@ function gTeams(el,ev){
       ${u.members.slice().sort((a,b)=>(idx(a)??99)-(idx(b)??99)).map(x=>`<div class="tr num tmp" data-tp="${x.p.id}" data-tpk="${esc(u.key)}" data-tpn="${esc(x.p.name)}" style="grid-template-columns:minmax(0,1fr) 54px;min-height:36px;font-size:13.5px"><span class="trunc"><span class="dh" aria-hidden="true">⋮⋮</span>${esc(x.p.name)}</span><span class="r muted">${idx(x)==null?'—':idxTxt(idx(x))}</span></div>`).join('')}</div>`; };
   el.innerHTML=`<div class="toolbar"><div class="actions"><button class="btn${U.solo.length||!U.multi.length?' pri':''}" id="tmBuild">${U.multi.length?(U.solo.length?'Build the rest':'Re-draw teams'):'Build teams'}</button><button class="btn" id="tmAdd">${I.plus}Team by hand</button>${canGroups?`<button class="btn" id="tmGroups">Teams = the groups</button>`:''}${U.multi.length?`<button class="btn" id="tmClear">Clear teams</button>`:''}</div>
     <span class="muted" style="margin-left:auto;font-size:13px">${U.multi.length?`${U.multi.length} team${U.multi.length===1?'':'s'}${full===U.multi.length?` of ${size}`:` · ${full} with all ${size}`} · ${all.length} players${U.solo.length?` · <span class="neg">${U.solo.length} not on a team</span>`:''}`:`${all.length} players make ${need} team${need===1?'':'s'} of ${size}`}</span></div>
-  ${diffRuleBar(t,ev)}
   ${off.length?`<div class="banner">${off.length} team${off.length===1?' is':'s are'} not ${size} players: ${esc(off.slice(0,8).map(u=>'Team '+u.n+' ('+u.members.length+')').join(', '))}${off.length>8?'…':''}. Tap a team to change who is on it.</div>`:''}
   ${U.multi.length?`<p class="muted tm-hint" style="font-size:13px;margin:0 2px">Drag a player onto another team to move them — you will be asked who takes their place. Tap a team to edit it.</p><div class="grid g3">${U.multi.map(card).join('')}</div>`:`<div class="card"><div class="empty"><b>No teams yet</b><span>Every player is on their own. Build the teams of ${size} in one go — one from each handicap tier, balanced, or drawn at random${F.count>1?', inside each flight':''} — or put them together by hand.${t?' The teams are the tournament’s: the same for every round, numbered on its Field tab.':''}</span></div></div>`}
   ${U.multi.length&&!U.solo.length?`<div class="card tm-tray none" data-tmtray="1"><b>Not on a team</b> <span class="muted">— drop here to take a player off their team</span></div>`:''}
@@ -849,7 +830,7 @@ function gTeams(el,ev){
   const tg=$('tmGroups'); if(tg) tg.onclick=()=>{ const gs=ev.groups.filter(g=>g.players.length); if(!confirm(`Make each of the ${gs.length} groups a team? Everyone in a group becomes one team${U.multi.length?', replacing the teams there now':''}.`)) return;
     writeTeams(ev,gs.map(g=>g.players.slice())); golfSave(ev); render(); toast(`${gs.length} teams — one per group`); };
   const tc=$('tmClear'); if(tc) tc.onclick=()=>{ if(!confirm('Clear every team? Each player goes back on their own.')) return; writeTeams(ev,all.map(x=>[x.p])); golfSave(ev); render(); toast('Teams cleared'); };
-  const drag=wireTeamDrag(el,ev); wireDiffRule(t);
+  const drag=wireTeamDrag(el,ev);
   el.querySelectorAll('[data-tm]').forEach(c=>c.onclick=()=>{ if(drag.just()) return; editEventTeam(ev,U.multi.find(u=>u.key===c.dataset.tm)); });
   el.querySelectorAll('[data-solo]').forEach(r=>r.onclick=()=>{ if(drag.just()) return; editEventTeam(ev,null,all.find(x=>x.p.id===r.dataset.solo)); });
 }
