@@ -169,6 +169,7 @@ python3 tests/test_points.py  # season points against the fake: the Golf Genius 
 python3 tests/test_site_server.py # the site server for an organization's own domain: the branded title / icons / Open Graph tags, /site-icon.png, Flagstick hosts untouched, the rewrite
 python3 tests/test_packages.py # the four packages and their sub-modules against the fake: a golf-only club's rail, Facility without billing (Online payments in place of Billing setup, only its facilities), a nonprofit on the old and the new row shape, the portal and the public booking page refusing, the normalizer
 python3 tests/test_allowance.py # spending allowances on a family account against the fake: acctPost's rules, the hub register, the editor and the Family card, a court fee outside the allowance, the holder's / child's / spouse's portals, the hub reading the portal's change, a station check and member_book refused past it
+python3 tests/test_rules.py    # the tee handicaps are figured from (Field step, event details, Tournament details → every player), the tee box challenge, scorecards with every tee's yardages, the rules sheet and the pairings sheet (PDF), the e-mail to the field against the fake
 python3 tests/test_teams.py    # the event builder: Field → Flights → Teams → Groups on a tournament round (one flight, the A-B-C-D snake, by hand, groups one team each, the hole-assignment board dragged with the mouse, the holes a shotgun uses, two flights) and on a Golf event of its own; stroke play has no Teams step
 git add -A && git commit && git push origin main  # Render deploys main to app.wcccmga.org
 ```
@@ -868,7 +869,7 @@ flight positions (lots matched by member id or name). **Results sheet (PDF)** = 
   be 4.25X11"): Print scorecards → Layout **Half sheet** (the default; `HALF_CSS` on top of `PRINT_CSS`): the page prints landscape, two cards of
   11 × 4¼ in with a dashed cut line across the middle, 0.22 / 0.28 in inside each half for the printer's margins; a team card with no other team in its
   group has no Marker line. Not built: a printed pairings / hole-assignment sheet, tee-time rows re-timed by dragging (a group dropped on another swaps
-  times; the last slot of a column takes the next time).
+  times; the last slot of a column takes the next time). (The pairings sheet came later the same day — see *The rules sheet* below.)
   **Reset setup** (the owner, Dec 9: "on the field page of a tournament or an event… reset the tournament and clear it out of any groups, etc. That way I
   can walk through with the pro on setting it up from scratch"): a **Reset setup** button on a tournament's Field tab (`#fReset`) and on an event's Field
   step (`#gfReset`; never on a small group's game), shown only when there is something to clear (`canResetSetup` / `setupState(t, ev)`), → `resetSetup(t, ev)`:
@@ -941,6 +942,41 @@ flight positions (lots matched by member id or name). **Results sheet (PDF)** = 
   scramble 3–6 (`engineFrom` clamps a team size to the game's `sizes`, so a 6-man scramble / shamble round was being cut to 4); a Golf event's own Flights
   step offers 2–6 players per group. Everything downstream already ran on the size — the round and event editors, Build teams, Build groups ("One team —
   6 players"), the team editor's six seats, the registration page's slots, the half-sheet scorecard (six player rows fit).
+
+- **The handicap tee, the tee box challenge, the rules sheet, the pairings sheet and the e-mail to the field** (the owner, Dec 9, 2026, on the Top 50 / Fall Bash with a
+  photo of its rule sheet: "we are picking 1 gold 3 red 3 white and two blue on each side. This wont affect the handicaps but it is in the rules so i should be able to see
+  all the tee boxes on the scorecard. we should select what tees are for handicaps for the tournament… create me a rules sheet similar to the misfits small groups rule sheet
+  to give to each player"; then a screenshot of the Field step, the event's Default tee on Blue and all 72 players still on White; then "the feature to email pairing and hole
+  assignments with the rules to the field"; and "the scorers signature has a line that is not needed because the scorecard box creates one anyways"). `tests/test_rules.py`.
+  **One tee for handicaps.** An event's Default tee was only what a NEW player got. Now `setHcpTee(ev, tee, t?)` (golf.js) writes the tee on every player of the event — on a
+  tournament every round's event (`hcpTeeEvents`) — plus `ev.defaultTee` and **`t.hcpTee`**, and returns the undo. Three ways in, one writer: the Field step's
+  **Handicaps from [White ▾] tees** (`#gfTee`; `hcpTeeOf(ev)` = the tee everyone is on, *Mixed* when they differ; the toast has Undo), the event's Details (*Tees for
+  handicaps*, `#geT`, the course's own tees through `teeNamesFor(evCourseIds(ev))`; it opens on the tee the players are on, not a stale default), and **Tournament details →
+  Tees for handicaps** (`#eHcpTee`). One player can still differ (tap them on the Field step). `buildRoundEvent` starts a new round on `t.hcpTee`. An event's Details also
+  writes the engine fields back onto its round now (`ROUND_KEYS`) — the Fall Bash's round still said best 1 while its event said best 2.
+  **The tee box challenge** — `t.teeMix = {per:'nine'|'round', tees:[{name, n}]}`, Tournament details → *Tee box challenge* typed in words (`parseTeeMix`: "1 gold 3 red 3
+  white and two blue", names matched to the course's tees) + *Counted* on each nine / over the round; refused unless it adds up to 9 (or 18). It changes no handicap. `teeMixOf`
+  / `teeMixText` / `teeMixPer`. **Scorecards**: Print scorecards → **Yardages** (`#pcY`: *Every tee box* — the default once there is a challenge — | *Only the tees handicaps
+  are figured from*); `printCardHTML(ev, pub, grp, teamKey, {tees:'all'})` prints a yardage row per challenge tee in the course's order ("Gold × 1 a nine"), the challenge in
+  the notes ("your choice of holes; strokes are from the White tees") and "Hcp from White" under each name. The rule over Scorer / Attest and the players' signature names is
+  gone (`.pc .sig span` has no border — the card's own line is enough).
+  **The rule sheet is sections** (`ruleBlocks(text)`, golf.js): a line in CAPITALS (or starting with `#`) is a heading, every other line a rule, and what stands before a rule's
+  first ": " is its name ("Hole #7 - Worst Drive"); a last heading with nothing under it is the sign-off. The Overview (`ruleBlocksHTML`, with the tee and challenge line and the
+  **Rules sheet (PDF)** button), the registration page (`li.rh`) and both outputs below read it.
+  **`rulesSheetPDF(t, {rules, pairings, ev, returnDoc})`** (rounds.js; the look of the small groups' game sheet): the band (organization, tournament, date · course), **Tournament
+  format** as a card of rows from `rulesFormatRows(t)` — read from each round's EVENT, one row per nine when the nines differ: "Team scramble — USGA recommended handicap
+  allowances." / "Team shamble — count the two lowest net scores using 50% handicap allowances." (the USGA wording only when the figure is the published default), a
+  **Handicaps** row naming the tee, the partner cap and no-pops when on —, **Tee box challenge** as tiles with the tee's colour (`TEE_INK`), the rule sheet's sections, the
+  sign-off, and a **Live scoring** strip at the foot (the link, a QR, "type the group ID printed on your scorecard"). *The allowance is on this sheet because the owner's own
+  rule sheet states it* — the exception to §5's no-allowance rule; payouts are still not on it. Pairings (`pairingList(ev)`): a card per group in starting order — the hole
+  (A / B when two share one) or the tee time, the team number and the group's ID in the navy bar, the players lowest index first, **names only** — two to four columns to fit a
+  page. Buttons: Overview and Rounds tab **Rules sheet (PDF)**; the Groups step **Rules sheet · Pairings sheet · E-mail pairings & rules**.
+  **`emailFieldDrawer(t, ev?)`**: who has an address is counted and those without are named; subject, opening lines, *Attach the rules sheet and the pairings as a PDF*,
+  **Preview**, **Send a test to me**, then **Send to N players** (a confirm). One message per player through `sendMail` four at a time — not the broadcast action, so each
+  carries the attachment on any sender and its own top block (`fieldMailHTML(t, ev, member)`: *Your start* — course · hole · shotgun time, the team and partners, the group's
+  live-scoring ID), then the format, the challenge, the rules and every group's hole; the button opens that group's scoring page. Logged as a notice (`ntSaveRow`, audience
+  "<tournament> — the field") so it shows on the Communications hub; **no per-recipient delivery tracking** (that rides the broadcast action). Not built: a text-message version,
+  a "tee played" row on the card for checking the challenge, the challenge on the phones' scoring page or the registration page, a rules image for BAND.
 
 ### Calcutta (`calccore.js`, `calcutta.js`, `payouts.js`)
 Sub-tabs: Lots · Bidders · Buyers & shares · Money · Results · Payouts · Setup.
@@ -1659,7 +1695,7 @@ groups, printed scorecards — the printed cards include a live-scoring QR that 
   never F&B spend toward a minimum and the GL export credits it to `gl.tips` Tips payable, not revenue), and the ticket closes. A tip
   over $20 that is more than the payment itself asks "is that what is written on the slip?" before it posts. `shiftStats` counts a slip as a sale.
   Tips by server (`payments[].tip` × `server_id`) are what a payroll feature will read — the owner: "we can build that later".
-- No payout or handicap-allowance details on player handouts.
+- No payout or handicap-allowance details on player handouts. (One exception, the owner's own: a tournament's rules sheet states the allowance, as his printed rule sheet does.)
 
 ## 6. Status / history
 

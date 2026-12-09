@@ -295,7 +295,7 @@ function gCourses(el){
 function editEvent(ev){
   const g=golfData(), ts=seasonTournaments(Y());
   openDrawer({kicker:'Golf · Scoring event',title:ev?'Event details':'New scoring event',saveLabel:ev?'Save':'Create event',
-    body:field('Name','geN',ev?.name||'',{ph:'e.g. Member-Member · Saturday'})+pair(field('Date','geD',ev?.date||'',{type:'date'}),field('Default tee','geT',ev?.defaultTee||'White',{type:'select',options:['Gold','Blue','White','Red','Green']}))+
+    body:field('Name','geN',ev?.name||'',{ph:'e.g. Member-Member · Saturday'})+pair(field('Date','geD',ev?.date||'',{type:'date'}),field('Tees for handicaps','geT',ev?(hcpTeeOf(ev)||ev.defaultTee||'White'):'White',{type:'select',options:teeNamesFor(ev?evCourseIds(ev):[homeCourseId()],ev?(hcpTeeOf(ev)||ev.defaultTee):'White')}))+
       `<div class="fld"><span class="lbl">Game</span><select class="inp" id="geF">${gameOptions(ev?(ev.game||catalogOf(ev).id):'stroke')}</select></div>
        <div id="geTeamRow" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px">${field('Team size','geTS',ev?.teamSize||2,{type:'select',options:[2,3,4,5,6].map(n=>[n,n+' players'])})}${field('Balls that count','geCnt',ev?.count||1,{type:'select',options:[1,2,3,4,5].map(n=>[n,'Best '+n])})}</div>
        <div id="geSplit" style="display:${(ev?.format)==='split'?'grid':'none'};grid-template-columns:repeat(2,minmax(0,1fr));gap:12px">${field('Front nine (1–9)','geFr',ev?.front||'scramble',{type:'select',options:TEAM_FORMATS.map(f=>[f,FORMAT_LABEL[f]])})}${field('Back nine (10–18)','geBk',ev?.back||'shamble',{type:'select',options:TEAM_FORMATS.map(f=>[f,FORMAT_LABEL[f]])})}</div>
@@ -332,7 +332,10 @@ function editEvent(ev){
       const C=catalogById(fv('geF'))||catalogById('stroke'), E=engineFrom(C,+fv('geTS'),+fv('geCnt')); if(E.format==='split'&&!splitCounts(fv('geFr'),fv('geBk')).length) E.count=1; if(E.format==='split'&&fv('geFr')===fv('geBk')){ toast('Front and back use the same format — pick it as the game instead'); return false; }
       if(E.format==='split') E.teamSize=+fv('geTS')||2;
       const data=Object.assign({name,date:fv('geD'),defaultTee:fv('geT'),slug,tournamentId:fv('geTour'),front:fv('geFr'),back:fv('geBk'),scoring:fv('geSc'),allow:clone($('dBody')._allow||{})},E,{noPar3:$('geNP3').checked,points:clone($('dBody')._pts||{})});
+      const tee0=ev?(hcpTeeOf(ev)||ev.defaultTee||'White'):null;
       if(ev) Object.assign(ev,data); else { const e=Object.assign({id:uid(),status:'live',groups:[],pool:[],flights:{count:0,names:[]},createdAt:new Date().toISOString()},data); g.events.push(e); view.geid=e.id; view.getab='field'; ev=e; }
+      if(tee0!=null&&data.defaultTee!==tee0) setHcpTee(ev,data.defaultTee);   // the tee is the whole field's, not just the next player's
+      { const tt=evTourney(ev), rr=tt&&ev.roundId?(tt.rounds||[]).find(x=>x.id===ev.roundId):null; if(rr&&typeof ROUND_KEYS!=='undefined') ROUND_KEYS.forEach(k=>{ if(ev[k]!==undefined) rr[k]=clone(ev[k]); }); }   // a round edited on its event: the round reads the same (the Rounds tab, the registration page, the rules sheet)
       golfSave(ev); toast('Saved'); return undefined; },
     del:ev?()=>{ const game=ev.gameId&&typeof gamesData==='function'?gamesData().find(x=>x.id===ev.gameId):null, tt=ev.tournamentId?db.tournaments.find(x=>x.id===ev.tournamentId):null, rnd=tt&&ev.roundId?(tt.rounds||[]).find(x=>x.id===ev.roundId):null;
       const what=game?`This is ${game.name||'a game'}’s scoring event — deleting it deletes the game and its money record too.`:rnd?`This is a round of ${tt.name} — deleting it removes that round from the tournament too.`:'Its groups and scores are removed.';
@@ -530,10 +533,11 @@ function gField(el,ev){
   const t=db.tournaments.find(x=>x.id===ev.tournamentId), all=evPlayers(ev), BB=evTeam(ev);
   const teamN=new Map(); all.forEach(({p})=>{ if(p.team&&!teamN.has(p.team)) teamN.set(p.team,teamN.size+1); });
   const rows=all.slice().sort((a,b)=>(a.p.flight||'~').localeCompare(b.p.flight||'~')||((a.p.team&&teamN.get(a.p.team))||999)-((b.p.team&&teamN.get(b.p.team))||999)||a.p.name.localeCompare(b.p.name));
-  const noIdx=all.filter(x=>hcpOf(ev,x.p,x.grp).idx==null).length;
+  const noIdx=all.filter(x=>hcpOf(ev,x.p,x.grp).idx==null).length, hTee=hcpTeeOf(ev);
   const cols='grid-template-columns:minmax(0,1.5fr) 90px 64px 56px 70px 60px 90px 40px';
   el.innerHTML=`<div class="toolbar"><div class="actions">${t?`<button class="btn pri" id="gfImp">${I.down}Import field from ${esc(t.name)}</button>`:''}<button class="btn" id="gfAdd">${I.plus}Add player</button>${all.length>=2&&!needsTeams(ev)&&enabledGames().some(g=>g.tool)?`<button class="btn" id="gfDraw">Draw partners</button>`:''}${all.length&&canResetSetup(t,ev)?`<button class="btn" id="gfReset">Reset setup</button>`:''}</div>
-    <span class="muted" style="margin-left:auto;font-size:13px">${all.length} players${BB||t?` · ${new Set(all.map(x=>x.p.team).filter(Boolean)).size} teams`:''}${noIdx?` · <span class="neg">${noIdx} without an index</span>`:''}</span></div>
+    <div class="hcpt-w">${all.length?`<label class="hcpt" title="Every player’s course handicap is figured from this tee${t&&tournamentRounds(t).length>1?', in every round':''}. One player can differ — tap them.">Handicaps from <select class="inp" id="gfTee" aria-label="Tees for handicaps">${hTee?'':'<option value="" selected>Mixed</option>'}${teeNamesFor(evCourseIds(ev),hTee).map(x=>`<option${x===hTee?' selected':''}>${esc(x)}</option>`).join('')}</select> tees</label>`:''}
+    <span class="muted" style="font-size:13px">${all.length} players${BB||t?` · ${new Set(all.map(x=>x.p.team).filter(Boolean)).size} teams`:''}${noIdx?` · <span class="neg">${noIdx} without an index</span>`:''}</span></div></div>
   ${!t&&!all.length?'<div class="banner">Link this event to a tournament in Details to import its field, or add players one at a time.</div>':''}
   <div class="card" style="overflow:hidden">${all.length?`<div class="tw"><div class="t" style="min-width:860px"><div class="tr th" style="${cols}"><span>Player</span><span>Team</span><span class="r">Index</span><span class="r">CH</span><span>Tee</span><span>Flight</span><span>Group</span><span></span></div>
     ${rows.map(({p,grp})=>{ const h=hcpOf(ev,p,grp); return `<div class="tr num click" data-fp="${p.id}" style="${cols}"><div class="cell2"><b class="trunc">${esc(p.name)}</b>${p.memberId?'':'<small>Guest</small>'}</div><span class="muted">${p.team?'Team '+(/^T\d+$/.test(p.team)?p.team.slice(1):teamN.get(p.team)):'—'}</span><span class="r">${h.idx==null?'<span class="neg">—</span>':idxTxt(h.idx)}${h.capped?`<small class="muted" title="Capped from ${idxTxt(h.raw)}: the tournament’s ${h.cap}-stroke partner differential rule"> ↓${idxTxt(h.raw)}</small>`:''}</span><span class="r">${fmtH(h.ch,'course')}</span><span class="muted">${esc(p.tee||ev.defaultTee)}</span><span>${p.flight?`<span class="chip gold">${esc(p.flight)}</span>`:'<span class="muted">—</span>'}</span><span class="muted">${grp?esc(grp.code):'—'}</span><span class="ib">${I.edit}</span></div>`; }).join('')}</div></div>`
@@ -542,6 +546,7 @@ function gField(el,ev){
   const imp=$('gfImp'); if(imp) imp.onclick=()=>importFieldToEvent(ev,t);
   const dr=$('gfDraw'); if(dr) dr.onclick=()=>drawPartners(ev);
   const rs=$('gfReset'); if(rs) rs.onclick=()=>resetSetup(t,ev);
+  const ht=$('gfTee'); if(ht) ht.onchange=()=>{ const v=ht.value; if(!v) return; const n=hcpTeeEvents(ev).length, undo=setHcpTee(ev,v); render(); toast(`Handicaps now from the ${v} tees — ${all.length} players${n>1?', every round':''}`,undo); };
   $('gfAdd').onclick=()=>editFieldPlayer(ev,null);
   const nx=$('gfNext'); if(nx) nx.onclick=()=>{ view.getab=ev.gameId?'groups':'flights'; render(); };   // a small group's game never has flights
   el.querySelectorAll('[data-fp]').forEach(r=>r.onclick=()=>editFieldPlayer(ev,all.find(x=>x.p.id===r.dataset.fp)));
@@ -703,6 +708,32 @@ function gFlightsT(el,ev,t,all){
 /* ---------- the steps of an event: Field → Flights → Teams (team formats) → Groups ---------- */
 const needsTeams=ev=>!ev.gameId&&evTeam(ev)&&teamSizeOf(ev)>=2;
 const evTourney=ev=>ev&&ev.tournamentId?(db.tournaments.find(x=>x.id===ev.tournamentId)||null):null;
+/* ---- The tees handicaps are figured from: ONE choice for the whole event — on a tournament, for every round (the owner, Dec 9:
+   "we should select what tees are for handicaps for the tournament"). The event's Default tee used to be only what a NEW player
+   got, so changing it left the 72 already in the field where they were. One player can still differ: tap them on the Field step. */
+function evCourseIds(ev){ const t=evTourney(ev), F=ev.flights||{}, ids=new Set(ev.groups.map(g=>g.course)); Object.values(F.courseOf||{}).forEach(x=>ids.add(x)); if(F.courses&&F.courses!=='split') ids.add(F.courses); if(!ids.size) ids.add(ev.defaultCourse||(t&&t.course)||homeCourseId()); return [...ids].filter(Boolean); }
+function teeNamesFor(ids,keep){ const out=[]; (ids||[]).forEach(id=>{ const c=courseById(id); ((c&&c.tees)||[]).forEach(tt=>{ if(!out.includes(tt.name)) out.push(tt.name); }); }); if(!out.length) out.push('White'); if(keep&&!out.includes(keep)) out.push(keep); return out; }
+function hcpTeeOf(ev){ const s=[...new Set(evPlayers(ev).map(x=>x.p.tee||ev.defaultTee||'White'))]; return s.length===1?s[0]:s.length?'':(ev.defaultTee||'White'); }   // '' = the players are on different tees
+function hcpTeeEvents(ev,t){ t=t||evTourney(ev); const evs=t&&typeof tournamentRounds==='function'?tournamentRounds(t).map(roundEvent).filter(Boolean):[]; if(ev&&!evs.includes(ev)) evs.push(ev); return evs; }
+function setHcpTee(ev,tee,t){ t=t||evTourney(ev); const evs=hcpTeeEvents(ev,t), was=evs.map(e=>({e,d:e.defaultTee,ps:evPlayers(e).map(x=>[x.p,x.p.tee])})), had=t&&('hcpTee' in t), tWas=t?t.hcpTee:null;
+  evs.forEach(e=>{ e.defaultTee=tee; evPlayers(e).forEach(x=>{ x.p.tee=tee; }); }); if(t) t.hcpTee=tee; evs.forEach(e=>golfSave(e)); if(!evs.length) persist();
+  return ()=>{ was.forEach(w=>{ w.e.defaultTee=w.d; w.ps.forEach(([p,v])=>{ if(v===undefined) delete p.tee; else p.tee=v; }); }); if(t){ if(had) t.hcpTee=tWas; else delete t.hcpTee; } was.forEach(w=>golfSave(w.e)); if(!was.length) persist(); render(); }; }
+/* ---- The tee box challenge: so many holes from each tee box, on each nine or over the round ("1 gold 3 red 3 white and two blue on each
+   side"). It changes no handicap — it is a rule: the rules sheet prints it and the scorecards then carry every tee's yardages.
+   t.teeMix = {per:'nine'|'round', tees:[{name,n}]} */
+const TEE_WORDS={one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10};
+function parseTeeMix(s,courseIds){ const names=teeNamesFor(courseIds||[]), out=[], re=/(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s*[x×]?\s*([a-z][a-z\/]*)/gi; let m;
+  while((m=re.exec(String(s||'')))){ const n=+m[1]||TEE_WORDS[m[1].toLowerCase()]||0, raw=m[2]; if(!n||/^(tees?|holes?|per|each|on|and)$/i.test(raw)) continue; const hit=names.find(x=>x.toLowerCase()===raw.toLowerCase()), name=hit||raw.charAt(0).toUpperCase()+raw.slice(1).toLowerCase(); const ex=out.find(x=>x.name===name); if(ex) ex.n+=n; else out.push({name,n}); }
+  return out; }
+function teeMixOf(t){ const m=t&&t.teeMix; return m&&Array.isArray(m.tees)&&m.tees.length?m:null; }
+function teeMixText(m,sep){ return m?m.tees.map(x=>x.n+' '+x.name).join(sep||', '):''; }
+const teeMixPer=m=>m&&m.per==='round'?'over the round':'on each nine';
+/* ---- The rule sheet typed in Tournament details, read as sections: a line in capitals (or starting with #) is a heading, every other
+   line a rule; "Hole #7 - Worst Drive: Use the team's worst drive…" keeps what is before the colon as the rule's name. */
+function ruleIsHead(l){ return /^#\s*\S/.test(l)||(/[A-Z]{3}/.test(l)&&!/[a-z]/.test(l)&&l.length<=64); }
+function ruleBlocks(text){ const out=[]; let cur=null; String(text||'').split('\n').map(x=>x.trim()).filter(Boolean).forEach(l=>{ if(ruleIsHead(l)){ cur={h:l.replace(/^#\s*/,''),items:[]}; out.push(cur); return; } if(!cur){ cur={h:'',items:[]}; out.push(cur); }
+    const body=l.replace(/^[-•*]\s*/,''), m=body.match(/^(.{2,60}?):\s+(\S.*)$/); cur.items.push(m?{label:m[1],text:m[2]}:{label:'',text:body}); }); return out; }
+function ruleBlocksHTML(text){ return ruleBlocks(text).map(b=>`${b.h?`<div class="lbl" style="margin-top:8px">${esc(b.h)}</div>`:''}${b.items.length?`<ul style="margin:4px 0 0;padding-left:20px">${b.items.map(i=>`<li>${i.label?`<b>${esc(i.label)}:</b> `:''}${esc(i.text)}</li>`).join('')}</ul>`:''}`).join(''); }
 function evSteps(ev){ const s=ev.gameId?[['field','Players'],['groups','Groups']]:[['field','Field'],['flights','Flights']].concat(needsTeams(ev)?[['teams','Teams']]:[],[['groups','Groups']]);
   return s.map(([k,l],i)=>[k,(i+1)+' · '+l]).concat([['board','Leaderboard']]); }
 /* where the set-up stands: the first step that still needs doing */
@@ -1016,7 +1047,7 @@ function gGroups(el,ev){
   if(SSW&&(SSW.ev!==ev.id||!sheet||!ev.groups.length)) SSW=null; const swap=SSW, unitW=teamsReady?'team':'player';
   const buildLbl=ev.groups.length?'Rebuild groups':teamsReady?'Build groups from the teams':'Build groups';
   const holeSel=g=>`<select class="inp tsel" data-ggh="${g.id}" aria-label="Starting hole for group ${esc(g.code)}">${Array.from({length:18},(_,i)=>`<option value="${i+1}"${(+g.startHole||1)===i+1?' selected':''}>Hole ${i+1}</option>`).join('')}</select>`;
-  el.innerHTML=`<div class="toolbar"><div class="actions"><button class="btn${ev.groups.length&&!pool.length&&!split.length?'':' pri'}" id="ggBuild"${n?'':' disabled'}>${buildLbl}</button><button class="btn" id="ggAdd">${I.plus}Add group</button>${sheet&&ev.groups.length?`<button class="btn${swap?' pri':''}" id="ggSwap">${swap?'Done swapping':'Swap'}</button>`:''}${ev.groups.length?`<button class="btn" id="ggPrint">Print scorecards</button>`:''}</div>
+  el.innerHTML=`<div class="toolbar"><div class="actions"><button class="btn${ev.groups.length&&!pool.length&&!split.length?'':' pri'}" id="ggBuild"${n?'':' disabled'}>${buildLbl}</button><button class="btn" id="ggAdd">${I.plus}Add group</button>${sheet&&ev.groups.length?`<button class="btn${swap?' pri':''}" id="ggSwap">${swap?'Done swapping':'Swap'}</button>`:''}${ev.groups.length?`<button class="btn" id="ggPrint">Print scorecards</button>`:''}${evTourney(ev)&&typeof rulesSheetPDF==='function'?`<button class="btn" id="ggRules">Rules sheet</button>${ev.groups.length?`<button class="btn" id="ggPair">Pairings sheet</button><button class="btn" id="ggMail">E-mail pairings & rules</button>`:''}`:''}</div>
     ${n?`<div class="seg" style="margin-left:auto">${[['list','List'],['sheet',sheetName]].map(([k,l])=>`<button class="${(sheet?'sheet':'list')===k?'on':''}" data-ggv="${k}">${l}</button>`).join('')}</div>`:''}</div>
   ${TM&&!U.multi.length&&n?`<div class="banner" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><span style="flex:1 1 280px">The teams are not set yet, so groups would only be players in order. Set the teams first and each group is built from whole teams.</span><button class="btn sm pri" id="ggTeams">Set the teams</button></div>`:''}
   ${split.length?`<div class="banner">${split.length} team${split.length===1?' is':'s are'} split across groups (${esc(split.slice(0,6).map(u=>'Team '+u.n).join(', '))}${split.length>6?'…':''}). Put each team back together${sheet?' — drag it onto its group':''}, or rebuild the groups.</div>`:''}
@@ -1028,6 +1059,8 @@ function gGroups(el,ev){
    :`<div class="empty"><b>No groups yet</b><span>${teamsReady?`The ${U.multi.length} teams are set. Build the groups from them — each team plays together${F.count>1?', inside its flight':''} — then put them on their holes.`:F.count>1?'Build the groups from the flights — groups stay inside each flight.':'Build the groups from the field, or add them by hand.'}</span></div>`}</div>`}`;
   $('ggAdd').onclick=()=>editGroup(ev,null); $('ggBuild').onclick=()=>buildGroups(ev);
   const pr=$('ggPrint'); if(pr) pr.onclick=()=>printScorecards(ev);
+  const rl=$('ggRules'); if(rl) rl.onclick=()=>rulesSheetPDF(evTourney(ev));
+  { const a=$('ggPair'); if(a) a.onclick=()=>rulesSheetPDF(evTourney(ev),{rules:false,pairings:true,ev}); const b=$('ggMail'); if(b) b.onclick=()=>emailFieldDrawer(evTourney(ev),ev); }
   const gt=$('ggTeams'); if(gt) gt.onclick=()=>{ view.getab='teams'; render(); };
   el.querySelectorAll('[data-ggv]').forEach(b=>b.onclick=()=>{ view.ggv=b.dataset.ggv; render(); });
   el.querySelectorAll('[data-gg]').forEach(r=>r.onclick=()=>editGroup(ev,ev.groups.find(g=>g.id===r.dataset.gg)));
@@ -1186,7 +1219,7 @@ try{ CREST_IMG.src=CREST_URL; }catch(_){}
 function crestSrc(){ const bl=typeof brandLogo==='function'?brandLogo():null; if(bl) return bl; if(CREST_DATA) return CREST_DATA;
   try{ if(CREST_IMG.complete&&CREST_IMG.naturalWidth){ const c=document.createElement('canvas'); c.width=CREST_IMG.naturalWidth; c.height=CREST_IMG.naturalHeight; c.getContext('2d').drawImage(CREST_IMG,0,0); CREST_DATA=c.toDataURL('image/png'); return CREST_DATA; } }catch(_){}
   return CREST_URL; }
-function printCardHTML(ev,pub,grp,teamKeyOnly){
+function printCardHTML(ev,pub,grp,teamKeyOnly,opt){ opt=opt||{};
   const pg0=pub.groups.find(x=>x.id===grp.id), c=pub.courses[grp.course]; if(!pg0||!c) return '';
   const allTeams=isTeamEvent(pub)?groupTeams(pg0):[], mine=teamKeyOnly?allTeams.find(t=>t.key===teamKeyOnly):null;
   const pg=mine?{...pg0,players:mine.members}:pg0, markers=mine?allTeams.filter(t=>t!==mine):[];
@@ -1194,7 +1227,9 @@ function printCardHTML(ev,pub,grp,teamKeyOnly){
   const ixOf=new Map(grp.players.map(p=>[p.id,playerIndex(p)])), byH=ps=>ps.slice().sort((a,b)=>(ixOf.get(a.id)??99)-(ixOf.get(b.id)??99)||a.name.localeCompare(b.name));
   const TEAM=isTeamEvent(pub)||isMatchEvent(pub)&&teamSizeOf(pub)>=2, net=pub.scoring==='net', start=+grp.startHole||1, split=pub.format==='split';
   const hc=p=>c.hcp[p.set||'M']||c.hcp.M;
-  const tees=[...new Set(pg.players.map(p=>p.tee))].filter(t=>c.tees&&c.tees[t]);
+  /* yardage rows: the tees the players are on, or every tee box — the tee box challenge has a team play from all of them, while handicaps stay on one tee */
+  const mix=teeMixOf(evTourney(ev)), allT=opt.tees==='all', cTees=Object.keys(c.tees||{}).filter(n=>c.tees[n]), mixN=n=>{ const x=mix&&mix.tees.find(y=>y.name.toLowerCase()===n.toLowerCase()); return x?x.n:0; };
+  const mTees=mix?cTees.filter(mixN):[], tees=allT?(mTees.length?mTees:cTees):[...new Set(pg.players.map(p=>p.tee))].filter(t=>c.tees&&c.tees[t]);
   const holes=Array.from({length:18},(_,i)=>i+1), scr=h=>(FORMATS[holeFormat(pub,h)]||{}).entry==='team';
   const cells=(fn,cls='')=>holes.slice(0,9).map(h=>`<td class="${cls}${h===start?' st':''}${typeof cls==='function'?'':''}">${fn(h)}</td>`).join('')+`<td class="sum">${fn('out')}</td>`+holes.slice(9).map(h=>`<td class="${cls}${h===start?' st':''}">${fn(h)}</td>`).join('')+`<td class="sum">${fn('in')}</td><td class="sum">${fn('tot')}</td>`;
   const cellsX=fn=>holes.slice(0,9).map(h=>fn(h,h===start)).join('')+'<td class="sum"></td>'+holes.slice(9).map(h=>fn(h,h===start)).join('')+'<td class="sum"></td><td class="sum"></td>';
@@ -1204,7 +1239,7 @@ function printCardHTML(ev,pub,grp,teamKeyOnly){
   const plPH=p=>plFmt?segPH(pub,p,plFmt):null;
   const anyW=pg.players.some(p=>p.set==='W');
   const dots=k=>k>0?'<i></i>'.repeat(Math.min(k,2)):k<0?'<i class="plus">+</i>':'';
-  const pRow=p=>`<tr class="pr"><th><b>${esc(p.name)}</b><span>${esc(p.tee)}${p.flight?' · Flight '+esc(p.flight):''}</span></th>${cellsX((h,st)=>{ if(scr(h)) return `<td class="x${st?' st':''}"></td>`;
+  const pRow=p=>`<tr class="pr"><th><b>${esc(p.name)}</b><span>${allT&&net?'Hcp from ':''}${esc(p.tee)}${p.flight?' · Flight '+esc(p.flight):''}</span></th>${cellsX((h,st)=>{ if(scr(h)) return `<td class="x${st?' st':''}"></td>`;
       const f=holeFormat(pub,h), ph=segPH(pub,p,f); return `<td class="${st?'st':''}">${typeof ph==='number'?dots(strokesAt(pub,c,p.set,h,ph)):''}</td>`; })}<td class="sum hc">${phTxt(plPH(p))}</td><td class="sum"></td></tr>`;
   const teams=TEAM?groupTeams(pg):[];
   const oneBallFmt=eventFormats(pub).find(f=>(FORMATS[f]||{}).entry==='team');
@@ -1222,13 +1257,13 @@ function printCardHTML(ev,pub,grp,teamKeyOnly){
   <table>
     ${fmtRow}
     <tr class="hd"><th>Hole</th>${cells(h=>typeof h==='number'?h:h==='out'?'Out':h==='in'?'In':'Tot')}<td class="sum">Hcp</td><td class="sum">Net</td></tr>
-    ${tees.map(t=>`<tr class="yd"><th>${esc(t)}</th>${cells(h=>typeof h==='number'?c.tees[t][h-1]:sumP(c.tees[t],h))}<td class="sum"></td><td class="sum"></td></tr>`).join('')}
+    ${tees.map(t=>`<tr class="yd"><th>${esc(t)}${allT&&mixN(t)?` <em>× ${mixN(t)}${mix.per==='round'?'':' a nine'}</em>`:''}</th>${cells(h=>typeof h==='number'?c.tees[t][h-1]:sumP(c.tees[t],h))}<td class="sum"></td><td class="sum"></td></tr>`).join('')}
     <tr class="pa"><th>Par</th>${cells(h=>typeof h==='number'?(anyW&&c.par.W[h-1]!==c.par.M[h-1]?c.par.M[h-1]+'/'+c.par.W[h-1]:c.par.M[h-1]):sumP(c.par.M,h))}<td class="sum"></td><td class="sum"></td></tr>
     <tr class="si"><th>Handicap</th>${cells(h=>typeof h==='number'?c.hcp.M[h-1]:'')}<td class="sum"></td><td class="sum"></td></tr>
     ${TEAM&&!isMatchEvent(pub)?teams.map((t,i)=>byH(t.members).map(pRow).join('')+tRow(t,i)).join(''):byH(pg.players).map(pRow).join('')}
     ${anyW?`<tr class="si"><th>Women’s hcp</th>${cells(h=>typeof h==='number'?c.hcp.W[h-1]:'')}<td class="sum"></td><td class="sum"></td></tr>`:''}
   </table>
-  <footer><div class="notes"><span><i></i> Stroke received${pg.players.some(p=>typeof p.ph==='number'&&p.ph<0)?' · <i class="plus">+</i> stroke given back':''}${oneBallFmt?' · <b class="xk"></b> team-score hole — one score per team':''} · <b class="stk">▌</b> first hole${net?` · Allowances: ${esc(allowTxt)}`:''}</span>
+  <footer><div class="notes"><span><i></i> Stroke received${pg.players.some(p=>typeof p.ph==='number'&&p.ph<0)?' · <i class="plus">+</i> stroke given back':''}${oneBallFmt?' · <b class="xk"></b> team-score hole — one score per team':''} · <b class="stk">▌</b> first hole${net?` · Allowances: ${esc(allowTxt)}`:''}${allT&&mix?` · <b class="mx">Tee boxes ${esc(teeMixPer(mix))}: ${esc(teeMixText(mix,' · '))}</b> — your choice of holes${net&&pg.players[0]?'; strokes are from the '+esc(pg.players[0].tee)+' tees':''}`:''}</span>
       <div class="sig">${mine?byH(mine.members).map(p=>`<span>${esc(p.name)}</span>`).join('')+'<span>Marker</span>':'<span>Scorer</span><span>Attest</span>'}</div></div>
     <div class="qr"><div class="qrc" data-qr="${esc(groupLink(ev,grp))}"></div><div><b>Live scoring</b><span>Scan with your phone camera — opens group ${esc(grp.code)} ready to score.</span></div></div></footer>
 </section>`;
@@ -1260,6 +1295,7 @@ const PRINT_CSS=`
 .pc tr.hd th,.pc tr.hd td{background:#0F2A38;color:#fff;font-weight:700;height:15px}
 .pc tr.hd td.sum{background:#1F3F55}
 .pc tr.yd td,.pc tr.yd th{height:13px;font-size:8px;color:#56626A}
+.pc tr.yd th em{font-style:normal;font-weight:800;color:#8C6A1F;margin-left:3px}.pc .notes .mx{color:#0F2A38}
 .pc tr.pa td,.pc tr.pa th{height:14px;font-weight:700;background:#E8EDF0}
 .pc tr.si td,.pc tr.si th{height:12px;font-size:7.5px;color:#56626A}
 .pc tr.pr th{height:31px;line-height:1.15}
@@ -1284,7 +1320,7 @@ const PRINT_CSS=`
 .pc .notes i{display:inline-block;width:5px;height:5px;border-radius:50%;background:#14222B;vertical-align:1px}
 .pc .notes i.plus{background:none;font-style:normal;font-weight:800;color:#14222B;width:auto;height:auto}
 .pc .notes .stk{color:#C7A13A}
-.pc .sig{display:flex;gap:18px}.pc .sig span{flex:1;border-top:1px solid #14222B;padding-top:2px;font-size:8px;margin-top:14px}
+.pc .sig{display:flex;gap:18px}.pc .sig span{flex:1;padding-top:2px;font-size:8px;margin-top:14px}
 .pc .qr{display:flex;align-items:center;gap:7px;width:2.1in}
 .pc .qrc{width:.78in;height:.78in;flex-shrink:0}.pc .qrc svg,.pc .qrc img{width:100%;height:100%;display:block}
 .pc .qr b{display:block;font-size:9.5px;color:#0F2A38}.pc .qr span{font-size:7.5px;color:#56626A;line-height:1.25;display:block}
@@ -1316,17 +1352,18 @@ function printScorecards(ev){
   openDrawer({kicker:ev.name,title:'Print scorecards',saveLabel:'Open print preview',
     body:`<p style="margin:0">Tournament cards with the event, flight, tee time or starting hole and group ID up top; each player’s playing handicap with dots on the holes they get strokes${ev.format==='bestball'?'; a blank best-ball line per team':''}; and a QR code that opens live scoring with that group already joined.</p>`+
       (evTeam(ev)?field('Cards','pcU','team',{type:'select',options:[['team','One per team — teams swap cards and keep each other’s score'],['group','One per group']],hint:'Team cards print in group order, two to a page.'}):'')+
+      field('Yardages','pcY',teeMixOf(evTourney(ev))?'all':'played',{type:'select',options:[['all',teeMixOf(evTourney(ev))?'Every tee box in the tee box challenge ('+teeMixText(teeMixOf(evTourney(ev)))+')':'Every tee box on the course'],['played','Only the tees handicaps are figured from']]})+
       field('Layout','pcL','half',{type:'select',options:[['half','Half sheet — 11 × 4¼ in, two to a letter page, cut across the middle'],['two','Two cards per upright letter page'],['one','One large card per page']],hint:'The half sheet prints sideways (landscape) with a cut line across the middle of the page.'})+
       (flights.length?field('Groups','pcF','',{type:'select',options:[['','All '+ev.groups.length+' groups']].concat(flights.map(f=>[f,'Flight '+f+' only']))}):'')+
       field('Order','pcO','hole',{type:'select',options:[['hole','By course and starting hole'],['flight','By flight'],['code','By group ID']]})+
       `<p class="hint">Printing uses your browser’s print dialog — choose “Save as PDF” to send it to the pro shop. The QR codes point to ${esc(scoringLink(ev).replace(/^https?:\/\//,''))}.</p>`,
     save:()=>{
-      const fsel=$('pcF')?fv('pcF'):'', order=fv('pcO'), layout=fv('pcL'), pub=publicEvent(ev);
+      const fsel=$('pcF')?fv('pcF'):'', order=fv('pcO'), layout=fv('pcL'), pub=publicEvent(ev), copt={tees:fv('pcY')};
       let gs=ev.groups.filter(g=>!fsel||g.players.some(p=>p.flight===fsel));
       gs=gs.slice().sort(order==='code'?(a,b)=>a.code.localeCompare(b.code):order==='flight'?(a,b)=>((a.players[0]||{}).flight||'~').localeCompare((b.players[0]||{}).flight||'~')||(a.course+a.startHole).localeCompare(b.course+b.startHole,undefined,{numeric:true}):(a,b)=>a.course.localeCompare(b.course)||(+a.startHole-+b.startHole)||a.label.localeCompare(b.label));
       const base=SITE_BASE;
       const team=isTeamEvent(pub)&&fv('pcU')!=='group';
-      const cards=gs.flatMap(g=>{ const pg=pub.groups.find(x=>x.id===g.id); return team&&pg?groupTeams(pg).map(t=>printCardHTML(ev,pub,g,t.key)):[printCardHTML(ev,pub,g)]; });
+      const cards=gs.flatMap(g=>{ const pg=pub.groups.find(x=>x.id===g.id); return team&&pg?groupTeams(pg).map(t=>printCardHTML(ev,pub,g,t.key,copt)):[printCardHTML(ev,pub,g,null,copt)]; });
       const html=(`<!doctype html><html><head><meta charset="utf-8"><base href="${base}"><title>${esc(ev.name)} · Scorecards</title>
         <style>${PRINT_CSS}${layout==='half'?HALF_CSS:''}</style></head>
         <body><div class="bar"><button onclick="print()">Print</button><span id="st">Preparing ${cards.length} cards…</span></div><div class="sheet ${layout}">${layout==='half'?cards.map((c,i)=>c+(i%2===0&&i<cards.length-1?'<div class="cut"></div>':'')).join(''):cards.join('')}</div>
