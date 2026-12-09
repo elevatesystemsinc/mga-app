@@ -29,9 +29,9 @@ function tRounds(el,t){
       <span class="muted" style="font-size:13px">${ev?`${n} players · ${ev.groups.length} groups${ev.flights&&ev.flights.count?' · '+ev.flights.count+' flights':''}`:'Building the scoring event…'}</span><span>${ev?evStatusChip(ev):'<span class="chip">Building…</span>'}</span><span class="ib">${I.edit}</span></div>`; };
   const firstDay=rs.length?Math.min(...rs.map(x=>x.day)):0;
   const act=r=>{ const ev=roundEvent(r); if(!ev) return ''; const first=rs.find(x=>roundEvent(x)&&x!==r), earlier=rs.some(x=>x.day<r.day&&roundEvent(x)), hasF=t.flights&&t.flights.count;
-    return `<div class="tr" style="grid-template-columns:110px minmax(0,1fr)"><span></span><div class="actions"><button class="btn sm" data-rgo="${r.id}">Open event</button>
+    return `<div class="tr" style="grid-template-columns:110px minmax(0,1fr)"><span></span><div class="actions"><button class="btn sm${ev.groups.length?'':' pri'}" data-rgo="${r.id}">${ev.groups.length?'Flights, teams & groups':'Set up: flights, teams & groups'}</button>
       ${hasF&&!ev.flights.count?`<button class="btn sm" data-raf="${r.id}">Apply flights</button>`:''}
-      ${r.day===firstDay||!earlier?`<button class="btn sm${ev.groups.length?'':' pri'}" data-rbh="${r.id}">${ev.groups.length?'Rebuild groups by handicap':'Build groups by handicap'}</button>`:`<button class="btn sm${ev.groups.length?'':' pri'}" data-rbs="${r.id}">${ev.groups.length?'Re-pair by standings':'Pair by standings'}</button>`}
+      ${r.day===firstDay||!earlier?'':`<button class="btn sm${ev.groups.length?'':' pri'}" data-rbs="${r.id}">${ev.groups.length?'Re-pair by standings':'Pair by standings'}</button>`}
       ${first&&roundEvent(first).groups.length&&!ev.groups.length?`<button class="btn sm" data-rcg="${r.id}">Copy groups from ${esc(dayLabel(t,first.day).split(' · ')[0])}</button>`:''}</div></div>`; };
   const flights=[...new Set(R.list.map(u=>u.flight).filter(Boolean))].sort();
   if(view.rflight&&!flights.includes(view.rflight)) view.rflight='';
@@ -53,9 +53,8 @@ function tRounds(el,t){
   $('rndAdd').onclick=()=>editRound(t,null); const bd=$('rndBuild'); if(bd) bd.onclick=()=>createRoundEvents(t);
   el.querySelectorAll('[data-rnd]').forEach(x=>x.onclick=()=>editRound(t,tournamentRounds(t).find(r=>r.id===x.dataset.rnd)));
   el.querySelectorAll('[data-rcard]').forEach(c=>c.onclick=e=>{ e.stopPropagation(); const [rid,gid,pid]=c.dataset.rcard.split('|'); const ev=roundEvent(tournamentRounds(t).find(r=>r.id===rid)); const grp=ev&&(ev.groups||[]).find(g=>g.id===gid); if(ev&&grp) viewCard(ev,grp,pid); });
-  el.querySelectorAll('[data-rgo]').forEach(b=>b.onclick=e=>{ e.stopPropagation(); view.geid=roundEvent(tournamentRounds(t).find(r=>r.id===b.dataset.rgo)).id; view.getab='groups'; go('golf'); loadScores(GEV()); });
+  el.querySelectorAll('[data-rgo]').forEach(b=>b.onclick=e=>{ e.stopPropagation(); const ev=roundEvent(tournamentRounds(t).find(r=>r.id===b.dataset.rgo)); view.geid=ev.id; view.getab=evNextStep(ev); go('golf'); loadScores(GEV()); });
   el.querySelectorAll('[data-raf]').forEach(b=>b.onclick=e=>{ e.stopPropagation(); const ev=roundEvent(tournamentRounds(t).find(r=>r.id===b.dataset.raf)); applyFlights(t,ev); golfSave(ev); render(); toast('Flights applied'); });
-  el.querySelectorAll('[data-rbh]').forEach(b=>b.onclick=e=>{ e.stopPropagation(); const ev=roundEvent(tournamentRounds(t).find(r=>r.id===b.dataset.rbh)); if(!ev.flights.count){ if(t.flights&&t.flights.count){ applyFlights(t,ev); golfSave(ev); } else { toast('Set the tournament’s flights first'); return; } } view.geid=ev.id; buildGroupsFromFlights(ev); });
   el.querySelectorAll('[data-rbs]').forEach(b=>b.onclick=e=>{ e.stopPropagation(); pairByStandings(t,tournamentRounds(t).find(r=>r.id===b.dataset.rbs)); });
   wireFlightsCard(el,t);
   const pdf=$('rndPdf'); if(pdf) pdf.onclick=()=>resultsPDF(t);
@@ -125,7 +124,7 @@ function ensureTournamentScoring(t){
 function createRoundEvents(t){
   const before=tournamentRounds(t).filter(r=>roundEvent(r)).length, ch=ensureTournamentScoring(t), made=tournamentRounds(t).filter(r=>roundEvent(r)).length-before;
   if(ch) persist(); render();
-  toast(made?`${made} scoring event${made===1?'':'s'} created — set flights and groups in Golf`:'Every round already has its event'+(ch?' · field updated':''));
+  toast(made?`${made} scoring event${made===1?'':'s'} created — set the flights, teams and groups from each round`:'Every round already has its event'+(ch?' · field updated':''));
 }
 function copyFlightsInto(from,to){
   to.flights=clone(from.flights); const fl=new Map(evPlayers(from).map(x=>[x.p.memberId,x.p.flight])); evPlayers(to).forEach(x=>{ if(x.p.memberId&&fl.has(x.p.memberId)) x.p.flight=fl.get(x.p.memberId)||''; });
@@ -177,15 +176,20 @@ function tFlightUnits(t){
     u.members.push({memberId:p.memberId,idx:e.idx,raw:e.raw,capped:e.capped}); if(e.idx==null) u.missing=true; else u.val+=e.idx; });
   return [...by.values()].map(u=>Object.assign(u,{val:u.missing?null:Math.round(u.val*10)/10,label:u.members.map(m=>memberName(memberById(m.memberId))||'?').join(' / ')}));
 }
-const tFlightPer=t=>{ const ts=t.teamSize||1; return ts>=3?1:ts===2?2:4; };   // units per group
+/* units per group: four-player groups (the team's size from three up), divided by the size the field's teams really are —
+   players who signed up one by one are units of one until the teams are set, whatever the tournament's team size says */
+const tFlightPer=(t,units)=>{ const ts=t.teamSize||1, gs=ts>=3?ts:4, sz={}; (units||tFlightUnits(t)).forEach(u=>{ sz[u.members.length]=(sz[u.members.length]||0)+1; });
+  const typ=Math.min(gs,+((Object.entries(sz).sort((a,b)=>b[1]-a[1])[0]||[1])[0])||1); return Math.max(1,Math.round(gs/typ)); };
+function applyFlightsAll(t){ tournamentRounds(t).forEach(r=>{ const ev=roundEvent(r); if(ev){ applyFlights(t,ev); publishEvent(ev); } }); }
 function setTournamentFlights(t,count){
-  const units=tFlightUnits(t), ok=units.filter(u=>u.val!=null).sort((a,b)=>a.val-b.val||a.label.localeCompare(b.label)), per=tFlightPer(t);
+  const units=tFlightUnits(t), ok=units.filter(u=>u.val!=null).sort((a,b)=>a.val-b.val||a.label.localeCompare(b.label)), per=tFlightPer(t,units), ts=t.teamSize||1;
+  if(count<=1) ok.push(...units.filter(u=>u.val==null));   // one flight is the whole field: nobody is left out for want of an index
   const n=ok.length, G=Math.floor(n/per), left=n%per, k=Math.max(1,Math.min(count,Math.max(1,G))), base=Math.floor(G/k), extra=G%k, names=[], of={}; let i=0;
   for(let f=0;f<k;f++){ const size=(base+(f<extra?1:0))*per+(f===k-1?left:0); names.push(FLIGHT_NAMES[f]); ok.slice(i,i+size).forEach(u=>{ of[u.key]=FLIGHT_NAMES[f]; }); i+=size; }
-  const old=t.flights||{}; t.flights={count:k,names,of,basis:'index',unit:(t.teamSize||1)>1?'team':'player',perGroup:per,groupSize:per*(t.teamSize||1),plan:old.plan||{},setAt:new Date().toISOString()}; tFlightPlan(t);
-  return {units,missing:units.filter(u=>u.val==null)};
+  const old=t.flights||{}; t.flights={count:k,names,of,basis:'index',unit:(t.teamSize||1)>1?'team':'player',perGroup:per,groupSize:ts>=3?ts:4,plan:old.plan||{},setAt:new Date().toISOString()}; tFlightPlan(t);
+  return {units,missing:k>1?units.filter(u=>u.val==null):[]};
 }
-function tFlightPlan(t){ const F=t.flights; F.plan=F.plan||{}; (F.names||[]).forEach((n,i)=>{ const p=F.plan[n]=F.plan[n]||{}; if(!p.course){ const C=golfData().courses.map(c=>c.id), first=t.course&&C.includes(t.course)?t.course:(C[0]||'oak'), second=C.find(x=>x!==first)||first; p.course=i<Math.ceil(F.names.length/2)?first:second; } if(!p.start) p.start='shotgun'; if(!p.first) p.first='08:30'; if(p.gap==null) p.gap=8; if(!p.hole) p.hole=1; }); return F.plan; }
+function tFlightPlan(t){ const F=t.flights; F.plan=F.plan||{}; (F.names||[]).forEach((n,i)=>{ const p=F.plan[n]=F.plan[n]||{}; if(!p.course){ const C=golfData().courses.map(c=>c.id), first=t.course&&C.includes(t.course)?t.course:(C[0]||'oak'), second=C.find(x=>x!==first)||first; p.course=t.course&&C.includes(t.course)?t.course:i<Math.ceil(F.names.length/2)?first:second; }   /* a tournament with its own course plays every flight there; otherwise the flights split across the club's two */ if(!p.start) p.start='shotgun'; if(!p.first) p.first='08:30'; if(p.gap==null) p.gap=8; if(!p.hole) p.hole=1; }); return F.plan; }
 /* push the tournament's flights onto a round's event: names, plan, perGroup and each player's flight */
 function applyFlights(t,ev){ const F=t.flights; if(!F||!F.count) return; const plan=tFlightPlan(t), ts=t.teamSize||1;
   ev.flights={count:F.count,names:F.names.slice(),basis:'index',unit:F.unit,groupSize:F.groupSize,perGroup:F.perGroup,courseOf:Object.fromEntries(F.names.map(n=>[n,plan[n].course])),plan:clone(plan)};
@@ -193,27 +197,26 @@ function applyFlights(t,ev){ const F=t.flights; if(!F||!F.count) return; const p
 function flightsCard(t){
   const F=t.flights, units=t.field.length?tFlightUnits(t):[], has=F&&F.count, ts=t.teamSize||1, byF=n=>units.filter(u=>F.of[u.key]===n);
   const capped=units.flatMap(u=>u.members).filter(m=>m.capped).length, missing=units.filter(u=>u.val==null).length;
-  const plan=has?tFlightPlan(t):{};
-  const rows=has?F.names.map(n=>{ const us=byF(n).sort((a,b)=>a.val-b.val), p=plan[n], tee=p.start==='tee', ng=Math.ceil(us.length/(F.perGroup||2));
-    return `<div class="tr num" style="grid-template-columns:70px minmax(0,1fr) 140px 130px 120px 80px 70px 60px"><b>Flight ${n}</b><div class="cell2"><span>${us.length} ${ts>1?'teams':'players'} · ${us.length?fmtH(us[0].val,'index')+' – '+fmtH(us[us.length-1].val,'index'):'—'}</span><small><button class="linkbtn" data-fview="${n}" style="color:var(--gold);text-decoration:underline;font-size:12px">who’s in it</button></small></div>
+  const plan=has?tFlightPlan(t):{}, per=tFlightPer(t,units), made=ts>1&&units.some(u=>u.members.length>1), one=has&&F.count===1;
+  const rows=has?F.names.map(n=>{ const us=(one?units.slice():byF(n)).sort((a,b)=>(a.val??999)-(b.val??999)), p=plan[n], tee=p.start==='tee', ng=Math.ceil(us.length/per), withV=us.filter(u=>u.val!=null);
+    return `<div class="tr num" style="grid-template-columns:70px minmax(0,1fr) 140px 130px 120px 80px 70px 60px"><b>${one?'Everyone':'Flight '+n}</b><div class="cell2"><span>${us.length} ${made?'teams':'players'}${withV.length?' · '+fmtH(withV[0].val,'index')+' – '+fmtH(withV[withV.length-1].val,'index'):''}</span><small><button class="linkbtn" data-fview="${n}" style="color:var(--gold);text-decoration:underline;font-size:12px">who’s in it</button></small></div>
       <select class="inp" data-tfp="${n}|course" aria-label="Flight ${n} course">${courseOptionsHTML(p.course)}</select>
       <select class="inp" data-tfp="${n}|start" aria-label="Flight ${n} start"><option value="shotgun"${!tee?' selected':''}>Shotgun</option><option value="tee"${tee?' selected':''}>Tee times</option></select>
       <input class="inp num" type="time" data-tfp="${n}|first" value="${esc(p.first)}" aria-label="Flight ${n} first tee time"${tee?'':' disabled'}>
       <input class="inp num r" data-tfp="${n}|gap" value="${esc(p.gap)}" inputmode="numeric" aria-label="Flight ${n} gap"${tee?'':' disabled'}>
       <select class="inp" data-tfp="${n}|hole" aria-label="Flight ${n} off hole"${tee?'':' disabled'}><option value="1"${+p.hole!==10?' selected':''}>1</option><option value="10"${+p.hole===10?' selected':''}>10</option></select>
       <span class="muted" style="font-size:12px">${ng} grp</span></div>`; }).join(''):'';
-  return `<div class="card" style="overflow:hidden"><div class="cardhead"><div><h2 class="h2">Flights</h2><span class="muted">${has?`${F.count} flight${F.count>1?'s':''} by combined Handicap Index${t.hcpDiff?` · ${t.hcpDiff}-stroke partner cap${capped?' ('+capped+' capped)':''}`:''} · set ${new Date(F.setAt||Date.now()).toLocaleDateString()}`:`Set once for the whole tournament, by combined Handicap Index${t.hcpDiff?` with the ${t.hcpDiff}-stroke partner cap`:''}; every round’s event uses them.`}</span></div>
-      <div class="actions"><div class="fld" style="width:110px;margin:0"><select class="inp" id="tfN" aria-label="Number of flights">${[1,2,3,4,5,6].map(n=>`<option value="${n}"${(has?F.count:2)===n?' selected':''}>${n} flight${n>1?'s':''}</option>`).join('')}</select></div><button class="btn${has?'':' pri'}" id="tfSet"${t.field.length?'':' disabled'}>${has?'Re-flight':'Set flights'}</button>${has&&tournamentRounds(t).some(roundEvent)?`<button class="btn sm" id="tfApply">Apply to all events</button>`:''}</div></div>
-    ${missing?`<div class="banner">${missing} ${ts>1?'team':'player'}${missing===1?'':'s'} without a Handicap Index can’t be flighted: ${esc(units.filter(u=>u.val==null).slice(0,5).map(u=>u.label).join(', '))}.</div>`:''}
-    ${has?`<div class="tw"><div class="t" style="min-width:820px"><div class="tr th" style="grid-template-columns:70px minmax(0,1fr) 140px 130px 120px 80px 70px 60px"><span>Flight</span><span>${ts>1?'Teams':'Players'}</span><span>Course</span><span>Start</span><span>First tee time</span><span>Gap (min)</span><span>Off hole</span><span></span></div>${rows}</div></div>
-      <p class="hint" style="padding:10px 18px 14px;margin:0">Lowest combined handicaps go to Flight A; flights are whole groups so no group mixes flights. Day one groups are built inside each flight from lowest handicap up (shotgun holes 1, 2, 3… or tee times in that order); later days are paired by the standings — leaders go off last with tee times, or take hole 1 on a shotgun.</p>`:''}</div>`;
+  return `<div class="card" style="overflow:hidden"><div class="cardhead"><div><h2 class="h2">Flights</h2><span class="muted">${one?'One flight — everyone competes together':has?`${F.count} flights by ${made?'combined ':''}Handicap Index${t.hcpDiff&&made?` · ${t.hcpDiff}-stroke partner cap${capped?' ('+capped+' capped)':''}`:''} · set ${new Date(F.setAt||Date.now()).toLocaleDateString()}`:`Who competes against whom: one flight for the whole field, or several by ${ts>1?'combined ':''}Handicap Index. Set once for the tournament; every round uses them.`}</span></div>
+      <div class="actions"><div class="fld" style="width:130px;margin:0"><select class="inp" id="tfN" aria-label="Number of flights">${[1,2,3,4,5,6].map(n=>`<option value="${n}"${(has?F.count:1)===n?' selected':''}>${n===1?'One flight':n+' flights'}</option>`).join('')}</select></div><button class="btn${has?'':' pri'}" id="tfSet"${t.field.length?'':' disabled'}>${has?'Set again':'Set flights'}</button></div></div>
+    ${missing&&has&&!one?`<div class="banner">${missing} ${made?'team':'player'}${missing===1?'':'s'} without a Handicap Index can’t be placed in a flight: ${esc(units.filter(u=>u.val==null).slice(0,5).map(u=>u.label).join(', '))}.</div>`:''}
+    ${has?`<div class="tw"><div class="t" style="min-width:820px"><div class="tr th" style="grid-template-columns:70px minmax(0,1fr) 140px 130px 120px 80px 70px 60px"><span>Flight</span><span>${made?'Teams':'Players'}</span><span>Course</span><span>Start</span><span>First tee time</span><span>Gap (min)</span><span>Off hole</span><span></span></div>${rows}</div></div>
+      <p class="hint" style="padding:10px 18px 14px;margin:0">${one?'The course and the start here are used when the groups are built.':'Lowest handicaps go to Flight A; flights are whole groups so no group mixes flights. The course and the start here are used when the groups are built; later days are paired by the standings — leaders go off last with tee times, or take hole 1 on a shotgun.'}</p>`:''}</div>`;
 }
 function wireFlightsCard(el,t){
-  const st=$('tfSet'); if(st) st.onclick=()=>{ const n=+$('tfN').value||2; if(t.flights&&t.flights.count&&!confirm('Re-flight the tournament? Flight letters may change; apply to the events afterwards.')) return; const r=setTournamentFlights(t,n); persist(); render(); toast(`${t.flights.count} flight${t.flights.count>1?'s':''} set${r.missing.length?` · ${r.missing.length} without an index left out`:''}`); };
-  const ap=$('tfApply'); if(ap) ap.onclick=()=>{ let n=0; tournamentRounds(t).forEach(r=>{ const ev=roundEvent(r); if(ev){ applyFlights(t,ev); publishEvent(ev); n++; } }); persist(); render(); toast(`Flights applied to ${n} event${n===1?'':'s'}`); };
+  const st=$('tfSet'); if(st) st.onclick=()=>{ const n=+$('tfN').value||1; if(t.flights&&t.flights.count>1&&!confirm('Set the flights again? Flight letters may change for some players.')) return; const r=setTournamentFlights(t,n); applyFlightsAll(t); persist(); render(); toast(`${t.flights.count>1?t.flights.count+' flights':'One flight'} set${r.missing.length?` · ${r.missing.length} without an index left out`:''}`); };
   el.querySelectorAll('[data-tfp$="|course"]').forEach(wireCourseSelect);
-  el.querySelectorAll('[data-tfp]').forEach(i=>i.onchange=()=>{ const [n,k]=i.dataset.tfp.split('|'); const p=tFlightPlan(t)[n]; p[k]=k==='gap'||k==='hole'?+i.value:i.value; persist(); render(); });
-  el.querySelectorAll('[data-fview]').forEach(b=>b.onclick=()=>{ const n=b.dataset.fview, us=tFlightUnits(t).filter(u=>t.flights.of[u.key]===n).sort((a,b)=>a.val-b.val);
+  el.querySelectorAll('[data-tfp]').forEach(i=>i.onchange=()=>{ const [n,k]=i.dataset.tfp.split('|'); const p=tFlightPlan(t)[n]; p[k]=k==='gap'||k==='hole'?+i.value:i.value; applyFlightsAll(t); persist(); render(); });
+  el.querySelectorAll('[data-fview]').forEach(b=>b.onclick=()=>{ const n=b.dataset.fview, us=tFlightUnits(t).filter(u=>t.flights.count===1||t.flights.of[u.key]===n).sort((a,b)=>(a.val??999)-(b.val??999));
     openDrawer({kicker:t.name,title:'Flight '+n,body:`<div class="mini">${us.map(u=>`<div class="mr num" style="grid-template-columns:minmax(0,1fr) 90px"><div class="cell2"><b>${esc(u.label)}</b><small>${u.members.map(m=>idxTxt(m.idx)+(m.capped?' <span class="muted">(from '+idxTxt(m.raw)+')</span>':'')).join(' + ')}</small></div><b class="r">${fmtH(u.val,'index')}</b></div>`).join('')}</div>`,saveLabel:'Close',save:()=>{}}); });
 }
 /* ---------- later days: pair by the standings so far ----------
@@ -224,7 +227,7 @@ function pairByStandings(t,r){
   if(!earlier.length){ toast('No earlier round to pair from'); return; }
   if(!ev.flights||!ev.flights.count){ if(t.flights&&t.flights.count) applyFlights(t,ev); else { toast('Set the tournament’s flights first'); return; } }
   const Rz=tournamentResults(Object.assign({},t,{rounds:earlier}),t.resultsBasis||'net');
-  const F=ev.flights, plan=flightPlan(ev), per=F.perGroup||2, ts=t.teamSize||1, byKey=new Map();
+  const F=ev.flights, plan=flightPlan(ev), per=tFlightPer(t), ts=t.teamSize||1, byKey=new Map();
   evPlayers(ev).forEach(x=>{ const k=ts>1?x.p.team:x.p.memberId; let a=byKey.get(k); if(!a){ a=[]; byKey.set(k,a); } a.push(x.p); });
   const flightOf=u=>(t.flights&&t.flights.of&&t.flights.of[u.key])||u.flight||((byKey.get(u.key)||[])[0]||{}).flight||'';
   const flights=F.names.map(n=>({name:n,units:[]}));

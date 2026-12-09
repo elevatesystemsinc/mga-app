@@ -150,6 +150,7 @@ python3 tests/test_points.py  # season points against the fake: the Golf Genius 
 python3 tests/test_site_server.py # the site server for an organization's own domain: the branded title / icons / Open Graph tags, /site-icon.png, Flagstick hosts untouched, the rewrite
 python3 tests/test_packages.py # the four packages and their sub-modules against the fake: a golf-only club's rail, Facility without billing (Online payments in place of Billing setup, only its facilities), a nonprofit on the old and the new row shape, the portal and the public booking page refusing, the normalizer
 python3 tests/test_allowance.py # spending allowances on a family account against the fake: acctPost's rules, the hub register, the editor and the Family card, a court fee outside the allowance, the holder's / child's / spouse's portals, the hub reading the portal's change, a station check and member_book refused past it
+python3 tests/test_teams.py    # the event builder: Field → Flights → Teams → Groups on a tournament round (one flight, teams one from each tier, by hand, groups one team each, two flights) and on a Golf event of its own; stroke play has no Teams step
 git add -A && git commit && git push origin main  # Render deploys main to app.wcccmga.org
 ```
 Tests need `pip install playwright && playwright install chromium` and `cd tests && npm i xlsx@0.18.5`.
@@ -804,6 +805,28 @@ flight positions (lots matched by member id or name). **Results sheet (PDF)** = 
 - **Partner handicap differential cap** (`t.hcpDiff`, 0/8/10/12, Tournament details): `effIndex(ev, p)` in golf.js
   pulls the higher partner's index down to the lowest partner's index + cap before the course handicap; the Field
   tab flags capped players (↓ from). Applies to every event of the tournament and to the tournament flights.
+
+- **The event builder is four steps in order — Field · Flights · Teams · Groups** (the owner, Dec 9, 2026, on the Top 50 / Fall Bash, 68 players each
+  on a team of one and a blank Flights tab: "this all isnt as intuative as it should be. I should be able to build flights from the field. This tournamant
+  is only having one flight. Then I should be able to set the teams. Then i should be able to build groups… based on the teams"). golf.js: `evSteps(ev)`
+  numbers the tabs (Teams only when `needsTeams(ev)` = not a game, a team format, team size ≥ 2), `evNextStep(ev)` is where the Rounds tab's one button
+  per round lands (**Set up: flights, teams & groups**, `data-rgo`; the old *Build groups by handicap* button is gone), `stepNav` / `wireStepNav` put
+  "Next: <step>" under each step. **Flights**: a tournament round shows the tournament's own flights card right there (`gFlightsT` → `flightsCard(t)`, the
+  rosters with a move select per team writing `t.flights.of`); every change goes to every round at once (`applyFlightsAll(t)` — no Apply button). **One
+  flight is a first-class choice and the default**: it takes everyone, a player without an index included, the row reads "Everyone", and it is never
+  published as a flight (`publicEvent` sends `flights` only when there are two or more) so no board, label or chip says "Flight A". `tFlightPer(t, units)`
+  = units per group from the REAL team sizes (a 4-man event whose players are still on their own puts four of them in a group, not one); `tFlightPlan`
+  starts every flight on `t.course` when the tournament names one. **Teams** (`gTeams`): `teamUnits(ev)` → the teams of two or more and the players not
+  on one; **Build teams** (`buildTeams`: one from each handicap tier (A-B-C-D, the default when most have an index) · snake · random draw (`secureInt`) ·
+  lowest together · field order; inside each flight when there are several; "Keep the teams already made"; a preview with combined indexes and Draw
+  again), **Team by hand** and a tap on a team (`editEventTeam`: search, add, remove, Break up the team), **Teams = the groups**, **Clear teams**.
+  **One writer**: `writeTeams(ev, list)` / `setTeam` — on a tournament it writes the team NUMBERS on `t.field` (the field is the source: `syncRoundEvent`
+  copies `T<n>` onto every round on each render, so writing only the event was undone at once), sets `t.teamSize` when it was 1, re-keys `t.flights.of`
+  to the new teams and syncs every round; on a Golf event of its own it writes `D<n>` on the event players. The Field tab offers **Build teams** when a
+  team tournament's players are still on their own. **Groups** (`gGroups`, one button → `buildGroups(ev)` → `buildGroupsFromFlights`): whole teams per
+  group (players per group ÷ the usual team size), order by team number (the default once teams are made — Team 1 on hole 1), by handicap or a random
+  draw, the summary and any odd group shown before saving; banners when the teams are not set or a one-ball team is split across groups. The blank
+  Flights tab was a crash: `gFlights` read `g.courses` with no `g` since the course-library change. `tests/test_teams.py`.
 
 ### Calcutta (`calccore.js`, `calcutta.js`, `payouts.js`)
 Sub-tabs: Lots · Bidders · Buyers & shares · Money · Results · Payouts · Setup.

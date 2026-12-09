@@ -142,7 +142,7 @@ function publicEvent(ev){
   for(const g of ev.groups){ if(!courses[g.course]){ const c=courseById(g.course); if(c) courses[g.course]=Object.assign({name:c.name,par:c.par,hcp:c.hcp,tees:Object.fromEntries(c.tees.map(t=>[t.name,t.yards||null]))},c.geo?{geo:c.geo}:{}); } }
   return {slug:ev.slug,name:ev.name,date:ev.date,status:ev.status,club:(CLUB&&CLUB.name)||CLUB_META.name,org:ORG_ID,courses,
     groups:ev.groups.map(g=>({id:g.id,label:g.label||'',course:g.course,startHole:+g.startHole||1,teeTime:g.teeTime||'',players:g.players.map(p=>{ const h=playerHcp(ev,g,p); return {id:p.id,name:p.name,tee:p.tee||ev.defaultTee||'White',set:p.set||'M',ch:h.ch,ph:h.ph,flight:p.flight||'',team:evTeam(ev)?(p.team||ftm.get(p.memberId)||''):''}; })})),
-    format:ev.format||'stroke',front:ev.front,back:ev.back,teamSize:ev.teamSize||(isTeamEvent(ev)||ev.format==='match'&&ev.teamSize>=2?2:1),count:ev.count||1,countPattern:ev.countPattern||'',quotaBase:ev.quotaBase||36,cap:ev.cap||'',matchScoring:ev.matchScoring||'holes',matchForm:ev.matchForm||'',matchBy:ev.matchBy||'holes',all918:!!ev.all918,noPar3:!!ev.noPar3,points:ev.points||{},game:ev.game||'',allow:Object.assign({},ev.allow||{}),scoring:ev.scoring||'gross',flights:(ev.flights&&ev.flights.names)||[],
+    format:ev.format||'stroke',front:ev.front,back:ev.back,teamSize:ev.teamSize||(isTeamEvent(ev)||ev.format==='match'&&ev.teamSize>=2?2:1),count:ev.count||1,countPattern:ev.countPattern||'',quotaBase:ev.quotaBase||36,cap:ev.cap||'',matchScoring:ev.matchScoring||'holes',matchForm:ev.matchForm||'',matchBy:ev.matchBy||'holes',all918:!!ev.all918,noPar3:!!ev.noPar3,points:ev.points||{},game:ev.game||'',allow:Object.assign({},ev.allow||{}),scoring:ev.scoring||'gross',flights:ev.flights&&(ev.flights.names||[]).length>1?ev.flights.names:[],
     comps:ev.gameId&&typeof gameComps==='function'?gameComps(ev):[],game:ev.gameId&&typeof gameInfo==='function'?gameInfo(ev):null};
 }
 
@@ -340,23 +340,24 @@ function editEvent(ev){
 /* Event detail */
 function vGolfEvent(m,ev){
   if(ev.gameId&&view.getab==='flights') view.getab='groups';   // small-group games never have flights (the owner, Oct 2026)
+  if(view.getab==='teams'&&!needsTeams(ev)) view.getab='groups';
   publishIfChanged(ev);
   const pub=publicEvent(ev), lb=leaderboard(pub,scoresFor(ev)), link=scoringLink(ev);
   const t=db.tournaments.find(x=>x.id===ev.tournamentId);
   m.innerHTML=`<div class="crumb"><button id="gBack">Golf</button><span class="muted">/</span><span class="muted">${esc(ev.name)}</span></div>
-  <div class="phead"><div><h1 class="h1">${esc(ev.name)}</h1><div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">${evStatusChip(ev)}<span class="chip">${ev.date?shortDate(ev.date):'Date TBD'}</span><span class="chip">${evSummary(ev)} · ${ev.scoring==='net'?'net':'gross'}</span>${ev.flights.count?`<span class="chip gold">${ev.flights.count} flights</span>`:''}<span class="chip">${evPlayers(ev).length} players · ${ev.groups.length} groups</span>${t?`<span class="chip">${esc(t.name)}</span>`:''}</div></div>
+  <div class="phead"><div><h1 class="h1">${esc(ev.name)}</h1><div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">${evStatusChip(ev)}<span class="chip">${ev.date?shortDate(ev.date):'Date TBD'}</span><span class="chip">${evSummary(ev)} · ${ev.scoring==='net'?'net':'gross'}</span>${ev.flights.count>1?`<span class="chip gold">${ev.flights.count} flights</span>`:ev.flights.count?`<span class="chip">One flight</span>`:''}${needsTeams(ev)?(()=>{ const U=teamUnits(ev); return U.multi.length?`<span class="chip">${U.multi.length} teams</span>`:''; })():''}<span class="chip">${evPlayers(ev).length} players · ${ev.groups.length} groups</span>${t?`<span class="chip">${esc(t.name)}</span>`:''}</div></div>
     <div class="actions">${ev.status==='live'?`<button class="btn" id="gClose">Close scoring</button>`:`<button class="btn pri" id="gOpen">${ev.status==='final'?'Reopen scoring':'Open scoring'}</button>`}<button class="btn" id="gEdit">${I.edit}Details</button></div></div>
   <div class="card pad" style="display:flex;gap:12px 20px;align-items:center;flex-wrap:wrap"><div class="cell2" style="flex:1 1 320px;min-width:0"><span class="lbl">Scoring link</span><a href="${esc(link)}" target="_blank" rel="noopener" class="trunc" style="font-weight:600;font-size:15px">${esc(link)}</a><small class="muted">${ev.status==='live'?'Open — groups can enter scores now.':ev.status==='final'?'Closed — the leaderboard is final. Scorers can still view it.':'Draft — the link shows the event but scoring is off until you open it.'}</small></div>
     <div class="actions"><button class="btn sm" id="gCopy">Copy link</button><a class="btn sm" href="${esc(link)}" target="_blank" rel="noopener">Open scoring page</a><a class="btn sm" href="${esc(gamecastLink(ev))}" target="_blank" rel="noopener">GameCast</a><a class="btn sm" href="${esc(link)}&view=board" target="_blank" rel="noopener">Leaderboard screen</a></div></div>
   ${!CLOUD||!sessionOK?`<div class="banner">This device isn’t signed in to the cloud, so the public scoring page can’t see this event. Scores you enter here stay on this device.</div>`:''}
-  <div class="tabs">${(ev.gameId?[['field','1 · Players'],['groups','2 · Groups'],['board','Leaderboard']]:[['field','1 · Field'],['flights','2 · Flights'],['groups','3 · Groups'],['board','Leaderboard']]).map(([k,l])=>`<button class="tab${view.getab===k?' on':''}" data-get="${k}">${l}</button>`).join('')}</div><div id="gebody" style="display:flex;flex-direction:column;gap:16px"></div>`;
+  <div class="tabs">${evSteps(ev).map(([k,l])=>`<button class="tab${view.getab===k?' on':''}" data-get="${k}">${l}</button>`).join('')}</div><div id="gebody" style="display:flex;flex-direction:column;gap:16px"></div>`;
   $('gBack').onclick=()=>{ view.geid=null; render(); };
   $('gEdit').onclick=()=>editEvent(ev);
   const op=$('gOpen'); if(op) op.onclick=()=>{ if(!ev.groups.length){ toast('Add at least one group first'); return; } ev.status='live'; golfSave(ev); render(); toast('Scoring is open'); };
   const cl=$('gClose'); if(cl) cl.onclick=()=>{ ev.status='final'; golfSave(ev); render(); toast('Scoring closed — leaderboard is final'); };
   $('gCopy').onclick=async()=>{ try{ await navigator.clipboard.writeText(link); toast('Link copied'); }catch(_){ prompt('Copy this link:',link); } };
   m.querySelectorAll('[data-get]').forEach(b=>b.onclick=()=>{ view.getab=b.dataset.get; render(); });
-  ({field:gField,board:gBoard,flights:gFlights,groups:gGroups}[view.getab]||gField)($('gebody'),ev,lb);
+  ({field:gField,board:gBoard,flights:gFlights,teams:gTeams,groups:gGroups}[view.getab]||gField)($('gebody'),ev,lb);
 }
 function editGroup(ev,grp){
   const g=golfData(), t=db.tournaments.find(x=>x.id===ev.tournamentId);
@@ -428,7 +429,7 @@ function gBoard(el,ev){
     :unit==='holes'?`<span class="r">${r.n?r.gross:'—'}</span><b class="r ${r.n&&r.holesUp>0?'pos':''}" style="font-size:15px">${r.n?(r.holesUp>0?'+':'')+r.holesUp:'—'}</b><span class="r muted">holes</span>`:null;
   const courses=[...new Set(ev.groups.map(g=>g.course))];
   el.innerHTML=`<div class="toolbar">${BB&&!noPl&&!MATCH?`<div class="seg">${[['teams','Teams'],['players','Players']].map(([k,l])=>`<button class="${view.gview===k?'on':''}" data-gvw="${k}">${l}</button>`).join('')}</div>`:''}${MATCH||unit==='points'||unit==='holes'?'':`<div class="seg">${['gross','net'].map(s=>`<button class="${view.gsort===s?'on':''}" data-gs="${s}">${s==='net'?'Net':'Gross'}</button>`).join('')}</div>`}
-    ${names.length?`<div class="seg">${['',...names].map(n=>`<button class="${view.gflight===n?'on':''}" data-gf="${n}">${n?'Flight '+n:'All flights'}</button>`).join('')}</div>`:''}
+    ${names.length>1?`<div class="seg">${['',...names].map(n=>`<button class="${view.gflight===n?'on':''}" data-gf="${n}">${n?'Flight '+n:'All flights'}</button>`).join('')}</div>`:''}
     <span class="muted" style="font-size:13px">${ev.status==='final'?'Final · click any row for the scorecard':(MATCH?'Match status':unit==='points'?(playerFormatOf(pubB)==='quota'?'Points against the quota, pro-rated for holes played':'Points for holes played'):unit==='holes'?'Holes up or down':'To par for holes played')+(courses.length>1?' · both courses':'')+' · live · click a row for the scorecard'}</span><button class="btn sm" id="gbRef" style="margin-left:auto">${I.refresh}Refresh</button></div>
   <div class="card" style="overflow:hidden">${lb.length?`<div class="tw"><div class="t" style="min-width:0"><div class="tr th" style="${cols}"><span>Pos</span><span>${BB&&view.gview==='teams'?'Team':'Player'}</span>${FL?'<span class="r">Flight</span>':''}<span class="r">Thru</span>${MATCH?'<span class="r"></span><span class="r" style="grid-column:span 2">Match</span>':unit!=='strokes'?`<span class="r">Gross</span><span class="r">${unit==='points'?'Points':'Holes'}</span><span></span>`:`<span class="r">Gross</span><span class="r">${net?'Net':'To par'}</span><span class="r">${net?'Net to par':'Net'}</span>`}<span></span></div>
     ${lb.map(r=>`<div class="tr num click" data-lbg="${r.groupId}" data-lbp="${esc(r.team?(r.members||[])[0]:r.id)}" style="${cols}"><b>${r.posTxt}</b><div class="cell2"><b class="trunc">${esc(r.name)}</b><small class="trunc">${esc(r.group||'')}${courses.length>1?' · '+esc(r.courseName.replace(' Course','')):''}</small></div>${FL?`<span class="r muted">${esc(r.flight||'')}</span>`:''}<span class="r">${r.n?r.thru:'—'}</span>${valCols(r)!==null?valCols(r):`<span class="r">${r.n?r.gross+' <small class="muted">('+toParTxt(r.toPar)+')</small>':'—'}</span>`+(net?`<span class="r">${r.n&&r.net!=null?r.net:'—'}</span><b class="r ${r.n&&r.netToPar<0?'pos':''}" style="font-size:15px">${r.n&&r.netToPar!=null?toParTxt(r.netToPar):'—'}</b>`:`<b class="r ${r.n&&r.toPar<0?'pos':''}" style="font-size:15px">${r.n?toParTxt(r.toPar):'—'}</b><span class="r muted">${r.n&&r.netToPar!=null?toParTxt(r.netToPar):'—'}</span>`)}<span class="ib">${I.edit}</span></div>`).join('')}</div></div>`
@@ -468,6 +469,7 @@ function planFlights(ev,count,basis,unit,per,courseOf){
   per=Math.max(1,per||1);
   const units=flightUnits(ev,basis,unit,courseOf), missing=units.filter(u=>u.val==null);
   const ok=units.filter(u=>u.val!=null).sort((a,b)=>a.val-b.val||a.label.localeCompare(b.label));
+  if(count<=1){ ok.push(...missing.splice(0)); }   // one flight is the whole field: nobody is left out for want of an index
   const n=ok.length, G=Math.floor(n/per), left=n%per, k=Math.max(1,Math.min(count,Math.max(1,G))), base=Math.floor(G/k), extra=G%k, flights=[]; let i=0;
   for(let f=0;f<k;f++){ const size=(base+(f<extra?1:0))*per+(f===k-1?left:0); flights.push({name:FLIGHT_NAMES[f],units:ok.slice(i,i+size)}); i+=size; }
   // boundary ties: same handicap on both sides of a split
@@ -484,9 +486,9 @@ const addMin=(t,min)=>{ const [h,m]=String(t).split(':').map(Number); const x=(h
 const courseIds=()=>golfData().courses.map(c=>c.id);
 const courseShort=cid=>{ const c=courseById(cid); return c?c.name.replace(/\s+(Golf\s+)?Course$/i,''):String(cid||''); };
 function buildFlightGroups(ev,plan,per,mode,start,startOf){
-  const groups=[], CIDS=courseIds(), c1=ev.defaultCourse||CIDS[0]||'oak', c2=CIDS.find(x=>x!==c1)||c1;
+  const groups=[], CIDS=courseIds(), c1=ev.defaultCourse||CIDS[0]||'oak', c2=CIDS.find(x=>x!==c1)||c1, oneF=plan.flights.length<2;
   plan.flights.forEach(f=>{ for(let i=0;i<f.units.length;i+=per){ const us=f.units.slice(i,i+per);
-    groups.push({flight:f.name,units:us,sum:us.reduce((a,u)=>a+u.val,0)}); } });
+    groups.push({flight:f.name,units:us,sum:us.reduce((a,u)=>a+(u.val==null?999:u.val),0)}); } });
   // courses: whole flights go to one course, filling Oak first up to half the groups
   const byFlight=plan.flights.map(f=>({name:f.name,n:groups.filter(x=>x.flight===f.name).length}));
   const courseOf={}; if(mode&&typeof mode==='object'){ byFlight.forEach(f=>{ courseOf[f.name]=mode[f.name]||c1; }); } else if(mode==='split'){ const half=groups.length/2; let acc=0; byFlight.forEach(f=>{ courseOf[f.name]=acc<half&&(acc+f.n<=half+f.n/2)?c1:c2; if(courseOf[f.name]===c1) acc+=f.n; }); }
@@ -495,7 +497,7 @@ function buildFlightGroups(ev,plan,per,mode,start,startOf){
   // tee-time flights: groups off the tee in order of combined handicap
   if(startOf) for(const f of plan.flights){ const sp=startOf[f.name]; if(!sp||sp.start!=='tee') continue;
     groups.filter(x=>x.flight===f.name).sort((a,b)=>a.sum-b.sum).forEach((x,i)=>{ const cid=courseOf[f.name], tt=addMin(sp.first||'08:30',i*(+sp.gap||8));
-      out.push({id:uid(),code:newCode({groups:out}),course:cid,startHole:+sp.hole||1,teeTime:tt,flight:x.flight,label:`${courseShort(cid)} ${fmtTime(tt)} · Flight ${x.flight}`,
+      out.push({id:uid(),code:newCode({groups:out}),course:cid,startHole:+sp.hole||1,teeTime:tt,flight:x.flight,label:`${courseShort(cid)} ${fmtTime(tt)}${oneF?'':' · Flight '+x.flight}`,
         players:x.units.flatMap(u=>u.members.map(m=>({...m.p,flight:x.flight})))}); }); }
   for(const cid of [...new Set(Object.values(courseOf))]){
     const gs=groups.filter(x=>courseOf[x.flight]===cid&&!(startOf&&startOf[x.flight]&&startOf[x.flight].start==='tee')).sort((a,b)=>a.sum-b.sum);
@@ -504,7 +506,7 @@ function buildFlightGroups(ev,plan,per,mode,start,startOf){
       const st=startOf&&startOf[x.flight]?'shotgun':start;
       if(st==='shotgun'){ if(i<18) hole=i+1; else { const j=i-18; hole=par5.length?par5[j%par5.length]:(j%18)+1; tag=' B'; } }
       out.push({id:uid(),code:newCode({groups:out}),course:cid,startHole:hole,flight:x.flight,
-        label:`${courseShort(cid)} ${st==='shotgun'?hole+tag:'#'+(i+1)} · Flight ${x.flight}`,
+        label:`${courseShort(cid)} ${st==='shotgun'?hole+tag:'#'+(i+1)}${oneF?'':' · Flight '+x.flight}`,
         players:x.units.flatMap(u=>u.members.map(m=>({...m.p,flight:x.flight})))}); });
   }
   out.courseOf=courseOf; return out;
@@ -518,13 +520,13 @@ function gField(el,ev){
   const rows=all.slice().sort((a,b)=>(a.p.flight||'~').localeCompare(b.p.flight||'~')||((a.p.team&&teamN.get(a.p.team))||999)-((b.p.team&&teamN.get(b.p.team))||999)||a.p.name.localeCompare(b.p.name));
   const noIdx=all.filter(x=>hcpOf(ev,x.p,x.grp).idx==null).length;
   const cols='grid-template-columns:minmax(0,1.5fr) 90px 64px 56px 70px 60px 90px 40px';
-  el.innerHTML=`<div class="toolbar"><div class="actions">${t?`<button class="btn pri" id="gfImp">${I.down}Import field from ${esc(t.name)}</button>`:''}<button class="btn" id="gfAdd">${I.plus}Add player</button>${all.length>=2&&enabledGames().some(g=>g.tool)?`<button class="btn" id="gfDraw">Draw partners</button>`:''}</div>
+  el.innerHTML=`<div class="toolbar"><div class="actions">${t?`<button class="btn pri" id="gfImp">${I.down}Import field from ${esc(t.name)}</button>`:''}<button class="btn" id="gfAdd">${I.plus}Add player</button>${all.length>=2&&!needsTeams(ev)&&enabledGames().some(g=>g.tool)?`<button class="btn" id="gfDraw">Draw partners</button>`:''}</div>
     <span class="muted" style="margin-left:auto;font-size:13px">${all.length} players${BB||t?` · ${new Set(all.map(x=>x.p.team).filter(Boolean)).size} teams`:''}${noIdx?` · <span class="neg">${noIdx} without an index</span>`:''}</span></div>
   ${!t&&!all.length?'<div class="banner">Link this event to a tournament in Details to import its field, or add players one at a time.</div>':''}
   <div class="card" style="overflow:hidden">${all.length?`<div class="tw"><div class="t" style="min-width:860px"><div class="tr th" style="${cols}"><span>Player</span><span>Team</span><span class="r">Index</span><span class="r">CH</span><span>Tee</span><span>Flight</span><span>Group</span><span></span></div>
     ${rows.map(({p,grp})=>{ const h=hcpOf(ev,p,grp); return `<div class="tr num click" data-fp="${p.id}" style="${cols}"><div class="cell2"><b class="trunc">${esc(p.name)}</b>${p.memberId?'':'<small>Guest</small>'}</div><span class="muted">${p.team?'Team '+(/^T\d+$/.test(p.team)?p.team.slice(1):teamN.get(p.team)):'—'}</span><span class="r">${h.idx==null?'<span class="neg">—</span>':idxTxt(h.idx)}${h.capped?`<small class="muted" title="Capped from ${idxTxt(h.raw)}: the tournament’s ${h.cap}-stroke partner differential rule"> ↓${idxTxt(h.raw)}</small>`:''}</span><span class="r">${fmtH(h.ch,'course')}</span><span class="muted">${esc(p.tee||ev.defaultTee)}</span><span>${p.flight?`<span class="chip gold">${esc(p.flight)}</span>`:'<span class="muted">—</span>'}</span><span class="muted">${grp?esc(grp.code):'—'}</span><span class="ib">${I.edit}</span></div>`; }).join('')}</div></div>`
     :`<div class="empty"><b>No players yet</b><span>${t?`Import the ${esc(t.name)} field — teams and handicaps come with it.`:'Add players, or link a tournament to import its field.'}</span></div>`}</div>
-  ${all.length?`<div style="display:flex;justify-content:flex-end"><button class="btn" id="gfNext">Next: set flights ${I.chev}</button></div>`:''}`;
+  ${all.length?`<div style="display:flex;justify-content:flex-end"><button class="btn pri" id="gfNext">Next: ${ev.gameId?'groups':'flights'} ${I.chev}</button></div>`:''}`;
   const imp=$('gfImp'); if(imp) imp.onclick=()=>importFieldToEvent(ev,t);
   const dr=$('gfDraw'); if(dr) dr.onclick=()=>drawPartners(ev);
   $('gfAdd').onclick=()=>editFieldPlayer(ev,null);
@@ -594,19 +596,20 @@ function drawPartners(ev){
 
 /* ============ Step 2 · Flights ============ */
 function gFlights(el,ev){
-  const t=db.tournaments.find(x=>x.id===ev.tournamentId), all=evPlayers(ev);
+  const t=evTourney(ev), all=evPlayers(ev), g=golfData();
   const teams=all.some(x=>x.p.team)||evTeam(ev);
   const F=ev.flights||{count:0,names:[]};
   if(!all.length){ el.innerHTML=`<div class="card"><div class="empty"><b>No players yet</b><span>Import or add the field first.</span><button class="btn pri" id="flToField">Go to Field</button></div></div>`; $('flToField').onclick=()=>{ view.getab='field'; render(); }; return; }
+  if(t) return gFlightsT(el,ev,t,all);   // a tournament's flights are set once for every round
   const withH=all.map(x=>({...x,h:hcpOf(ev,x.p,x.grp)}));
   const noIdx=withH.filter(x=>x.h.idx==null), noRate=withH.filter(x=>x.h.idx!=null&&x.h.ch==null);
   const missingTees=[...new Set(noRate.map(x=>`${courseById(courseFor(ev,x.p,x.grp))?.name.replace(' Course','')} ${x.p.tee||ev.defaultTee} (${(x.p.set||'M')==='W'?'women':'men'})`))];
   const cur=F.count?F.names.map(n=>({n,ps:withH.filter(x=>x.p.flight===n)})):[];
   const val=x=>F.basis==='index'?x.h.idx:x.h.ch;
-  const tF=t&&t.flights&&t.flights.count?t.flights:null;
-  el.innerHTML=`${tF?`<div class="banner" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><span style="flex:1 1 280px">This event belongs to <b>${esc(t.name)}</b>, whose flights are set once for the whole tournament (${tF.count} flights by combined index) on its Rounds &amp; results tab.</span><button class="btn sm" id="flUseT">${F.count?'Re-apply':'Use'} tournament flights</button></div>`:''}<div class="card pad" style="display:flex;flex-direction:column;gap:14px">
+  el.innerHTML=`<div class="card pad" style="display:flex;flex-direction:column;gap:14px">
+    <div><h2 class="h2">Flights</h2><span class="muted">${F.count>1?`${F.count} flights`:F.count?'One flight — everyone competes together':'Who competes against whom. One flight puts the whole field together; more split it by handicap.'}</span></div>
     <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-end">
-      <div class="fld" style="width:130px"><label class="lbl" for="flN">Number of flights</label><input class="inp num" id="flN" inputmode="numeric" value="${F.count||''}" placeholder="e.g. 4"></div>
+      <div class="fld" style="width:150px"><label class="lbl" for="flN">How many flights</label><select class="inp" id="flN">${[1,2,3,4,5,6,7,8,9,10].map(n=>`<option value="${n}"${(F.count||1)===n?' selected':''}>${n===1?'One flight':n+' flights'}</option>`).join('')}</select></div>
       <div class="fld" style="width:230px"><label class="lbl" for="flB">Fill by</label><select class="inp" id="flB"><option value="course"${F.basis!=='index'?' selected':''}>Course handicap (rating & slope)</option><option value="index"${F.basis==='index'?' selected':''}>Handicap Index</option></select></div>
       ${teams?`<div class="fld" style="width:220px"><label class="lbl" for="flU">Flight</label><select class="inp" id="flU"><option value="team"${F.unit!=='player'?' selected':''}>Teams (combined handicap)</option><option value="player"${F.unit==='player'?' selected':''}>Individual players</option></select></div>`:''}
       <div class="fld" style="width:120px"><label class="lbl" for="flG">Players per group</label><select class="inp" id="flG">${[4,3,2,5].map(n=>`<option value="${n}"${(F.groupSize||4)===n?' selected':''}>${n}</option>`).join('')}</select></div>
@@ -614,7 +617,7 @@ function gFlights(el,ev){
       <button class="btn pri" id="flGo">${F.count?'Re-flight':'Set flights'}</button>${F.count?`<button class="btn" id="flClear">Remove flights</button>`:''}
     </div>
     <p class="hint" style="margin:0">Lowest handicaps go to Flight A. Flights are sized in whole groups${teams?' — an even number of teams, two per foursome':''} — so groups never mix flights; group counts differ by at most one. Each flight is placed on one course, and everyone is rated on the course they’ll play. Course handicap = Index × Slope ÷ 113 + (Course Rating − Par), with the event’s handicap allowances for net.</p>
-    ${noIdx.length?`<div class="banner">${noIdx.length} player${noIdx.length===1?' has':'s have'} no Handicap Index: ${esc(noIdx.slice(0,8).map(x=>x.p.name).join(', '))}${noIdx.length>8?'…':''}. Add it on the Field tab, or they won’t be flighted.</div>`:''}
+    ${noIdx.length?`<div class="banner">${noIdx.length} player${noIdx.length===1?' has':'s have'} no Handicap Index: ${esc(noIdx.slice(0,8).map(x=>x.p.name).join(', '))}${noIdx.length>8?'…':''}. Add it on the Field tab${F.count===1?'':', or they won’t be placed when there is more than one flight'}.</div>`:''}
     ${noRate.length&&F.basis!=='index'?`<div class="banner">No course rating/slope for ${esc(missingTees.join(', '))}. Enter it on Golf → Courses, or fill by Handicap Index.</div>`:''}
   </div>
   ${cur.length?`${(()=>{ const P=flightPlan(ev); const byC={}; F.names.forEach(n=>{ const p=P[n]; (byC[p.course]=byC[p.course]||[]).push(p.start); });
@@ -630,13 +633,13 @@ function gFlights(el,ev){
           <select class="inp" data-fp="${n}|hole" aria-label="Flight ${n} starting hole"${tee?'':' disabled'}><option value="1"${+p.hole!==10?' selected':''}>1</option><option value="10"${+p.hole===10?' selected':''}>10</option></select>
           <span class="muted" style="font-size:12.5px">${tee?`${ng} groups · ${fmtTime(p.first)}–${fmtTime(addMin(p.first,Math.max(0,ng-1)*(+p.gap||8)))}`:`${ng} groups on holes by combined handicap`}</span></div>`; }).join('')}</div></div>
       ${clash.length?`<div class="banner" style="margin:12px 22px 18px">${esc(clash.join(' and '))} has both a shotgun and tee times — make sure the tee times go off after the shotgun groups clear the first tee.</div>`:''}</div>`; })()}`:''}
-  ${cur.length?`<div class="grid ${cur.length>=4?'g4':cur.length===3?'g3':'g2'}">${cur.map(f=>{ const vs=f.ps.map(val).filter(v=>v!=null).sort((a,b)=>a-b); const cs=[...new Set(f.ps.map(x=>courseFor(ev,x.p,x.grp)))];
+  ${cur.length>1?`<div class="grid ${cur.length>=4?'g4':cur.length===3?'g3':'g2'}">${cur.map(f=>{ const vs=f.ps.map(val).filter(v=>v!=null).sort((a,b)=>a-b); const cs=[...new Set(f.ps.map(x=>courseFor(ev,x.p,x.grp)))];
     return `<div class="card" style="overflow:hidden"><div class="cardhead" style="padding-bottom:10px"><div><h2 class="h2">Flight ${f.n}</h2><span class="muted">${f.ps.length} players${teams?' · '+new Set(f.ps.map(x=>x.p.team||x.p.id)).size+' teams':''}${vs.length?` · ${F.basis==='index'?'Index':'CH'} ${fmtH(vs[0],F.basis)}–${fmtH(vs[vs.length-1],F.basis)}`:''} · ${cs.map(c=>courseById(c)?.name.replace(' Course','')).join(' + ')}</span></div></div>
       ${f.ps.sort((a,b)=>(val(a)??99)-(val(b)??99)).map(x=>`<div class="tr num" style="grid-template-columns:minmax(0,1fr) 44px 58px;min-height:40px;font-size:13px"><span class="trunc">${esc(x.p.name)}</span><span class="r muted">${fmtH(val(x),F.basis)}</span><select class="inp" data-mv="${x.p.id}" aria-label="Move ${esc(x.p.name)}" style="height:30px;padding:0 4px;font-size:12px">${F.names.map(n=>`<option${n===f.n?' selected':''}>${n}</option>`).join('')}</select></div>`).join('')}</div>`; }).join('')}</div>
-   ${withH.some(x=>!x.p.flight)?`<p class="hint">${withH.filter(x=>!x.p.flight).length} players aren’t in a flight (no handicap). Add their index and re-flight.</p>`:''}
-   <div style="display:flex;justify-content:flex-end"><button class="btn pri" id="flNext">Next: build groups from flights ${I.chev}</button></div>`:''}`;
-  const useT=$('flUseT'); if(useT) useT.onclick=()=>{ applyFlights(t,ev); golfSave(ev); render(); toast('Tournament flights applied to this event'); };
-  $('flGo').onclick=()=>{ const n=parseInt(fv('flN'),10); if(!(n>=1&&n<=10)){ toast('Enter 1–10 flights'); return; }
+   ${withH.some(x=>!x.p.flight)?`<p class="hint">${withH.filter(x=>!x.p.flight).length} players aren’t in a flight (no handicap). Add their index and re-flight.</p>`:''}`:''}
+  ${stepNav(ev,'flights')}`;
+  wireStepNav(el);
+  $('flGo').onclick=()=>{ const n=parseInt(fv('flN'),10)||1;
     const basis=fv('flB'), unit=teams?fv('flU'):'player', gsize=+fv('flG')||4, cmode=fv('flC');
     const us0=flightUnits(ev,basis,unit), sz={}; us0.forEach(u=>sz[u.members.length]=(sz[u.members.length]||0)+1); const tsz=+Object.entries(sz).sort((a,b)=>b[1]-a[1])[0]?.[0]||1;
     const per=Math.max(1,Math.round(gsize/tsz));
@@ -646,8 +649,8 @@ function gFlights(el,ev){
       const same=ng.every(x=>x.players.every(p=>cmap.get(p.id)===x.course)); plan=next; groups=ng; if(same) break; } }
     const courseOf=groups.courseOf;
     const flat=plan.flights.map(f=>`<div class="mr num" style="grid-template-columns:70px minmax(0,1fr) 110px"><b>Flight ${f.name}</b><div class="cell2"><span>${f.units.length} ${unit==='team'?'teams':'players'} · ${f.units.reduce((a,u)=>a+u.members.length,0)} players</span><small>${Math.ceil(f.units.length/per)} group${Math.ceil(f.units.length/per)===1?'':'s'} · ${courseById(courseOf[f.name])?.name||''}</small></div><span class="r muted">${fmtH(f.units[0]?.val,basis)} – ${fmtH(f.units[f.units.length-1]?.val,basis)}</span></div>`).join('');
-    openDrawer({kicker:ev.name+' · Flights',title:`${plan.flights.length} flights`,saveLabel:'Set flights',
-      body:`<p style="margin:0">Filled by ${basis==='index'?'Handicap Index':'course handicap'}${unit==='team'?', teams kept together (combined handicap)':''}, lowest in Flight A.</p><div class="mini">${flat}</div>
+    openDrawer({kicker:ev.name+' · Flights',title:plan.flights.length>1?`${plan.flights.length} flights`:'One flight',saveLabel:'Set flights',
+      body:`<p style="margin:0">${plan.flights.length>1?`Filled by ${basis==='index'?'Handicap Index':'course handicap'}${unit==='team'?', teams kept together (combined handicap)':''}, lowest in Flight A.`:'Everyone competes together in one flight.'}</p><div class="mini">${flat}</div>
         ${plan.ties.length?`<div class="banner">Tied handicaps sit on both sides of a split: ${esc(plan.ties.join('; '))}. Broken alphabetically — move anyone by hand after.</div>`:''}
         ${plan.missing.length?`<div class="banner">${plan.missing.length} ${unit==='team'?'team':'player'}${plan.missing.length===1?'':'s'} without a handicap won’t be flighted: ${esc(plan.missing.slice(0,6).map(u=>u.label).join(', '))}${plan.missing.length>6?'…':''}.</div>`:''}
         ${ev.groups.length?'<p class="hint">Flights don’t move anyone between groups — build groups from flights on the next step.</p>':''}`,
@@ -655,10 +658,9 @@ function gFlights(el,ev){
         const old=(ev.flights&&ev.flights.plan)||{};
         ev.flights={count:plan.flights.length,names:plan.flights.map(f=>f.name),basis,unit,groupSize:gsize,perGroup:per,courses:cmode,courseOf,at:new Date().toISOString(),
           plan:Object.fromEntries(plan.flights.map(f=>[f.name,Object.assign({start:'shotgun',first:'08:30',gap:8,hole:1},old[f.name]||{},{course:courseOf[f.name]})]))};
-        if(ev.scoring!=='net'&&confirm('Rank the leaderboard by net score? (Flighted events usually do.)')) ev.scoring='net';
-        golfSave(ev); toast(`${plan.flights.length} flights set`); }}); };
+        if(plan.flights.length>1&&ev.scoring!=='net'&&confirm('Rank the leaderboard by net score? (Flighted events usually do.)')) ev.scoring='net';
+        golfSave(ev); toast(plan.flights.length>1?`${plan.flights.length} flights set`:'One flight set'); }}); };
   const clr=$('flClear'); if(clr) clr.onclick=()=>{ if(!confirm('Remove all flights?')) return; evPlayers(ev).forEach(({p})=>{ p.flight=''; }); ev.flights={count:0,names:[]}; golfSave(ev); render(); };
-  const nx=$('flNext'); if(nx) nx.onclick=()=>{ view.getab='groups'; render(); buildGroupsFromFlights(ev); };
   el.querySelectorAll('[data-fp$="|course"]').forEach(wireCourseSelect);
   el.querySelectorAll('[data-fp]').forEach(inp=>inp.onchange=()=>{ const [n,k]=inp.dataset.fp.split('|'); const P=flightPlan(ev);
     let v=inp.value; if(k==='gap'){ v=Math.max(1,Math.min(30,parseInt(v,10)||8)); } if(k==='hole') v=+v; P[n][k]=v; flightPlan(ev); golfSave(ev); render(); });
@@ -666,47 +668,195 @@ function gFlights(el,ev){
     mates.forEach(y=>{ y.p.flight=s.value; }); golfSave(ev); render(); if(mates.length>1) toast(mates.map(y=>y.p.name).join(' & ')+' moved to Flight '+s.value); });
 }
 
-/* ============ Step 3 · Groups ============ */
+/* a tournament's flights: set once on the tournament (t.flights), pushed to every round's event the moment they change */
+function gFlightsT(el,ev,t,all){
+  const F=ev.flights||{count:0,names:[]}, TF=t.flights&&t.flights.count?t.flights:null, ts=t.teamSize||1;
+  const withH=all.map(x=>({...x,h:hcpOf(ev,x.p,x.grp)}));
+  const cur=F.count>1?F.names.map(n=>({n,ps:withH.filter(x=>x.p.flight===n)})):[], loose=F.count>1?withH.filter(x=>!x.p.flight):[];
+  el.innerHTML=`${TF&&!F.count?`<div class="banner" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><span style="flex:1 1 280px">${esc(t.name)} has ${TF.count>1?TF.count+' flights':'one flight'} set, but this round has not taken them yet.</span><button class="btn sm pri" id="flUseT">Use them here</button></div>`:''}
+  ${flightsCard(t)}
+  ${cur.length?`<div class="grid ${cur.length>=4?'g4':cur.length===3?'g3':'g2'}">${cur.map(f=>{ const vs=f.ps.map(x=>x.h.idx).filter(v=>v!=null).sort((a,b)=>a-b);
+    return `<div class="card" style="overflow:hidden"><div class="cardhead" style="padding-bottom:10px"><div><h2 class="h2">Flight ${f.n}</h2><span class="muted">${f.ps.length} players${ts>1?' · '+new Set(f.ps.map(x=>x.p.team||x.p.id)).size+' teams':''}${vs.length?` · Index ${fmtH(vs[0],'index')}–${fmtH(vs[vs.length-1],'index')}`:''}</span></div></div>
+      ${f.ps.sort((a,b)=>(a.h.idx??99)-(b.h.idx??99)).map(x=>`<div class="tr num" style="grid-template-columns:minmax(0,1fr) 44px 58px;min-height:40px;font-size:13px"><span class="trunc">${esc(x.p.name)}</span><span class="r muted">${fmtH(x.h.idx,'index')}</span><select class="inp" data-tmv="${x.p.id}" aria-label="Move ${esc(x.p.name)}" style="height:30px;padding:0 4px;font-size:12px">${F.names.map(n=>`<option${n===f.n?' selected':''}>${n}</option>`).join('')}</select></div>`).join('')}</div>`; }).join('')}</div>`:''}
+  ${loose.length?`<p class="hint">${loose.length} player${loose.length===1?' isn’t':'s aren’t'} in a flight (no Handicap Index): ${esc(loose.slice(0,6).map(x=>x.p.name).join(', '))}${loose.length>6?'…':''}. Add the index on the Field step and set the flights again.</p>`:''}
+  ${stepNav(ev,'flights')}`;
+  wireFlightsCard(el,t); wireStepNav(el);
+  const useT=$('flUseT'); if(useT) useT.onclick=()=>{ applyFlightsAll(t); persist(); render(); toast('Flights applied'); };
+  el.querySelectorAll('[data-tmv]').forEach(s=>s.onchange=()=>{ const x=all.find(y=>y.p.id===s.dataset.tmv), k=ts>1?x.p.team:x.p.memberId; if(!k){ s.value=x.p.flight; toast('Guests are moved on the Field step'); return; }
+    t.flights.of[k]=s.value; applyFlightsAll(t); persist(); render(); const mates=ts>1?all.filter(y=>y.p.team===x.p.team):[x]; if(mates.length>1) toast(mates.map(y=>y.p.name).join(' & ')+' moved to Flight '+s.value); });
+}
+
+/* ---------- the steps of an event: Field → Flights → Teams (team formats) → Groups ---------- */
+const needsTeams=ev=>!ev.gameId&&evTeam(ev)&&teamSizeOf(ev)>=2;
+const evTourney=ev=>ev&&ev.tournamentId?(db.tournaments.find(x=>x.id===ev.tournamentId)||null):null;
+function evSteps(ev){ const s=ev.gameId?[['field','Players'],['groups','Groups']]:[['field','Field'],['flights','Flights']].concat(needsTeams(ev)?[['teams','Teams']]:[],[['groups','Groups']]);
+  return s.map(([k,l],i)=>[k,(i+1)+' · '+l]).concat([['board','Leaderboard']]); }
+/* where the set-up stands: the first step that still needs doing */
+function evNextStep(ev){ if(!evPlayers(ev).length) return 'field'; if(ev.groups.length&&!(ev.pool||[]).length) return 'groups';
+  if(needsTeams(ev)&&!teamUnits(ev).multi.length) return ev.flights&&ev.flights.count?'teams':'flights'; return ev.gameId||(ev.flights&&ev.flights.count)||needsTeams(ev)?'groups':'flights'; }
+function stepNav(ev,here){ const ks=evSteps(ev).map(x=>x[0]), nx=ks[ks.indexOf(here)+1]; return nx&&nx!=='board'?`<div style="display:flex;justify-content:flex-end"><button class="btn pri" data-step="${nx}">Next: ${nx} ${I.chev}</button></div>`:''; }
+function wireStepNav(el){ el.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>{ view.getab=b.dataset.step; render(); window.scrollTo(0,0); }); }
+
+/* ============ Step 3 · Teams ============
+   A team is the `team` key its players share. On a tournament's event the team lives on the tournament's field (one team for
+   every round, the number shown on the Field tab and at check-in), so every change is written there and pushed to each
+   round's event; on a Golf event of its own it lives on the event's players. */
+const teamNo=k=>/^[A-Z]+\d+$/.test(k||'')?+k.replace(/^[A-Z]+/,''):NaN;
+function teamUnits(ev){ const m=new Map(); evPlayers(ev).forEach(x=>{ const k=x.p.team||('solo:'+x.p.id); (m.get(k)||m.set(k,[]).get(k)).push(x); });
+  const us=[...m.entries()].map(([key,members])=>({key,members})), multi=us.filter(u=>u.members.length>1).sort((a,b)=>(teamNo(a.key)||1e9)-(teamNo(b.key)||1e9));
+  multi.forEach((u,i)=>{ u.n=isFinite(teamNo(u.key))?teamNo(u.key):i+1; });
+  return {multi,solo:us.filter(u=>u.members.length<2)}; }
+function syncTeamsAll(t){ tournamentRounds(t).forEach(r=>{ const e=roundEvent(r); if(!e) return; syncRoundEvent(t,e); if(t.flights&&t.flights.count&&e.flights&&e.flights.count) applyFlights(t,e); publishEvent(e); }); }
+/* list = [[player,…],…] (the event's player objects): each inner list becomes a team (a list of one puts that player on
+   their own). Everyone not named keeps the team they have. */
+function writeTeams(ev,list){
+  const t=evTourney(ev), moving=new Set(list.flat().map(p=>p.id));
+  if(t){ const tsOld=t.teamSize||1, fl=t.flights&&t.flights.count&&t.flights.of?new Map(t.field.map(f=>[f.id,t.flights.of[tsOld>1?'T'+(f.team||0):f.memberId]])):null;
+    if(tsOld<2) t.teamSize=Math.max(2,teamSizeOf(ev));   // a tournament whose round is a team format is a team tournament
+    const byM=new Map(t.field.filter(f=>f.memberId).map(f=>[f.memberId,f])), mids=new Set(list.flat().map(p=>p.memberId).filter(Boolean));
+    const held=new Set(t.field.filter(f=>!mids.has(f.memberId)).map(f=>f.team||0)); let n=0;
+    list.forEach(team=>{ do{ n++; }while(held.has(n)); team.forEach(p=>{ const f=byM.get(p.memberId); if(f) f.team=n; p.team='T'+n; }); });
+    if(fl){ const of={}; t.field.forEach(f=>{ const k='T'+(f.team||0), v=fl.get(f.id); if(v&&!of[k]) of[k]=v; }); t.flights.of=of; t.flights.unit='team'; }
+    syncTeamsAll(t); return; }
+  const held=new Set(evPlayers(ev).filter(x=>!moving.has(x.p.id)).map(x=>x.p.team).filter(Boolean)); let n=0;
+  list.forEach(team=>{ if(team.length<2){ team.forEach(p=>{ p.team=''; }); return; } let k; do{ k='D'+(++n); }while(held.has(k)); team.forEach(p=>{ p.team=k; }); });
+}
+/* one team's members, by hand: the players named join team `key` (or a new team), anyone dropped goes back on their own */
+function setTeam(ev,key,members,was){
+  const t=evTourney(ev), keep=new Set(members.map(p=>p.id)), out=(was||[]).filter(p=>!keep.has(p.id)).concat(members.length===1?members:[]);
+  if(out.length) writeTeams(ev,out.map(p=>[p]));
+  if(members.length<2) return;
+  if(t&&/^T\d+$/.test(key||'')){ const num=+key.slice(1), byM=new Map(t.field.filter(f=>f.memberId).map(f=>[f.memberId,f])); members.forEach(p=>{ const f=byM.get(p.memberId); if(f) f.team=num; p.team=key; }); syncTeamsAll(t); }
+  else if(!t&&key) members.forEach(p=>{ p.team=key; });
+  else writeTeams(ev,[members]);
+}
+function gTeams(el,ev){
+  const all=evPlayers(ev), size=Math.max(2,teamSizeOf(ev)), t=evTourney(ev), F=ev.flights||{}, U=teamUnits(ev);
+  if(!all.length){ el.innerHTML=`<div class="card"><div class="empty"><b>No players yet</b><span>Import or add the field first.</span><button class="btn pri" id="tmToField">Go to Field</button></div></div>`; $('tmToField').onclick=()=>{ view.getab='field'; render(); }; return; }
+  const idx=x=>hcpOf(ev,x.p,x.grp).idx, sum=u=>{ const v=u.members.map(idx); return v.every(a=>a!=null)?Math.round(v.reduce((a,b)=>a+b,0)*10)/10:null; };
+  const full=U.multi.filter(u=>u.members.length===size).length, off=U.multi.filter(u=>u.members.length!==size), need=Math.ceil(all.length/size);
+  const fOf=u=>{ const fs=[...new Set(u.members.map(m=>m.p.flight).filter(Boolean))]; return fs.length===1?fs[0]:fs.length?'mixed':''; };
+  const canGroups=ev.groups.filter(g=>g.players.length>=2).length>=1;
+  const card=u=>{ const s=sum(u), f=F.count>1?fOf(u):'', n=u.members.length;
+    return `<div class="card click" data-tm="${esc(u.key)}" style="overflow:hidden;cursor:pointer"><div class="cardhead" style="padding-bottom:8px"><div><h2 class="h2">Team ${u.n}</h2><span class="muted">${n===size?n+' players':`<span class="neg">${n} of ${size}</span>`}${s!=null?' · combined '+fmtH(s,'index'):''}</span></div><div class="actions">${f?`<span class="chip${f==='mixed'?' warn':' gold'}">${f==='mixed'?'Mixed flights':esc(f)}</span>`:''}<span class="ib">${I.edit}</span></div></div>
+      ${u.members.slice().sort((a,b)=>(idx(a)??99)-(idx(b)??99)).map(x=>`<div class="tr num" style="grid-template-columns:minmax(0,1fr) 54px;min-height:36px;font-size:13.5px"><span class="trunc">${esc(x.p.name)}</span><span class="r muted">${idx(x)==null?'—':idxTxt(idx(x))}</span></div>`).join('')}</div>`; };
+  el.innerHTML=`<div class="toolbar"><div class="actions"><button class="btn${U.solo.length||!U.multi.length?' pri':''}" id="tmBuild">${U.multi.length?(U.solo.length?'Build the rest':'Re-draw teams'):'Build teams'}</button><button class="btn" id="tmAdd">${I.plus}Team by hand</button>${canGroups?`<button class="btn" id="tmGroups">Teams = the groups</button>`:''}${U.multi.length?`<button class="btn" id="tmClear">Clear teams</button>`:''}</div>
+    <span class="muted" style="margin-left:auto;font-size:13px">${U.multi.length?`${U.multi.length} team${U.multi.length===1?'':'s'}${full===U.multi.length?` of ${size}`:` · ${full} with all ${size}`} · ${all.length} players${U.solo.length?` · <span class="neg">${U.solo.length} not on a team</span>`:''}`:`${all.length} players make ${need} team${need===1?'':'s'} of ${size}`}</span></div>
+  ${off.length?`<div class="banner">${off.length} team${off.length===1?' is':'s are'} not ${size} players: ${esc(off.slice(0,8).map(u=>'Team '+u.n+' ('+u.members.length+')').join(', '))}${off.length>8?'…':''}. Tap a team to change who is on it.</div>`:''}
+  ${U.multi.length?`<div class="grid g3">${U.multi.map(card).join('')}</div>`:`<div class="card"><div class="empty"><b>No teams yet</b><span>Every player is on their own. Build the teams of ${size} in one go — one from each handicap tier, balanced, or drawn at random${F.count>1?', inside each flight':''} — or put them together by hand.${t?' The teams are the tournament’s: the same for every round, numbered on its Field tab.':''}</span></div></div>`}
+  ${U.solo.length&&U.multi.length?`<div class="card" style="overflow:hidden"><div class="cardhead"><div><h2 class="h2">Not on a team</h2><span class="muted">${U.solo.length} player${U.solo.length===1?'':'s'} — tap one to start a team, or Build the rest</span></div></div>
+    ${U.solo.map(u=>u.members[0]).sort((a,b)=>a.p.name.localeCompare(b.p.name)).map(x=>`<div class="tr num click" data-solo="${x.p.id}" style="grid-template-columns:minmax(0,1fr) 70px 54px 40px"><b class="trunc">${esc(x.p.name)}</b><span class="muted">${F.count>1&&x.p.flight?'Flight '+esc(x.p.flight):''}</span><span class="r muted">${idx(x)==null?'—':idxTxt(idx(x))}</span><span class="ib">${I.plus}</span></div>`).join('')}</div>`:''}
+  ${stepNav(ev,'teams')}`;
+  wireStepNav(el);
+  $('tmBuild').onclick=()=>buildTeams(ev); $('tmAdd').onclick=()=>editEventTeam(ev,null);
+  const tg=$('tmGroups'); if(tg) tg.onclick=()=>{ const gs=ev.groups.filter(g=>g.players.length); if(!confirm(`Make each of the ${gs.length} groups a team? Everyone in a group becomes one team${U.multi.length?', replacing the teams there now':''}.`)) return;
+    writeTeams(ev,gs.map(g=>g.players.slice())); golfSave(ev); render(); toast(`${gs.length} teams — one per group`); };
+  const tc=$('tmClear'); if(tc) tc.onclick=()=>{ if(!confirm('Clear every team? Each player goes back on their own.')) return; writeTeams(ev,all.map(x=>[x.p])); golfSave(ev); render(); toast('Teams cleared'); };
+  el.querySelectorAll('[data-tm]').forEach(c=>c.onclick=()=>editEventTeam(ev,U.multi.find(u=>u.key===c.dataset.tm)));
+  el.querySelectorAll('[data-solo]').forEach(r=>r.onclick=()=>editEventTeam(ev,null,all.find(x=>x.p.id===r.dataset.solo)));
+}
+/* build every team in one go */
+function buildTeams(ev){
+  const t=evTourney(ev), size0=Math.max(2,teamSizeOf(ev)), all=evPlayers(ev), U=teamUnits(ev), F=ev.flights||{}, byF=F.count>1;
+  const ixm=new Map(all.map(x=>[x.p.id,hcpOf(ev,x.p,x.grp).idx])), idxOf=p=>ixm.get(p.id), hasIdx=all.filter(x=>idxOf(x.p)!=null).length;
+  const hasScores=Object.keys(scoresFor(ev)||{}).length>0, nSolo=U.solo.length;
+  const methods=[['abcd','A-B-C-D — one player from each handicap tier'],['snake','Balanced — dealt in order so combined handicaps come out even'],['random','Random draw'],['hcp','By handicap — lowest together'],['order','In field order']];
+  openDrawer({kicker:ev.name+' · Teams',title:'Build teams',saveLabel:'Set teams',wide:true,
+    body:pair(t?`<div class="fld"><span class="lbl">Players per team</span><div class="inp" style="display:flex;align-items:center;background:var(--ivory)">${size0} — from the round’s format</div><input type="hidden" id="btN" value="${size0}"></div>`:field('Players per team','btN',size0,{type:'select',options:[2,3,4,5,6].map(n=>[n,n+' players'])}),
+        field('How','btM',hasIdx>=all.length*0.8?'abcd':'random',{type:'select',options:methods}))+
+      (U.multi.length&&nSolo?`<label class="check" style="align-items:flex-start"><input type="checkbox" id="btKeep" checked><span>Keep the ${U.multi.length} team${U.multi.length===1?'':'s'} already made and only team up the ${nSolo} player${nSolo===1?'':'s'} on their own</span></label>`:'')+
+      `<p class="hint" style="margin:0">${byF?'Teams are made inside each flight. ':''}${hasIdx<all.length?`${all.length-hasIdx} player${all.length-hasIdx===1?' has':'s have'} no Handicap Index and ${all.length-hasIdx===1?'is':'are'} treated as the highest. `:''}${t?'These are the tournament’s teams: the same for every round, numbered on its Field tab.':''}${hasScores?' Scores are already in; they stay with each player.':''}</p>
+       <div class="fld"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span class="lbl" id="btSum">Preview</span><button class="btn sm" type="button" id="btAgain">Draw again</button></div><div class="mini" id="btPrev"></div></div>
+       ${ev.groups.length?'<p class="hint">The groups are not changed here — rebuild them on the next step so each team plays together.</p>':''}`,
+    wire:r=>{ const q=id=>r.querySelector('#'+id);
+      const run=()=>{ const size=+q('btN').value||size0, method=q('btM').value, keep=q('btKeep')&&q('btKeep').checked;
+        const pool=(keep?U.solo.flatMap(u=>u.members):all).map(x=>x.p), order=new Map(all.map((x,i)=>[x.p.id,i]));
+        const fkey=p=>F.names.includes(p.flight)?p.flight:'', buckets=byF?F.names.concat(['']).map(n=>pool.filter(p=>fkey(p)===n)).filter(b=>b.length):[pool];
+        const chunk=ps=>{ const out=[]; for(let i=0;i<ps.length;i+=size) out.push(ps.slice(i,i+size)); return out; };
+        const make=ps=>method==='hcp'?chunk(ps.slice().sort((a,b)=>(idxOf(a)??99)-(idxOf(b)??99)||a.name.localeCompare(b.name))):method==='order'?chunk(ps.slice().sort((a,b)=>order.get(a.id)-order.get(b.id))):drawTeams(ps,size,method,idxOf).filter(x=>x.length);
+        const teams=buckets.flatMap(make); r._teams=teams; r._size=size; r._method=method;
+        const by={}; teams.forEach(x=>{ by[x.length]=(by[x.length]||0)+1; });
+        q('btSum').textContent='Preview — '+(Object.keys(by).sort((a,b)=>b-a).map(k=>`${by[k]} team${by[k]===1?'':'s'} of ${k}`).join(', ')||'no players to team up');
+        q('btAgain').hidden=method==='hcp'||method==='order'||method==='snake';
+        q('btPrev').innerHTML=teams.map((tm,i)=>{ const v=tm.map(idxOf), s=v.every(a=>a!=null)?fmtH(Math.round(v.reduce((a,b)=>a+b,0)*10)/10,'index'):'—';
+          return `<div class="mr num" style="grid-template-columns:34px minmax(0,1fr) 60px"><b>${i+1}</b><span>${esc(tm.slice().sort((a,b)=>(idxOf(a)??99)-(idxOf(b)??99)).map(p=>p.name).join(' · '))}${byF&&tm[0].flight?` <span class="muted">· ${esc(tm[0].flight)}</span>`:''}</span><span class="r muted">${s}</span></div>`; }).join('')||'<div class="mr"><span class="muted">Everyone is already on a team.</span></div>'; };
+      q('btN').onchange=run; q('btM').onchange=run; q('btAgain').onclick=run; const k=q('btKeep'); if(k) k.onchange=run; run(); },
+    save:()=>{ const r=$('dBody'), teams=r._teams||[]; if(!teams.length){ toast('Nobody to team up'); return false; }
+      writeTeams(ev,teams); if(!t&&r._size!==ev.teamSize) ev.teamSize=r._size; ev.draw={method:r._method,at:new Date().toISOString(),size:r._size};
+      golfSave(ev); toast(`${teams.length} team${teams.length===1?'':'s'} set${ev.groups.length?' — rebuild the groups next':''}`); }});
+}
+/* one team by hand: who is on it */
+function editEventTeam(ev,u,start){
+  const all=evPlayers(ev), size=Math.max(2,teamSizeOf(ev)), U=teamUnits(ev), was=u?u.members.map(x=>x.p):[];
+  const mem=u?was.slice():start?[start.p]:[], idxOf=p=>{ const x=all.find(y=>y.p.id===p.id); return x?hcpOf(ev,x.p,x.grp).idx:null; };
+  const teamOf=p=>U.multi.find(x=>x.members.some(m=>m.p.id===p.id));
+  const rows=()=>mem.map((p,i)=>`<div class="mr num" style="grid-template-columns:minmax(0,1fr) 54px 28px"><span class="trunc">${esc(p.name)}</span><span class="r muted">${idxOf(p)==null?'—':idxTxt(idxOf(p))}</span><button class="ib" type="button" data-trm="${i}" aria-label="Take ${esc(p.name)} off the team">${I.x}</button></div>`).join('')||'<div class="mr"><span class="muted">Nobody yet — add players below.</span></div>';
+  const opts=()=>{ const inM=new Set(mem.map(p=>p.id)), free=all.filter(x=>!inM.has(x.p.id)&&!teamOf(x.p)).sort((a,b)=>a.p.name.localeCompare(b.p.name)), other=all.filter(x=>!inM.has(x.p.id)&&teamOf(x.p)&&teamOf(x.p)!==u).sort((a,b)=>a.p.name.localeCompare(b.p.name));
+    const o=x=>`<option value="${x.p.id}">${esc(x.p.name)}${idxOf(x.p)==null?'':' · '+idxTxt(idxOf(x.p))}${teamOf(x.p)&&teamOf(x.p)!==u?' — on Team '+teamOf(x.p).n:''}</option>`;
+    return `<option value="">— Add a player —</option>`+(free.length?`<optgroup label="Not on a team">${free.map(o).join('')}</optgroup>`:'')+(other.length?`<optgroup label="On another team (moves them)">${other.map(o).join('')}</optgroup>`:''); };
+  openDrawer({kicker:ev.name+' · Teams',title:u?'Team '+u.n:'New team',
+    body:`<div class="fld"><span class="lbl" id="etL"></span><div class="mini" id="etRows"></div></div><div class="fld"><label class="lbl" for="etAdd">Add</label><select class="inp" id="etAdd"></select></div>`,
+    wire:r=>{ const draw=()=>{ r.querySelector('#etL').textContent=`Players · ${mem.length} of ${size}`; r.querySelector('#etRows').innerHTML=rows(); r.querySelector('#etAdd').innerHTML=opts();
+        r.querySelectorAll('[data-trm]').forEach(b=>b.onclick=()=>{ mem.splice(+b.dataset.trm,1); draw(); }); };
+      r.querySelector('#etAdd').onchange=e=>{ const x=all.find(y=>y.p.id===e.target.value); if(x) mem.push(x.p); draw(); }; draw(); },
+    save:()=>{ if(!u&&mem.length<2){ toast('Pick at least two players'); return false; }
+      setTeam(ev,u?u.key:'',mem,was); golfSave(ev); },
+    del:u?()=>{ writeTeams(ev,was.map(p=>[p])); golfSave(ev); toast('Team broken up'); }:null,delLabel:'Break up the team'});
+}
+
+/* ============ Step 4 · Groups ============ */
 function gGroups(el,ev){
   const cols='grid-template-columns:100px minmax(0,1.1fr) 110px 70px minmax(0,2fr) 40px';
-  const F=ev.flights||{}, pool=ev.pool||[];
-  el.innerHTML=`<div class="toolbar"><div class="actions">${F.count?`<button class="btn pri" id="ggFl">Build groups from flights</button>`:`<button class="btn pri" id="ggFld"${evPlayers(ev).length?'':' disabled'}>Build groups from field</button>`}<button class="btn" id="ggAdd">${I.plus}Add group</button>${ev.groups.length?`<button class="btn" id="ggPrint">Print scorecards</button>`:''}</div><span class="muted" style="margin-left:auto;font-size:13px">Each group gets its own group ID. Players enter it on the scoring page.</span></div>
-  ${pool.length?`<div class="banner">${pool.length} player${pool.length===1?' isn’t':'s aren’t'} in a group yet. ${F.count?'Build groups from flights':'Build groups from the field'} to place them.</div>`:''}
+  const F=ev.flights||{}, pool=ev.pool||[], TM=needsTeams(ev), U=TM?teamUnits(ev):null;
+  const oneBall=TM&&eventFormats(ev).some(f=>(FORMATS[f]||{}).entry==='team');
+  const split=oneBall?U.multi.filter(u=>u.members.every(m=>m.grp)&&new Set(u.members.map(m=>m.grp.id)).size>1):[];
+  el.innerHTML=`<div class="toolbar"><div class="actions"><button class="btn${ev.groups.length&&!pool.length&&!split.length?'':' pri'}" id="ggBuild"${evPlayers(ev).length?'':' disabled'}>${ev.groups.length?'Rebuild groups':'Build groups'}</button><button class="btn" id="ggAdd">${I.plus}Add group</button>${ev.groups.length?`<button class="btn" id="ggPrint">Print scorecards</button>`:''}</div><span class="muted" style="margin-left:auto;font-size:13px">Each group gets its own group ID. Players enter it on the scoring page.</span></div>
+  ${TM&&!U.multi.length&&evPlayers(ev).length?`<div class="banner" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><span style="flex:1 1 280px">The teams are not set yet, so groups would only be players in order. Set the teams first and each group is built from whole teams.</span><button class="btn sm pri" id="ggTeams">Set the teams</button></div>`:''}
+  ${split.length?`<div class="banner">${split.length} team${split.length===1?' is':'s are'} split across groups (${esc(split.slice(0,6).map(u=>'Team '+u.n).join(', '))}${split.length>6?'…':''}). Rebuild the groups so each team plays together.</div>`:''}
+  ${pool.length?`<div class="banner">${pool.length} player${pool.length===1?' isn’t':'s aren’t'} in a group yet. ${ev.groups.length?'Rebuild the groups, or add them to one by hand.':'Build the groups to place them.'}</div>`:''}
   <div class="card" style="overflow:hidden">${ev.groups.length?`<div class="tw"><div class="t" style="min-width:820px"><div class="tr th" style="${cols}"><span>Group ID</span><span>Group</span><span>Course</span><span>Starts</span><span>Players</span><span></span></div>
-   ${ev.groups.slice().sort((a,b)=>(a.teeTime?1:0)-(b.teeTime?1:0)||a.course.localeCompare(b.course)||(a.teeTime||'').localeCompare(b.teeTime||'')||(+a.startHole-+b.startHole)).map(g=>`<div class="tr click" data-gg="${g.id}" style="${cols}"><b style="letter-spacing:.06em;color:var(--navy)">${esc(g.code)}</b>${(()=>{ const hs=g.players.map(p=>playerHcp(ev,g,p).ch); const tot=hs.every(v=>v!=null)&&hs.length?hs.reduce((a,v)=>a+v,0):null; return `<div class="cell2"><span class="trunc">${esc(g.label||'—')}</span>${tot!=null?`<small>Combined ${fmtH(tot,'course')}</small>`:''}</div>`; })()}<span class="muted">${esc(courseById(g.course)?.name||'')}</span><span class="num">${g.teeTime?fmtTime(g.teeTime):'Hole '+(+g.startHole||1)}</span><span class="trunc">${g.players.map(p=>{ const h=playerHcp(ev,g,p); return esc(p.name)+(h.ch!=null?` <span class="muted">(${fmtH(h.ch,'course')})</span>`:''); }).join(', ')||'<span class="muted">No players</span>'}</span><span class="ib">${I.edit}</span></div>`).join('')}</div></div>`
-   :`<div class="empty"><b>No groups yet</b><span>${F.count?'Build groups from the flights — groups stay inside each flight, and starting holes follow combined handicap.':'Build groups from the field, or add them by hand.'}</span></div>`}</div>`;
-  $('ggAdd').onclick=()=>editGroup(ev,null);
+   ${ev.groups.slice().sort((a,b)=>(a.teeTime?1:0)-(b.teeTime?1:0)||a.course.localeCompare(b.course)||(a.teeTime||'').localeCompare(b.teeTime||'')||(+a.startHole-+b.startHole)).map(g=>`<div class="tr click" data-gg="${g.id}" style="${cols}"><b style="letter-spacing:.06em;color:var(--navy)">${esc(g.code)}</b>${(()=>{ const hs=g.players.map(p=>playerHcp(ev,g,p).ch); const tot=hs.every(v=>v!=null)&&hs.length?hs.reduce((a,v)=>a+v,0):null; const tk=TM?[...new Set(g.players.map(p=>p.team).filter(Boolean))].map(teamNo).filter(isFinite):[]; return `<div class="cell2"><span class="trunc">${esc(g.label||'—')}</span><small>${[tk.length&&tk.length<=2&&U.multi.length?'Team '+tk.join(' & '):'',tot!=null?'Combined '+fmtH(tot,'course'):''].filter(Boolean).join(' · ')}</small></div>`; })()}<span class="muted">${esc(courseById(g.course)?.name||'')}</span><span class="num">${g.teeTime?fmtTime(g.teeTime):'Hole '+(+g.startHole||1)}</span><span class="trunc">${g.players.map(p=>{ const h=playerHcp(ev,g,p); return esc(p.name)+(h.ch!=null?` <span class="muted">(${fmtH(h.ch,'course')})</span>`:''); }).join(', ')||'<span class="muted">No players</span>'}</span><span class="ib">${I.edit}</span></div>`).join('')}</div></div>`
+   :`<div class="empty"><b>No groups yet</b><span>${TM&&U.multi.length?`Build the groups from the ${U.multi.length} teams — each team plays together${F.count>1?', inside its flight':''}.`:F.count>1?'Build the groups from the flights — groups stay inside each flight.':'Build the groups from the field, or add them by hand.'}</span></div>`}</div>`;
+  $('ggAdd').onclick=()=>editGroup(ev,null); $('ggBuild').onclick=()=>buildGroups(ev);
   const pr=$('ggPrint'); if(pr) pr.onclick=()=>printScorecards(ev);
-  const a=$('ggFl'); if(a) a.onclick=()=>buildGroupsFromFlights(ev);
-  const b=$('ggFld'); if(b) b.onclick=()=>buildGroupsFromField(ev);
+  const gt=$('ggTeams'); if(gt) gt.onclick=()=>{ view.getab='teams'; render(); };
   el.querySelectorAll('[data-gg]').forEach(r=>r.onclick=()=>editGroup(ev,ev.groups.find(g=>g.id===r.dataset.gg)));
 }
 function groupsConfirmNote(ev){ const hasScores=Object.keys(scoresFor(ev)||{}).length>0;
   return ev.groups.length?`<div class="banner">This replaces the ${ev.groups.length} current groups and their group IDs.${hasScores?' Scores already entered stay with each player.':''}${ev.status==='live'?' Scoring is open — re-share group IDs with players.':''}</div>`:''; }
+/* one way in: with flights the groups are built inside each flight on its course and start; without, from the field */
+function buildGroups(ev){ if(!evPlayers(ev).length){ toast('Import or add the field first'); return; } const F=ev.flights||{}; return F.count?buildGroupsFromFlights(ev):buildGroupsFromField(ev); }
 function buildGroupsFromFlights(ev){
   const F=ev.flights; if(!F||!F.count){ toast('Set flights first'); return; }
-  const basis=F.basis||'course', unit=F.unit||'player', per=F.perGroup||Math.max(1,Math.round((F.groupSize||4)/(unit==='team'?2:1)));
-  const units=flightUnits(ev,basis,unit);
-  const plan={flights:F.names.map(n=>({name:n,units:units.filter(u=>u.members.every(m=>m.p.flight===n)&&u.val!=null).sort((a,b)=>a.val-b.val||a.label.localeCompare(b.label))}))};
-  const loose=units.filter(u=>!plan.flights.some(f=>f.units.includes(u)));
-  const P=flightPlan(ev);
-  const preview=start=>{ const gs=buildFlightGroups(ev,plan,per,F.courseOf||F.courses||'split',start,P);
-    for(let i=0;i<loose.length;i+=per){ const us=loose.slice(i,i+per); gs.push({id:uid(),code:newCode({groups:gs}),course:ev.defaultCourse||homeCourseId(),startHole:1,label:'Not flighted',players:us.flatMap(u=>u.members.map(m=>({...m.p})))}); }
-    return gs; };
-  const summary=gs=>F.names.map(n=>{ const fg=gs.filter(x=>x.flight===n); const tee=P[n]&&P[n].start==='tee'; return `<div class="mr num" style="grid-template-columns:70px minmax(0,1fr)"><b>Flight ${n}</b><div class="cell2"><span>${fg.length} groups · ${courseById(fg[0]?.course)?.name||''} · ${tee?'tee times off hole '+P[n].hole:'shotgun'}</span><small>${tee?fg.map(x=>fmtTime(x.teeTime)).join(', '):'Holes '+fg.map(x=>x.startHole+(/ B /.test(x.label)?'B':'')).join(', ')}</small></div></div>`; }).join('');
-  const odd=gs=>gs.filter(x=>x.players.length!==(F.groupSize||4));
-  openDrawer({kicker:ev.name+' · Groups',title:'Build groups from flights',saveLabel:'Build groups',
-    body:`<p style="margin:0">Groups of ${F.groupSize||4}${unit==='team'?`, ${per} teams each`:''}, formed inside each flight from lowest handicap up, on each flight’s course and start from the Flights tab. Shotgun flights get holes 1, 2, 3… by combined handicap; tee-time flights go off in the same order.</p><input type="hidden" id="bgS" value="shotgun">`+
-      `<div class="mini" id="bgSum">${summary(preview('shotgun'))}</div><div id="bgOdd"></div>${groupsConfirmNote(ev)}`,
-    wire:r=>{ const upd=()=>{ const gs=preview('shotgun'); r.querySelector('#bgSum').innerHTML=summary(gs); const o=odd(gs); r.querySelector('#bgOdd').innerHTML=o.length?`<div class="banner">${o.length} group${o.length>1?'s':''} won’t be full: ${esc(o.map(x=>x.players.length+' players · '+(x.flight?'Flight '+x.flight:x.label)).join('; '))}.</div>`:''; }; upd(); },
-    save:()=>{ const gs=preview('shotgun'); ev.groups=gs.map(({flight,...grp})=>grp); ev.pool=[]; golfSave(ev); toast(`${ev.groups.length} groups built`); }});
+  const basis=F.basis||'course', TM=needsTeams(ev)||F.unit==='team', unit=TM?'team':'player', one=F.count<2;
+  const units=flightUnits(ev,basis,unit), sz={}; units.forEach(u=>{ sz[u.members.length]=(sz[u.members.length]||0)+1; });
+  const typ=+((Object.entries(sz).sort((a,b)=>b[1]-a[1])[0]||[1])[0])||1, size0=Math.max(typ,Math.min(6,F.groupSize||4)), teamsMade=TM&&typ>1;   // the usual team size decides how many teams share a group
+  const P=flightPlan(ev), rnd=new Map(units.map(u=>[u,secureInt(1000000)]));
+  const tnum=u=>{ const n=teamNo(u.members[0].p.team); return isFinite(n)?n:1e6; };
+  const build=(size,order)=>{ const per=Math.max(1,Math.round(size/typ)), key=u=>order==='team'?tnum(u):order==='random'?rnd.get(u):(u.val==null?999:u.val);
+    const us=units.map(u=>({members:u.members,label:u.label,val:key(u),src:u}));
+    const plan={flights:F.names.map(n=>({name:n,units:us.filter(u=>one||u.members.every(m=>m.p.flight===n)).sort((a,b)=>a.val-b.val||a.label.localeCompare(b.label))}))};
+    const loose=us.filter(u=>!plan.flights.some(f=>f.units.includes(u)));
+    const gs=buildFlightGroups(ev,plan,per,F.courseOf||F.courses||'split','shotgun',P);
+    for(let i=0;i<loose.length;i+=per){ const g2=loose.slice(i,i+per); gs.push({id:uid(),code:newCode({groups:gs}),course:ev.defaultCourse||homeCourseId(),startHole:1,label:'Not in a flight',players:g2.flatMap(u=>u.members.map(m=>({...m.p})))}); }
+    return {gs,per}; };
+  const summary=(gs,per)=>F.names.map(n=>{ const fg=gs.filter(x=>x.flight===n); const tee=P[n]&&P[n].start==='tee'; return `<div class="mr num" style="grid-template-columns:${one?'':'70px '}minmax(0,1fr)">${one?'':`<b>Flight ${n}</b>`}<div class="cell2"><span>${fg.length} group${fg.length===1?'':'s'}${teamsMade?` · ${per===1?'one team':per+' teams'} each`:''} · ${courseById(fg[0]?.course)?.name||''} · ${tee?'tee times off hole '+P[n].hole:'shotgun'}</span><small>${tee?fg.map(x=>fmtTime(x.teeTime)).join(', '):'Holes '+fg.map(x=>x.startHole+(/\d B( ·|$)/.test(x.label)?'B':'')).join(', ')}</small></div></div>`; }).join('');
+  openDrawer({kicker:ev.name+' · Groups',title:'Build groups',saveLabel:'Build groups',
+    body:`<p style="margin:0">${teamsMade?`${units.length} teams — each team stays together`:`${units.reduce((a,u)=>a+u.members.length,0)} players`}${one?'':`, inside each of the ${F.count} flights`}, on the course and start set on the Flights step.</p>`+
+      pair(field('Players per group','bgN',size0,{type:'select',options:[2,3,4,5,6].filter(n=>n>=Math.min(typ,6)).map(n=>[n,String(n)])}),field('Order','bgO',teamsMade?'team':'hcp',{type:'select',options:[['hcp','By handicap — lowest on hole 1 or first off']].concat(teamsMade?[['team','By team number']]:[],[['random','Random draw']])}))+
+      (needsTeams(ev)&&!teamsMade?'<div class="banner">The teams are not set, so these groups are just players in order. Set the teams first (the Teams step) to keep each team together.</div>':'')+
+      `<div class="mini" id="bgSum"></div><div id="bgOdd"></div>${groupsConfirmNote(ev)}`,
+    wire:r=>{ const upd=()=>{ const size=+r.querySelector('#bgN').value||size0, {gs,per}=build(size,r.querySelector('#bgO').value); r._b={gs,per,size}; r.querySelector('#bgSum').innerHTML=summary(gs,per);
+        const o=gs.filter(x=>x.players.length!==size); r.querySelector('#bgOdd').innerHTML=o.length?`<div class="banner">${o.length} group${o.length>1?'s':''} won’t be ${size}: ${esc(o.slice(0,8).map(x=>x.players.length+' players'+(one||!x.flight?'':' · Flight '+x.flight)).join('; '))}${o.length>8?'…':''}.</div>`:''; };
+      r.querySelector('#bgN').onchange=upd; r.querySelector('#bgO').onchange=upd; upd(); },
+    save:()=>{ const b=$('dBody')._b; if(!b) return false; ev.groups=b.gs.map(({flight,...grp})=>grp); ev.pool=[]; F.groupSize=b.size; F.perGroup=b.per; golfSave(ev); toast(`${ev.groups.length} groups built`); }});
 }
 function buildGroupsFromField(ev){
   const all=evPlayers(ev); if(!all.length){ toast('Import or add the field first'); return; }
   const units=[], seen=new Map(); all.forEach(({p})=>{ const k=p.team||('p'+p.id); if(!seen.has(k)){ seen.set(k,[]); units.push(seen.get(k)); } seen.get(k).push(p); });
   openDrawer({kicker:ev.name+' · Groups',title:'Build groups from the field',saveLabel:'Build groups',
     body:`<p style="margin:0">${all.length} players${units.some(u=>u.length>1)?` in ${units.length} teams — teams stay together`:''}. No flights are set, so groups follow field order.</p>`+
-      pair(field('Players per group','bgN',Math.max(2,Math.min(6,teamSizeOf(ev)>=3?teamSizeOf(ev):4)),{type:'select',options:[[2,'2'],[3,'3'],[4,'4'],[5,'5'],[6,'6']]}),field('Courses','bgC',golfData().courses.length>1?'split':(golfData().courses[0]||{}).id,{type:'select',options:golfData().courses.map(c=>[c.id,'All on '+courseShort(c.id)]).concat(golfData().courses.length>1?[['split',`Split between ${courseShort(golfData().courses[0].id)} and ${courseShort(golfData().courses[1].id)}`]]:[])}))+
+      pair(field('Players per group','bgN',Math.max(2,Math.min(6,teamSizeOf(ev)>=3?teamSizeOf(ev):4)),{type:'select',options:[[2,'2'],[3,'3'],[4,'4'],[5,'5'],[6,'6']]}),field('Courses','bgC',(evTourney(ev)||{}).course&&courseById(evTourney(ev).course)?evTourney(ev).course:golfData().courses.length>1?'split':(golfData().courses[0]||{}).id,{type:'select',options:golfData().courses.map(c=>[c.id,'All on '+courseShort(c.id)]).concat(golfData().courses.length>1?[['split',`Split between ${courseShort(golfData().courses[0].id)} and ${courseShort(golfData().courses[1].id)}`]]:[])}))+
       field('Start','bgS','shotgun',{type:'select',options:[['shotgun','Shotgun — groups spread across holes 1–18'],['one','Everyone off hole 1']]})+groupsConfirmNote(ev),
     save:()=>{ const size=+fv('bgN'), mode=fv('bgC'), start=fv('bgS'); const groups=[]; let cur=[];
       for(const u of units){ if(cur.length&&cur.length+u.length>size){ groups.push(cur); cur=[]; } cur=cur.concat(u); } if(cur.length) groups.push(cur);
