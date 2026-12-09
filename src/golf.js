@@ -480,6 +480,8 @@ function planFlights(ev,count,basis,unit,per,courseOf){
 function flightPlan(ev){ const F=ev.flights||{}; F.plan=F.plan||{};
   (F.names||[]).forEach(n=>{ const p=F.plan[n]=F.plan[n]||{}; if(!p.course) p.course=(F.courseOf&&F.courseOf[n])||ev.defaultCourse||homeCourseId(); if(!p.start) p.start='shotgun'; if(!p.first) p.first='08:30'; if(p.gap==null) p.gap=8; if(!p.hole) p.hole=1; });
   F.courseOf=Object.fromEntries((F.names||[]).map(n=>[n,F.plan[n].course])); return F.plan; }
+/* when a shotgun group starts: the time set on its flight's start (blank until someone sets one) */
+const shotgunAt=(ev,grp)=>{ const F=ev&&ev.flights, P=F&&F.plan; if(!P||(grp&&grp.teeTime)) return ''; const f=(grp&&(grp.players.find(p=>p.flight)||{}).flight)||(F.names||[])[0], p=P[f]; return p&&p.start!=='tee'&&p.at?p.at:''; };
 const fmtTime=t=>{ const [h,m]=String(t||'').split(':').map(Number); if(!isFinite(h)) return t||''; const ap=h>=12?'PM':'AM'; return ((h%12)||12)+':'+String(m||0).padStart(2,'0')+' '+ap; };
 const addMin=(t,min)=>{ const [h,m]=String(t).split(':').map(Number); const x=(h*60+(m||0)+min)%1440; return String(Math.floor(x/60)).padStart(2,'0')+':'+String(x%60).padStart(2,'0'); };
 /* the club's courses, in order — the first two take a split field; a course's short name labels its groups */
@@ -526,7 +528,7 @@ function gField(el,ev){
   const rows=all.slice().sort((a,b)=>(a.p.flight||'~').localeCompare(b.p.flight||'~')||((a.p.team&&teamN.get(a.p.team))||999)-((b.p.team&&teamN.get(b.p.team))||999)||a.p.name.localeCompare(b.p.name));
   const noIdx=all.filter(x=>hcpOf(ev,x.p,x.grp).idx==null).length;
   const cols='grid-template-columns:minmax(0,1.5fr) 90px 64px 56px 70px 60px 90px 40px';
-  el.innerHTML=`<div class="toolbar"><div class="actions">${t?`<button class="btn pri" id="gfImp">${I.down}Import field from ${esc(t.name)}</button>`:''}<button class="btn" id="gfAdd">${I.plus}Add player</button>${all.length>=2&&!needsTeams(ev)&&enabledGames().some(g=>g.tool)?`<button class="btn" id="gfDraw">Draw partners</button>`:''}</div>
+  el.innerHTML=`<div class="toolbar"><div class="actions">${t?`<button class="btn pri" id="gfImp">${I.down}Import field from ${esc(t.name)}</button>`:''}<button class="btn" id="gfAdd">${I.plus}Add player</button>${all.length>=2&&!needsTeams(ev)&&enabledGames().some(g=>g.tool)?`<button class="btn" id="gfDraw">Draw partners</button>`:''}${all.length&&canResetSetup(t,ev)?`<button class="btn" id="gfReset">Reset setup</button>`:''}</div>
     <span class="muted" style="margin-left:auto;font-size:13px">${all.length} players${BB||t?` · ${new Set(all.map(x=>x.p.team).filter(Boolean)).size} teams`:''}${noIdx?` · <span class="neg">${noIdx} without an index</span>`:''}</span></div>
   ${!t&&!all.length?'<div class="banner">Link this event to a tournament in Details to import its field, or add players one at a time.</div>':''}
   <div class="card" style="overflow:hidden">${all.length?`<div class="tw"><div class="t" style="min-width:860px"><div class="tr th" style="${cols}"><span>Player</span><span>Team</span><span class="r">Index</span><span class="r">CH</span><span>Tee</span><span>Flight</span><span>Group</span><span></span></div>
@@ -535,6 +537,7 @@ function gField(el,ev){
   ${all.length?`<div style="display:flex;justify-content:flex-end"><button class="btn pri" id="gfNext">Next: ${ev.gameId?'groups':'flights'} ${I.chev}</button></div>`:''}`;
   const imp=$('gfImp'); if(imp) imp.onclick=()=>importFieldToEvent(ev,t);
   const dr=$('gfDraw'); if(dr) dr.onclick=()=>drawPartners(ev);
+  const rs=$('gfReset'); if(rs) rs.onclick=()=>resetSetup(t,ev);
   $('gfAdd').onclick=()=>editFieldPlayer(ev,null);
   const nx=$('gfNext'); if(nx) nx.onclick=()=>{ view.getab=ev.gameId?'groups':'flights'; render(); };   // a small group's game never has flights
   el.querySelectorAll('[data-fp]').forEach(r=>r.onclick=()=>editFieldPlayer(ev,all.find(x=>x.p.id===r.dataset.fp)));
@@ -628,16 +631,17 @@ function gFlights(el,ev){
   </div>
   ${cur.length?`${(()=>{ const P=flightPlan(ev); const byC={}; F.names.forEach(n=>{ const p=P[n]; (byC[p.course]=byC[p.course]||[]).push(p.start); });
       const clash=Object.entries(byC).filter(([,s])=>s.includes('tee')&&s.includes('shotgun')).map(([c])=>courseById(c).name);
+      const anyTee=F.names.some(n=>P[n].start==='tee'), PC=`84px 160px 150px 150px ${anyTee?'90px 80px ':''}minmax(0,1fr)`;   // a shotgun has a time and nothing else
       return `<div class="card" style="overflow:hidden"><div class="cardhead"><div><h2 class="h2">Course &amp; start by flight</h2><span class="muted">Pick where each flight plays and how it starts. Changes apply when you build groups.</span></div></div>
-      <div class="tw"><div class="t" style="min-width:760px"><div class="tr th" style="grid-template-columns:84px 150px 150px 140px 90px 80px minmax(0,1fr)"><span>Flight</span><span>Course</span><span>Start</span><span>First tee time</span><span>Gap (min)</span><span>Off hole</span><span></span></div>
+      <div class="tw"><div class="t" style="min-width:760px"><div class="tr th" style="grid-template-columns:${PC}"><span>Flight</span><span>Course</span><span>Start</span><span>${F.names.every(n=>P[n].start==='tee')?'First tee time':anyTee?'Start time':'Shotgun time'}</span>${anyTee?'<span>Gap (min)</span><span>Off hole</span>':''}<span></span></div>
       ${F.names.map(n=>{ const p=P[n], ng=Math.ceil(withH.filter(x=>x.p.flight===n).length/(F.groupSize||4)), tee=p.start==='tee';
-        return `<div class="tr num" style="grid-template-columns:84px 150px 150px 140px 90px 80px minmax(0,1fr)"><b>Flight ${n}</b>
+        return `<div class="tr num" style="grid-template-columns:${PC}"><b>${F.count===1?'Everyone':'Flight '+n}</b>
           <select class="inp" data-fp="${n}|course" aria-label="Flight ${n} course">${golfData().courses.map(c=>`<option value="${c.id}"${c.id===p.course?' selected':''}>${esc(c.name)}</option>`).join('')}</select>
           <select class="inp" data-fp="${n}|start" aria-label="Flight ${n} start"><option value="shotgun"${!tee?' selected':''}>Shotgun</option><option value="tee"${tee?' selected':''}>Tee times</option></select>
-          <input class="inp num" type="time" data-fp="${n}|first" value="${esc(p.first)}" aria-label="Flight ${n} first tee time"${tee?'':' disabled'}>
-          <input class="inp num r" data-fp="${n}|gap" value="${esc(p.gap)}" inputmode="numeric" aria-label="Flight ${n} minutes between groups"${tee?'':' disabled'}>
-          <select class="inp" data-fp="${n}|hole" aria-label="Flight ${n} starting hole"${tee?'':' disabled'}><option value="1"${+p.hole!==10?' selected':''}>1</option><option value="10"${+p.hole===10?' selected':''}>10</option></select>
-          <span class="muted" style="font-size:12.5px">${tee?`${ng} groups · ${fmtTime(p.first)}–${fmtTime(addMin(p.first,Math.max(0,ng-1)*(+p.gap||8)))}`:`${ng} groups on holes by combined handicap`}</span></div>`; }).join('')}</div></div>
+          ${tee?`<input class="inp num" type="time" data-fp="${n}|first" value="${esc(p.first)}" aria-label="Flight ${n} first tee time">`:`<input class="inp num" type="time" data-fp="${n}|at" value="${esc(p.at||'')}" aria-label="Flight ${n} shotgun time">`}
+          ${anyTee?(tee?`<input class="inp num r" data-fp="${n}|gap" value="${esc(p.gap)}" inputmode="numeric" aria-label="Flight ${n} minutes between groups">
+          <select class="inp" data-fp="${n}|hole" aria-label="Flight ${n} starting hole"><option value="1"${+p.hole!==10?' selected':''}>1</option><option value="10"${+p.hole===10?' selected':''}>10</option></select>`:'<span class="muted">—</span><span class="muted">—</span>'):''}
+          <span class="muted" style="font-size:12.5px">${tee?`${ng} groups · ${fmtTime(p.first)}–${fmtTime(addMin(p.first,Math.max(0,ng-1)*(+p.gap||8)))}`:`${ng} groups${p.at?' · shotgun at '+fmtTime(p.at):''} · holes are set on the Groups step`}</span></div>`; }).join('')}</div></div>
       ${clash.length?`<div class="banner" style="margin:12px 22px 18px">${esc(clash.join(' and '))} has both a shotgun and tee times — make sure the tee times go off after the shotgun groups clear the first tee.</div>`:''}</div>`; })()}`:''}
   ${cur.length>1?`<div class="grid ${cur.length>=4?'g4':cur.length===3?'g3':'g2'}">${cur.map(f=>{ const vs=f.ps.map(val).filter(v=>v!=null).sort((a,b)=>a-b); const cs=[...new Set(f.ps.map(x=>courseFor(ev,x.p,x.grp)))];
     return `<div class="card" style="overflow:hidden"><div class="cardhead" style="padding-bottom:10px"><div><h2 class="h2">Flight ${f.n}</h2><span class="muted">${f.ps.length} players${teams?' · '+new Set(f.ps.map(x=>x.p.team||x.p.id)).size+' teams':''}${vs.length?` · ${F.basis==='index'?'Index':'CH'} ${fmtH(vs[0],F.basis)}–${fmtH(vs[vs.length-1],F.basis)}`:''} · ${cs.map(c=>courseById(c)?.name.replace(' Course','')).join(' + ')}</span></div></div>
@@ -717,6 +721,7 @@ function syncTeamsAll(t){ tournamentRounds(t).forEach(r=>{ const e=roundEvent(r)
    their own). Everyone not named keeps the team they have. */
 function writeTeams(ev,list){
   const t=evTourney(ev), moving=new Set(list.flat().map(p=>p.id));
+  if(list.some(x=>x.length>1)){ if(t) t.teamsBuilt=true; else ev.teamsBuilt=true; }   // teams made here, not at sign-up: Reset setup offers to clear them
   if(t){ const tsOld=t.teamSize||1, fl=t.flights&&t.flights.count&&t.flights.of?new Map(t.field.map(f=>[f.id,t.flights.of[tsOld>1?'T'+(f.team||0):f.memberId]])):null;
     if(tsOld<2) t.teamSize=Math.max(2,teamSizeOf(ev));   // a tournament whose round is a team format is a team tournament
     const byM=new Map(t.field.filter(f=>f.memberId).map(f=>[f.memberId,f])), mids=new Set(list.flat().map(p=>p.memberId).filter(Boolean));
@@ -735,6 +740,64 @@ function setTeam(ev,key,members,was){
   if(t&&/^T\d+$/.test(key||'')){ const num=+key.slice(1), byM=new Map(t.field.filter(f=>f.memberId).map(f=>[f.memberId,f])); members.forEach(p=>{ const f=byM.get(p.memberId); if(f) f.team=num; p.team=key; }); syncTeamsAll(t); }
   else if(!t&&key) members.forEach(p=>{ p.team=key; });
   else writeTeams(ev,[members]);
+}
+/* ---------- Reset setup (the Field step and a tournament's Field tab) ----------
+   The owner, Dec 9, 2026: "reset the tournament and clear it out of any groups, etc. That way I can walk through with the pro on
+   setting it up from scratch." It clears what was BUILT on the field — groups (with their IDs), teams made in the builder, flights —
+   on every round of a tournament, and never the field itself. Sponsors' teams, TBD seats and teams that signed up together stay.
+   Scores are only cleared when ticked (they are keyed by player, so they come back with the next groups otherwise). */
+function setupState(t,ev){
+  const evs=t?tournamentRounds(t).map(roundEvent).filter(Boolean):[ev];
+  const S={evs,players:t?t.field.filter(f=>!f.tbd).length:evPlayers(ev).length,groups:evs.reduce((n,e)=>n+e.groups.length,0),teams:0,kept:0,breakable:new Set(),flights:0,scores:0,built:false};
+  if(t){ const by=new Map(); t.field.forEach(f=>{ const k=f.team||0; (by.get(k)||by.set(k,[]).get(k)).push(f); });
+    by.forEach((fs,n)=>{ if(fs.length<2) return; const reg={}; fs.forEach(f=>{ if(f.reg&&f.reg.id) reg[f.reg.id]=(reg[f.reg.id]||0)+1; });
+      if(fs.some(f=>f.tbd||f.sponsorId)||Object.values(reg).some(c=>c>1)) S.kept++; else S.breakable.add(n); });
+    S.teams=(t.teamSize||1)>1?S.breakable.size:0; S.flights=t.flights&&t.flights.count||0; S.built=!!t.teamsBuilt||evs.some(e=>e.draw); }
+  else { S.teams=teamUnits(ev).multi.length; S.flights=ev.flights&&ev.flights.count||0; S.built=true; }
+  S.scores=evs.reduce((n,e)=>n+Object.values(scoresFor(e)).reduce((k,m)=>k+Object.values(m||{}).filter(v=>v!=null).length,0),0);
+  S.any=S.groups+S.teams+S.flights+S.scores>0; return S;
+}
+const canResetSetup=(t,ev)=>!(ev&&ev.gameId)&&setupState(t,ev).any;
+function resetSetup(t,ev){
+  if(!t&&ev) t=evTourney(ev);
+  let S=setupState(t,ev); const evs=S.evs, many=evs.length>1, pl=(n,w)=>`${n} ${w}${n===1?'':'s'}`;
+  const row=(id,on,head,txt,dis)=>`<label class="check" style="align-items:flex-start;margin-top:12px${dis?';opacity:.55':''}"><input type="checkbox" id="${id}"${on&&!dis?' checked':''}${dis?' disabled':''}><span><b>${head}</b><br><span class="muted" style="font-size:13px">${txt}</span></span></label>`;
+  const body=()=>`<p class="muted" style="font-size:13.5px">Clears what was built on top of the field so ${esc(t?t.name:ev.name)} can be set up from the start${many?` — on all ${evs.length} rounds`:''}. <b>The ${pl(S.players,'player')} in the field stay</b>${t?', with their entry fees and sign-up answers':''}.</p>
+    ${row('rsG',true,`Groups${S.groups?' — '+S.groups:''}`,S.groups?`Every group, its starting hole and tee time. The group IDs go with them: scoring links and printed cards for these groups stop working.`:'No groups have been built.',!S.groups)}
+    ${row('rsT',S.built,`Teams${S.teams?' — '+S.teams:''}`,S.teams?`Each player goes back on their own.${S.kept?` ${pl(S.kept,'team')} stay: sponsors’ teams and teams that signed up together.`:''}${S.built?'':' These teams came with the field (a roster import or sign-ups) — tick this only if you mean to pair everyone again.'}`:(S.kept?`Nothing to clear — the ${pl(S.kept,'team')} here are sponsors’ teams or signed up together, and stay.`:'No teams have been made.'),!S.teams)}
+    ${row('rsF',true,`Flights${S.flights>1?' — '+S.flights:''}`,S.flights>1?`The flights, who is in each, and their courses and starts.`:S.flights?'The one flight everyone is in, with its course, start and start time.':'No flights have been set.',!S.flights)}
+    ${S.scores?row('rsS',false,`Scores — ${S.scores} hole${S.scores===1?'':'s'} entered`,`Leave this off to keep them: scores belong to the player and come back with the next groups. Ticked, they are deleted for good — that part cannot be undone.`,false):''}`;
+  openDrawer({kicker:t?t.name:ev.name,title:'Reset setup',saveLabel:'Reset',body:`<div id="rsBody">${body()}</div>`,
+    wire(){ if(CLOUD&&sessionOK&&!KEYMODE) Promise.all(evs.map(e=>fetchScores(e))).then(()=>{ const b=$('rsBody'); if(!b) return; const n=setupState(t,ev).scores; if(n===S.scores) return;   // scores the hub had not loaded yet
+          const keep=['rsG','rsT','rsF'].map(id=>$(id)&&$(id).checked); S=setupState(t,ev); b.innerHTML=body(); ['rsG','rsT','rsF'].forEach((id,i)=>{ const c=$(id); if(c&&!c.disabled) c.checked=keep[i]; }); },()=>{}); },
+    save(){ const on=id=>{ const c=$(id); return !!(c&&c.checked&&!c.disabled); }, o={groups:on('rsG'),teams:on('rsT'),flights:on('rsF'),scores:on('rsS')};
+      if(!o.groups&&!o.teams&&!o.flights&&!o.scores){ toast('Nothing ticked'); return false; }
+      if(o.scores&&!confirm(`Delete ${S.scores} score${S.scores===1?'':'s'}? This cannot be undone.`)) return false;
+      const undo=doResetSetup(t,ev,o), did=[o.groups&&'groups',o.teams&&'teams',o.flights&&'flights',o.scores&&'scores'].filter(Boolean);
+      if(view.page==='golf') view.getab='field';
+      setTimeout(()=>toast(`Setup reset — ${did.join(', ')} cleared`,o.scores?null:()=>{ undo(); persist(); render(); toast('Setup put back'); }),0); }});
+}
+/* does the reset; answers a function that puts back what it cleared (never the scores) */
+function doResetSetup(t,ev,o){
+  const evs=t?tournamentRounds(t).map(roundEvent).filter(Boolean):[ev];
+  const snap={field:t?t.field.map(f=>[f.id,f.team]):null,flights:t&&t.flights?clone(t.flights):null,hadF:!!(t&&t.flights),built:t?t.teamsBuilt:ev.teamsBuilt,
+    evs:evs.map(e=>({e,groups:clone(e.groups),pool:clone(e.pool||[]),flights:clone(e.flights||null),draw:e.draw?clone(e.draw):null}))};
+  if(o.scores) evs.forEach(e=>evPlayers(e).forEach(x=>dropPlayerScores(e,x.p.id)));
+  if(o.groups) evs.forEach(e=>{ e.pool=evPlayers(e).map(x=>x.p); e.groups=[]; if(e.flights) delete e.flights.holes; });
+  if(o.flights){ if(t) delete t.flights; evs.forEach(e=>{ e.flights={count:0,names:[]}; evPlayers(e).forEach(x=>{ x.p.flight=''; }); }); }
+  if(o.teams){
+    if(t){ const S=setupState(t,null), ts=t.teamSize||1, F=t.flights&&t.flights.count&&t.flights.of?t.flights:null, was=F?new Map(t.field.map(f=>[f.id,F.of[ts>1?'T'+(f.team||0):f.memberId]])):null;
+      const held=new Set(t.field.filter(f=>!S.breakable.has(f.team||0)).map(f=>f.team||0)); let n=0;
+      t.field.map((f,i)=>[f,i]).filter(x=>S.breakable.has(x[0].team||0)).sort((a,b)=>(a[0].team||0)-(b[0].team||0)||a[1]-b[1]).forEach(x=>{ do{ n++; }while(held.has(n)); held.add(n); x[0].team=n; });
+      if(was&&ts>1){ const of={}; t.field.forEach(f=>{ const v=was.get(f.id); if(v) of['T'+(f.team||0)]=v; }); F.of=of; }
+      delete t.teamsBuilt; evs.forEach(e=>{ delete e.draw; syncRoundEvent(t,e); if(F) applyFlights(t,e); }); }
+    else { evPlayers(ev).forEach(x=>{ x.p.team=''; }); delete ev.draw; delete ev.teamsBuilt; } }
+  persist(); evs.forEach(e=>publishEvent(e));
+  return ()=>{ if(t){ const m=new Map(snap.field); t.field.forEach(f=>{ if(m.has(f.id)) f.team=m.get(f.id); }); if(snap.hadF) t.flights=snap.flights; else delete t.flights; if(snap.built) t.teamsBuilt=snap.built; }
+    else if(snap.built) ev.teamsBuilt=snap.built;
+    snap.evs.forEach(x=>{ const have=new Set(evPlayers(x.e).map(y=>y.p.id)), back=new Set(x.groups.flatMap(g=>g.players).concat(x.pool).map(p=>p.id)), late=evPlayers(x.e).map(y=>y.p).filter(p=>!back.has(p.id));   // anyone added since stays, in the pool
+      x.groups.forEach(g=>{ g.players=g.players.filter(p=>have.has(p.id)); }); x.e.groups=x.groups; x.e.pool=x.pool.filter(p=>have.has(p.id)).concat(late);
+      if(x.flights) x.e.flights=x.flights; if(x.draw) x.e.draw=x.draw; if(t) syncRoundEvent(t,x.e); publishEvent(x.e); }); };
 }
 function gTeams(el,ev){
   const all=evPlayers(ev), size=Math.max(2,teamSizeOf(ev)), t=evTourney(ev), F=ev.flights||{}, U=teamUnits(ev);
@@ -864,7 +927,7 @@ function teeSheetHTML(ev){
     const starts=[...new Set(timed.map(g=>+g.startHole||1))].sort((a,b)=>a-b), gap=+((Object.values(F.plan||{}).find(p=>p.start==='tee')||{}).gap)||8;
     const cols=timed.length?`<div class="ts-cols">${starts.map(h=>{ const gs=timed.filter(g=>(+g.startHole||1)===h).sort((a,b)=>a.teeTime.localeCompare(b.teeTime)), next=addMin(gs[gs.length-1].teeTime,gap);
         return `<div class="ts-col"><div class="ts-colh">Off hole ${h}</div>${gs.map(x=>`<div class="ts-slot"><span class="ts-time num">${fmtTime(x.teeTime)}</span>${groupHTML(x,fmtTime(x.teeTime))}</div>`).join('')}<div class="ts-slot ts-next" data-tk="time" data-tc="${esc(cid)}" data-th="${h}" data-tt="${next}"><span class="ts-time num">${fmtTime(next)}</span><span class="ts-open">Drop here for the next time</span></div></div>`; }).join('')}</div>`:'';
-    return `<div class="card" style="overflow:hidden"><div class="cardhead"><div><h2 class="h2">${esc(c?c.name:cid)}</h2><span class="muted">${on.length} group${on.length===1?'':'s'} · ${on.reduce((a,g)=>a+g.players.length,0)} players${shot.length&&open.length&&open.length<=6?` · open: hole${open.length===1?'':'s'} ${open.join(', ')}`:''}</span></div></div>${grid}${cols}</div>`; };
+    return `<div class="card" style="overflow:hidden"><div class="cardhead"><div><h2 class="h2">${esc(c?c.name:cid)}</h2><span class="muted">${on.length} group${on.length===1?'':'s'} · ${on.reduce((a,g)=>a+g.players.length,0)} players${shot.length&&shotgunAt(ev,shot[0])?` · shotgun at ${fmtTime(shotgunAt(ev,shot[0]))}`:''}${shot.length&&open.length&&open.length<=6?` · open: hole${open.length===1?'':'s'} ${open.join(', ')}`:''}</span></div></div>${grid}${cols}</div>`; };
   return `<p class="hint ts-how" style="margin:0">Drag a group by its navy bar to another hole — drop it on another group and the two swap. Drag a ${TM&&U.multi.length?'team':'player'} onto another group to move ${TM&&U.multi.length?'it':'them'}, onto another ${TM&&U.multi.length?'team':'player'} to swap, or onto an open hole to start a group there. On a phone, drag by the dots.</p>
     ${cids.map(courseHTML).join('')}
     <div class="card ts-tray${pool.length?'':' none'}" data-tk="tray"><b>Not in a group${pool.length?` · ${pool.length} player${pool.length===1?'':'s'}`:''}</b><div class="ts-trayu">${unitsOf(pool).map(u=>unitHTML(u,'pool')).join('')||'<span class="muted">Drop here to take someone out of the groups.</span>'}</div></div>`;
@@ -1005,7 +1068,7 @@ function printCardHTML(ev,pub,grp,teamKeyOnly){
   const fmtRow=split?`<tr class="fm"><th>Format</th><td colspan="10">${esc(FORMAT_LABEL[pub.front])}${(FORMATS[pub.front]||{}).entry==='team'?' — one team score':''}</td><td colspan="11">${esc(FORMAT_LABEL[pub.back])}${(FORMATS[pub.back]||{}).entry==='team'?' — one team score':' — everyone plays their own ball'}</td><td colspan="2"></td></tr>`:'';
   const allowTxt=eventFormats(pub).map(f=>{ const k=allowKey(pub,f), v=pctFor(pub,k); return `${FORMAT_LABEL[f].toLowerCase()} ${Array.isArray(v)?v.join('/'):v}%`; }).join(' · ');
   const startBig=grp.teeTime?fmtTime(grp.teeTime):'Hole '+start+(grp.label&&/ B /.test(grp.label)?'B':'');
-  const startSub=grp.teeTime?(start!==1?'Tee time · off hole '+start:'Tee time'):'Shotgun start';
+  const sgAt=shotgunAt(ev,grp), startSub=grp.teeTime?(start!==1?'Tee time · off hole '+start:'Tee time'):sgAt?'Shotgun · '+fmtTime(sgAt):'Shotgun start';
   return `<section class="pc${mine?' team':''}">
   <header><img src="${crestSrc()}" alt=""><div class="ttl"><b>${esc(pub.name)}</b><span>${esc([pub.date?new Date(pub.date+'T12:00').toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'}):'',c.name].filter(Boolean).join(' · '))}</span><span>${esc(formatSummary(pub))} · ${net?'Net':'Gross'}${pg.players[0]&&pg.players[0].flight?' · Flight '+esc(pg.players[0].flight):''}</span></div>
     <div class="grp"><span>${esc(startSub)}</span><b class="when">${esc(startBig)}</b><em>Group ${esc(grp.code)}</em></div></header>

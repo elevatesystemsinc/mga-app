@@ -869,6 +869,21 @@ flight positions (lots matched by member id or name). **Results sheet (PDF)** = 
   11 × 4¼ in with a dashed cut line across the middle, 0.22 / 0.28 in inside each half for the printer's margins; a team card with no other team in its
   group has no Marker line. Not built: a printed pairings / hole-assignment sheet, tee-time rows re-timed by dragging (a group dropped on another swaps
   times; the last slot of a column takes the next time).
+  **Reset setup** (the owner, Dec 9: "on the field page of a tournament or an event… reset the tournament and clear it out of any groups, etc. That way I
+  can walk through with the pro on setting it up from scratch"): a **Reset setup** button on a tournament's Field tab (`#fReset`) and on an event's Field
+  step (`#gfReset`; never on a small group's game), shown only when there is something to clear (`canResetSetup` / `setupState(t, ev)`), → `resetSetup(t, ev)`:
+  a drawer with a box each for **Groups** (every round's groups and their IDs → everyone to the pool), **Teams** (each player back on their own number;
+  ticked by default only when the teams were made in the builder — `t.teamsBuilt` / `ev.teamsBuilt`, stamped by `writeTeams`, or a round's `draw` stamp;
+  a sponsor's team, TBD seats and a team that signed up together (two entries sharing `reg.id`) always stay and are counted "n teams stay"), **Flights**
+  (`t.flights` removed, every round's `flights` back to none) and, only when holes have been entered, **Scores** (off by default — scores are keyed by
+  player and come back with the next groups; ticked, a confirm, and no Undo). The field is never touched. `doResetSetup(t, ev, o)` does it on every round
+  of a tournament (one event when it stands alone) and answers the undo the toast offers (field team numbers, `t.flights`, each event's groups / pool /
+  flights / draw; a player added since stays, in the pool). **A shotgun has a time and nothing else** (the owner, the same day, on the Flights row: "cant
+  pick the starting time. Its shotgun so there shouldnt be a hole assignment there or gap there"): both start cards (`flightsCard` in rounds.js, the event's
+  own "Course & start by flight") show Course · Start · **Shotgun time** for a shotgun — an enabled time box bound to the plan's **`at`** (blank until set;
+  `first` stays the first tee time) — and bring First tee time · Gap · Off hole only when a flight goes off on tee times (a mixed card dashes the shotgun
+  row's cells). `shotgunAt(ev, grp)` reads it: the scorecard's header says "Shotgun · 8:30 AM" and the hole-assignments card "shotgun at 8:30 AM"; shotgun
+  groups still carry no `teeTime`. Not on the phones' scoring page yet.
 
 ### Calcutta (`calccore.js`, `calcutta.js`, `payouts.js`)
 Sub-tabs: Lots · Bidders · Buyers & shares · Money · Results · Payouts · Setup.

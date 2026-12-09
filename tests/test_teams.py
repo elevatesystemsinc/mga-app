@@ -127,8 +127,56 @@ async def main():
       return {steps, rendered, fl, hasSize, teams:U.multi.map(u=>u.members.length), keys:U.multi.map(u=>u.key), mixed, sum, groups:ev.groups.map(x=>[x.players.length,new Set(x.players.map(p=>p.team)).size,new Set(x.players.map(p=>p.flight)).size])}; }""")
     check('a Golf event of its own: the Flights step renders, two flights of four; four teams of two inside the flights; two teams a group',
       r['steps']==['1 · Field','2 · Flights','3 · Teams','4 · Groups','Leaderboard'] and r['rendered'] and r['fl']=='AAAABBBB' and r['hasSize']=='SELECT' and r['teams']==[2,2,2,2] and r['mixed']==0 and '2 teams each' in r['sum'] and r['groups']==[[4,2,1],[4,2,1]],json.dumps(r))
+    # ---- 8b. Reset setup on a Golf event of its own: groups, teams and flights go, the players stay; Undo puts them back
+    r=await pg.evaluate("""()=>{ const ev=GEV(); view.getab='field'; render(); const btn=!!document.getElementById('gfReset'), codes=ev.groups.map(g=>g.code).join();
+      document.getElementById('gfReset').click(); const txt=document.getElementById('rsBody').textContent.replace(/\\s+/g,' '), ticks=['rsG','rsT','rsF'].map(id=>document.getElementById(id).checked), scoreRow=!!document.getElementById('rsS');
+      document.getElementById('dSave').click(); return {btn, codes, txt, ticks, scoreRow, groups:ev.groups.length, pool:ev.pool.length, teams:teamUnits(ev).multi.length, flights:ev.flights.count, fl:evPlayers(ev).map(x=>x.p.flight).join(''), tab:view.getab, again:!!document.getElementById('gfReset')}; }""")
+    await pg.wait_for_timeout(80)
+    r2=await pg.evaluate("""()=>{ const ev=GEV(), toast=document.getElementById('toast').textContent, u=document.querySelector('#toast button'); if(u) u.click();
+      return {toast, undo:!!u, groups:ev.groups.length, codes:ev.groups.map(g=>g.code).join(), teams:teamUnits(ev).multi.length, flights:ev.flights.count, fl:evPlayers(ev).map(x=>x.p.flight).join(''), pool:ev.pool.length}; }""")
+    check('a Golf event: Reset setup lists 2 groups, 4 teams and 2 flights, all ticked, and clears them — the eight players stay, in no group, on no team, in no flight',
+      r['btn'] and '8 players in the field stay' in r['txt'] and 'Groups — 2' in r['txt'] and 'Teams — 4' in r['txt'] and 'Flights — 2' in r['txt'] and r['ticks']==[True,True,True] and not r['scoreRow']
+      and r['groups']==0 and r['pool']==8 and r['teams']==0 and r['flights']==0 and r['fl']=='' and r['tab']=='field' and not r['again'],json.dumps(r)[:500])
+    check('Undo puts the groups (same IDs), the teams and the flights back',r2['undo'] and 'Setup reset' in r2['toast'] and r2['groups']==2 and r2['codes']==r['codes'] and r2['teams']==4 and r2['flights']==2 and r2['fl']=='AAAABBBB' and r2['pool']==0,json.dumps(r2))
+    # ---- 8c. Reset setup on a tournament's Field tab: every round; sponsors' teams and sign-up teams stay; scores only when ticked
+    r=await pg.evaluate("""()=>{ const t=db.tournaments.find(x=>x.name==='Fall Bash'), ev=roundEvent(t.rounds[0]);
+      ['m20','m21','m22','m23'].forEach((id,i)=>{ CLUB.members.push({id,first:'Q'+i,last:'Extra',hcp:'12.0',status:'Active'}); db.memberships.push({id,status:'Active',joined:'',notes:''}); });
+      t.sponsors.push({id:'sp1',company:'Acme',tier:'',amount:0}); t.field.push({id:uid(),memberId:'m20',team:50,sponsorId:'sp1',paid:true},{id:uid(),memberId:'',team:50,tbd:true,name:'TBD',sponsorId:'sp1',paid:true});
+      t.field.push({id:uid(),memberId:'m21',team:51,reg:{id:'e1'}},{id:uid(),memberId:'m22',team:51,reg:{id:'e1'}}); persist();
+      go('tournament',{tid:t.id,ttab:'field'}); const pid=ev.groups[0].players[0].id; (golfData().localScores[ev.id]=golfData().localScores[ev.id]||{})[pid]={1:4,2:5}; render();
+      const before={groups:ev.groups.length, codes:ev.groups.map(g=>g.code).join(), flights:t.flights.count, of:JSON.stringify(t.flights.of), teams:JSON.stringify(t.field.map(f=>f.team))};
+      document.getElementById('fReset').click(); const txt=document.getElementById('rsBody').textContent.replace(/\\s+/g,' '), ticks=['rsG','rsT','rsF','rsS'].map(id=>document.getElementById(id).checked);
+      document.getElementById('dSave').click(); const nums=t.field.map(f=>f.team), own=nums.filter(n=>n<50);
+      return {before, txt, ticks, built:t.teamsBuilt, groups:ev.groups.length, pool:ev.pool.length, hasF:!!t.flights, evF:ev.flights.count, fl:evPlayers(ev).map(x=>x.p.flight).join(''), own:own.length, distinct:new Set(own).size, sponsor:nums.filter(n=>n===50).length, signup:nums.filter(n=>n===51).length,
+        evTeams:new Set(evPlayers(ev).map(x=>x.p.team)).size, scores:Object.keys((golfData().localScores[ev.id]||{})[pid]||{}).length, rows:document.querySelectorAll('[data-team]').length, banner:!!document.getElementById('fTeams'), pid}; }""")
+    await pg.wait_for_timeout(80)
+    check('a tournament: the drawer counts 3 groups, 3 teams (2 stay: the sponsor’s and the pair that signed up together), 2 flights and 2 scores; scores are not ticked',
+      'Groups — 3' in r['txt'] and 'Teams — 3' in r['txt'] and '2 teams stay' in r['txt'] and 'Flights — 2' in r['txt'] and 'Scores — 2 holes entered' in r['txt'] and r['ticks']==[True,True,True,False],json.dumps(r)[:600])
+    check('reset: no groups (everyone in the pool), no flights, the twelve back on their own numbers, the sponsor’s team and the sign-up pair untouched, the scores kept, the Field tab offers Build teams again',
+      r['groups']==0 and r['pool']==15 and not r['hasF'] and r['evF']==0 and r['fl']=='' and r['own']==12 and r['distinct']==12 and r['sponsor']==2 and r['signup']==2 and r['evTeams']==14 and r['scores']==2 and r['rows']==14 and r['banner'] and not r['built'],json.dumps(r)[-500:])
+    r2=await pg.evaluate("""()=>{ const t=db.tournaments.find(x=>x.name==='Fall Bash'), ev=roundEvent(t.rounds[0]); const u=document.querySelector('#toast button'); if(u) u.click();
+      return {undo:!!u, groups:ev.groups.length, codes:ev.groups.map(g=>g.code).join(), flights:t.flights&&t.flights.count, of:JSON.stringify(t.flights&&t.flights.of), teams:JSON.stringify(t.field.map(f=>f.team)), evF:ev.flights.count, built:t.teamsBuilt}; }""")
+    check('Undo puts the tournament back as it was: groups and their IDs, flights and who is in them, the teams',
+      r2['undo'] and r2['groups']==3 and r2['codes']==r['before']['codes'] and r2['flights']==2 and r2['of']==r['before']['of'] and r2['teams']==r['before']['teams'] and r2['evF']==2 and r2['built'],json.dumps(r2)[:400])
+    r3=await pg.evaluate("""async()=>{ const t=db.tournaments.find(x=>x.name==='Fall Bash'), ev=roundEvent(t.rounds[0]); render(); document.getElementById('fReset').click(); document.getElementById('rsS').checked=true; document.getElementById('dSave').click();
+      await new Promise(r=>setTimeout(r,60)); return {scores:Object.keys(golfData().localScores[ev.id]||{}).length, groups:ev.groups.length, undo:!!document.querySelector('#toast button'), toast:document.getElementById('toast').textContent, btn:!!document.getElementById('fReset')}; }""")
+    check('with Scores ticked they are deleted too, there is no Undo, and with nothing left to clear the button is gone',r3['scores']==0 and r3['groups']==0 and not r3['undo'] and 'scores' in r3['toast'] and not r3['btn'],json.dumps(r3))
+    # ---- 8d. the flight's start: a shotgun has a time and nothing else; tee times have first / gap / hole; the time prints on the card
+    r=await pg.evaluate("""()=>{ const t=db.tournaments.find(x=>x.name==='Fall Bash'), ev=roundEvent(t.rounds[0]); view.geid=ev.id; view.getab='flights'; go('golf'); const sel=document.getElementById('tfN').value; document.getElementById('tfSet').click();
+      const head=()=>[...document.querySelectorAll('#gebody .tr.th span')].map(x=>x.textContent).filter(Boolean), q=s=>document.querySelector(s);
+      const h1=head(), at=q('[data-tfp="A|at"]'), dis=at&&at.disabled, gap1=!!q('[data-tfp="A|gap"]'), hole1=!!q('[data-tfp="A|hole"]'), first1=!!q('[data-tfp="A|first"]');
+      at.value='08:30'; at.dispatchEvent(new Event('change')); const stored=t.flights.plan.A.at, evAt=ev.flights.plan.A.at, kept=q('[data-tfp="A|at"]').value;
+      const st=q('[data-tfp="A|start"]'); st.value='tee'; st.dispatchEvent(new Event('change')); const h2=head(), tee={first:!!q('[data-tfp="A|first"]'),gap:!!q('[data-tfp="A|gap"]'),hole:!!q('[data-tfp="A|hole"]'),at:!!q('[data-tfp="A|at"]'),dis:q('[data-tfp="A|first"]').disabled};
+      const st2=q('[data-tfp="A|start"]'); st2.value='shotgun'; st2.dispatchEvent(new Event('change'));
+      view.getab='groups'; render(); document.getElementById('ggBuild').click(); document.getElementById('dSave').click(); view.ggv='sheet'; render();
+      const card=printCardHTML(ev,publicEvent(ev),ev.groups[0]), boardHead=(document.querySelector('#gebody .cardhead .muted')||{}).textContent||'';
+      return {sel, h1, dis, gap1, hole1, first1, stored, evAt, kept, h2, tee, sub:(card.match(/<div class="grp"><span>([^<]*)</)||[])[1], boardHead, groups:ev.groups.length, times:ev.groups.filter(g=>g.teeTime).length}; }""")
+    check('after a reset the Flights step is back on One flight; a shotgun row is Course · Start · Shotgun time — the time can be set, there is no gap and no hole',
+      r['sel']=='1' and 'Shotgun time' in r['h1'] and 'Gap (min)' not in r['h1'] and 'Off hole' not in r['h1'] and r['dis'] is False and not r['gap1'] and not r['hole1'] and not r['first1'] and r['stored']=='08:30' and r['evAt']=='08:30' and r['kept']=='08:30',json.dumps(r)[:500])
+    check('tee times bring First tee time, Gap and Off hole (enabled); the shotgun’s time is on the scorecard and the hole-assignments card, and its groups carry no tee time',
+      'First tee time' in r['h2'] and 'Gap (min)' in r['h2'] and 'Off hole' in r['h2'] and r['tee']=={'first':True,'gap':True,'hole':True,'at':False,'dis':False} and r['sub']=='Shotgun · 8:30 AM' and 'shotgun at 8:30 AM' in r['boardHead'] and r['groups']>0 and r['times']==0,json.dumps(r)[-400:])
     # ---- 9. an individual event has no Teams step; a small group's game has neither
-    r=await pg.evaluate("""()=>{ const ev=GEV(); Object.assign(ev,{game:'stroke',format:'stroke',teamSize:1}); view.getab='teams'; render(); return {steps:[...document.querySelectorAll('[data-get]')].map(x=>x.textContent), tab:view.getab}; }""")
+    r=await pg.evaluate("""()=>{ view.geid='solo1'; const ev=GEV(); Object.assign(ev,{game:'stroke',format:'stroke',teamSize:1}); view.getab='teams'; render(); return {steps:[...document.querySelectorAll('[data-get]')].map(x=>x.textContent), tab:view.getab}; }""")
     check('stroke play: Field · Flights · Groups, and a stale Teams tab falls back to Groups',r['steps']==['1 · Field','2 · Flights','3 · Groups','Leaderboard'] and r['tab']=='groups',json.dumps(r))
     check('no page errors',not errs,str(errs)[:400])
     await b.close()
