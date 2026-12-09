@@ -807,23 +807,37 @@ function doResetSetup(t,ev,o){
       x.groups.forEach(g=>{ g.players=g.players.filter(p=>have.has(p.id)); }); x.e.groups=x.groups; x.e.pool=x.pool.filter(p=>have.has(p.id)).concat(late);
       if(x.flights) x.e.flights=x.flights; if(x.draw) x.e.draw=x.draw; if(t) syncRoundEvent(t,x.e); publishEvent(x.e); }); };
 }
+/* The Teams step shows and builds from each player's FULL Handicap Index (`raw`), never the tournament's adjusted one: the
+   partner differential cap depends on who the partners are, so it cannot be what the teams are made from (the owner, Dec 9:
+   "the team builder should show full index not adjusted tournament index"). */
+let TSW=null;   // Swap players is on for this event: {ev, a: the first player picked | ''}
 function gTeams(el,ev){
   const all=evPlayers(ev), size=Math.max(2,teamSizeOf(ev)), t=evTourney(ev), F=ev.flights||{}, U=teamUnits(ev);
+  if(TSW&&(TSW.ev!==ev.id||!U.multi.length)) TSW=null; const swap=TSW, list=view.tmv!=='cards', selC=x=>swap&&swap.a===x.p.id?' sel':'';
   if(!all.length){ el.innerHTML=`<div class="card"><div class="empty"><b>No players yet</b><span>Import or add the field first.</span><button class="btn pri" id="tmToField">Go to Field</button></div></div>`; $('tmToField').onclick=()=>{ view.getab='field'; render(); }; return; }
-  const idx=x=>hcpOf(ev,x.p,x.grp).idx, sum=u=>{ const v=u.members.map(idx); return v.every(a=>a!=null)?Math.round(v.reduce((a,b)=>a+b,0)*10)/10:null; };
+  const idx=x=>hcpOf(ev,x.p,x.grp).raw, sum=u=>{ const v=u.members.map(idx); return v.every(a=>a!=null)?Math.round(v.reduce((a,b)=>a+b,0)*10)/10:null; };
   const full=U.multi.filter(u=>u.members.length===size).length, off=U.multi.filter(u=>u.members.length!==size), need=Math.ceil(all.length/size);
   const fOf=u=>{ const fs=[...new Set(u.members.map(m=>m.p.flight).filter(Boolean))]; return fs.length===1?fs[0]:fs.length?'mixed':''; };
   const canGroups=ev.groups.filter(g=>g.players.length>=2).length>=1;
   const card=u=>{ const s=sum(u), f=F.count>1?fOf(u):'', n=u.members.length;
     return `<div class="card click tmc" data-tm="${esc(u.key)}" data-tmn="${u.n}" style="overflow:hidden;cursor:pointer"><div class="cardhead" style="padding-bottom:8px"><div><h2 class="h2">Team ${u.n}</h2><span class="muted">${n===size?n+' players':`<span class="neg">${n} of ${size}</span>`}${s!=null?' · combined '+fmtH(s,'index'):''}</span></div><div class="actions">${f?`<span class="chip${f==='mixed'?' warn':' gold'}">${f==='mixed'?'Mixed flights':esc(f)}</span>`:''}<span class="ib">${I.edit}</span></div></div>
-      ${u.members.slice().sort((a,b)=>(idx(a)??99)-(idx(b)??99)).map(x=>`<div class="tr num tmp" data-tp="${x.p.id}" data-tpk="${esc(u.key)}" data-tpn="${esc(x.p.name)}" style="grid-template-columns:minmax(0,1fr) 54px;min-height:36px;font-size:13.5px"><span class="trunc"><span class="dh" aria-hidden="true">⋮⋮</span>${esc(x.p.name)}</span><span class="r muted">${idx(x)==null?'—':idxTxt(idx(x))}</span></div>`).join('')}</div>`; };
-  el.innerHTML=`<div class="toolbar"><div class="actions"><button class="btn${U.solo.length||!U.multi.length?' pri':''}" id="tmBuild">${U.multi.length?(U.solo.length?'Build the rest':'Re-draw teams'):'Build teams'}</button><button class="btn" id="tmAdd">${I.plus}Team by hand</button>${canGroups?`<button class="btn" id="tmGroups">Teams = the groups</button>`:''}${U.multi.length?`<button class="btn" id="tmClear">Clear teams</button>`:''}</div>
+      ${u.members.slice().sort((a,b)=>(idx(a)??99)-(idx(b)??99)).map(x=>`<div class="tr num tmp${selC(x)}" data-tp="${x.p.id}" data-tpk="${esc(u.key)}" data-tpn="${esc(x.p.name)}" style="grid-template-columns:minmax(0,1fr) 54px;min-height:36px;font-size:13.5px"><span class="trunc"><span class="dh" aria-hidden="true">⋮⋮</span>${esc(x.p.name)}</span><span class="r muted">${idx(x)==null?'—':idxTxt(idx(x))}</span></div>`).join('')}</div>`; };
+  /* the list: one line per team, the players across it lowest index first (the owner, Dec 9, with a photo of Golf Genius's pairings grid:
+     "Having the team list look like a cleaner version of this… hit swap… and select the two players I want to swap") */
+  const cols=Math.max(size,...U.multi.map(u=>u.members.length));
+  const row=u=>{ const s=sum(u), f=F.count>1?fOf(u):'', n=u.members.length, ms=u.members.slice().sort((a,b)=>(idx(a)??99)-(idx(b)??99));
+    return `<div class="tml-r" data-tm="${esc(u.key)}" data-tmn="${u.n}"><b class="tml-n">${u.n}</b><div class="tml-ps">${ms.map(x=>`<div class="tml-p tmp${selC(x)}" data-tp="${x.p.id}" data-tpk="${esc(u.key)}" data-tpn="${esc(x.p.name)}" title="${esc(x.p.name)}"><span class="dh" aria-hidden="true">⋮⋮</span><span class="trunc">${esc(x.p.name)}</span><small>${idx(x)==null?'—':idxTxt(idx(x))}</small></div>`).join('')}${Array.from({length:Math.max(0,size-n)},()=>'<div class="tml-e">open</div>').join('')}</div>
+      <div class="tml-c"><span class="tml-cl">combined</span>${s!=null?`<b>${fmtH(s,'index')}</b>`:'<span class="muted">—</span>'}${n!==size?`<small class="neg">${n} of ${size}</small>`:''}${f?`<span class="chip${f==='mixed'?' warn':' gold'}">${f==='mixed'?'Mixed':esc(f)}</span>`:''}</div><span class="ib" aria-hidden="true">${I.edit}</span></div>`; };
+  const pickA=swap&&swap.a?all.find(y=>y.p.id===swap.a):null, uOfP=p=>U.multi.find(u=>u.members.some(m=>m.p.id===p.id))||null;
+  el.innerHTML=`<div class="toolbar"><div class="actions"><button class="btn${U.solo.length||!U.multi.length?' pri':''}" id="tmBuild">${U.multi.length?(U.solo.length?'Build the rest':'Re-draw teams'):'Build teams'}</button><button class="btn" id="tmAdd">${I.plus}Team by hand</button>${canGroups?`<button class="btn" id="tmGroups">Teams = the groups</button>`:''}${U.multi.length?`<button class="btn${swap?' pri':''}" id="tmSwap">${swap?'Done swapping':'Swap players'}</button><button class="btn" id="tmClear">Clear teams</button>`:''}</div>
     <span class="muted" style="margin-left:auto;font-size:13px">${U.multi.length?`${U.multi.length} team${U.multi.length===1?'':'s'}${full===U.multi.length?` of ${size}`:` · ${full} with all ${size}`} · ${all.length} players${U.solo.length?` · <span class="neg">${U.solo.length} not on a team</span>`:''}`:`${all.length} players make ${need} team${need===1?'':'s'} of ${size}`}</span></div>
   ${off.length?`<div class="banner">${off.length} team${off.length===1?' is':'s are'} not ${size} players: ${esc(off.slice(0,8).map(u=>'Team '+u.n+' ('+u.members.length+')').join(', '))}${off.length>8?'…':''}. Tap a team to change who is on it.</div>`:''}
-  ${U.multi.length?`<p class="muted tm-hint" style="font-size:13px;margin:0 2px">Drag a player onto another team to move them — you will be asked who takes their place. Tap a team to edit it.</p><div class="grid g3">${U.multi.map(card).join('')}</div>`:`<div class="card"><div class="empty"><b>No teams yet</b><span>Every player is on their own. Build the teams of ${size} in one go — one from each handicap tier, balanced, or drawn at random${F.count>1?', inside each flight':''} — or put them together by hand.${t?' The teams are the tournament’s: the same for every round, numbered on its Field tab.':''}</span></div></div>`}
+  ${swap?`<div class="card tm-swapbar" id="tmSwapBar"><span>${pickA?`<b>${esc(pickA.p.name)}</b>${uOfP(pickA.p)?' · Team '+uOfP(pickA.p).n:' · not on a team'} — now tap the player to swap with`:'<b>Swap players</b> — tap the first player'}</span><button class="btn" id="tmSwapDone">Done</button></div>`:''}
+  ${U.multi.length?`<div class="tm-top"><p class="muted tm-hint">${swap?'Tap two players on different teams and they trade places. Each swap can be undone.':'Drag a player onto another team to move them, or use <b>Swap players</b> and tap the two who trade places. Tap a team to edit it.'}</p><div class="seg" id="tmSeg"><button type="button" data-tview="list" class="${list?'on':''}">List</button><button type="button" data-tview="cards" class="${list?'':'on'}">Cards</button></div></div>
+    <div class="${swap?'tm-swap':''}">${list?`<div class="card tml" style="--n:${cols};--nm:${Math.min(cols,3)}"><div class="tml-r tml-h"><span>Team</span><span>Players · lowest index first</span><span class="r">Combined</span><span></span></div>${U.multi.map(row).join('')}</div>`:`<div class="grid g3">${U.multi.map(card).join('')}</div>`}</div>`:`<div class="card"><div class="empty"><b>No teams yet</b><span>Every player is on their own. Build the teams of ${size} in one go — one from each handicap tier, balanced, or drawn at random${F.count>1?', inside each flight':''} — or put them together by hand.${t?' The teams are the tournament’s: the same for every round, numbered on its Field tab.':''}</span></div></div>`}
   ${U.multi.length&&!U.solo.length?`<div class="card tm-tray none" data-tmtray="1"><b>Not on a team</b> <span class="muted">— drop here to take a player off their team</span></div>`:''}
-  ${U.solo.length&&U.multi.length?`<div class="card tm-tray" data-tmtray="1" style="overflow:hidden"><div class="cardhead"><div><h2 class="h2">Not on a team</h2><span class="muted">${U.solo.length} player${U.solo.length===1?'':'s'} — drag one onto a team, tap one to start a team, or Build the rest</span></div></div>
-    ${U.solo.map(u=>u.members[0]).sort((a,b)=>a.p.name.localeCompare(b.p.name)).map(x=>`<div class="tr num click tmp" data-solo="${x.p.id}" data-tp="${x.p.id}" data-tpk="" data-tpn="${esc(x.p.name)}" style="grid-template-columns:minmax(0,1fr) 70px 54px 40px"><b class="trunc"><span class="dh" aria-hidden="true">⋮⋮</span>${esc(x.p.name)}</b><span class="muted">${F.count>1&&x.p.flight?'Flight '+esc(x.p.flight):''}</span><span class="r muted">${idx(x)==null?'—':idxTxt(idx(x))}</span><span class="ib">${I.plus}</span></div>`).join('')}</div>`:''}
+  ${U.solo.length&&U.multi.length?`<div class="card tm-tray${swap?' tm-swap':''}" data-tmtray="1" style="overflow:hidden"><div class="cardhead"><div><h2 class="h2">Not on a team</h2><span class="muted">${U.solo.length} player${U.solo.length===1?'':'s'} — drag one onto a team, tap one to start a team, or Build the rest</span></div></div>
+    ${U.solo.map(u=>u.members[0]).sort((a,b)=>a.p.name.localeCompare(b.p.name)).map(x=>`<div class="tr num click tmp${selC(x)}" data-solo="${x.p.id}" data-tp="${x.p.id}" data-tpk="" data-tpn="${esc(x.p.name)}" style="grid-template-columns:minmax(0,1fr) 70px 54px 40px"><b class="trunc"><span class="dh" aria-hidden="true">⋮⋮</span>${esc(x.p.name)}</b><span class="muted">${F.count>1&&x.p.flight?'Flight '+esc(x.p.flight):''}</span><span class="r muted">${idx(x)==null?'—':idxTxt(idx(x))}</span><span class="ib">${I.plus}</span></div>`).join('')}</div>`:''}
   ${stepNav(ev,'teams')}`;
   wireStepNav(el);
   $('tmBuild').onclick=()=>buildTeams(ev); $('tmAdd').onclick=()=>editEventTeam(ev,null);
@@ -831,8 +845,17 @@ function gTeams(el,ev){
     writeTeams(ev,gs.map(g=>g.players.slice())); golfSave(ev); render(); toast(`${gs.length} teams — one per group`); };
   const tc=$('tmClear'); if(tc) tc.onclick=()=>{ if(!confirm('Clear every team? Each player goes back on their own.')) return; writeTeams(ev,all.map(x=>[x.p])); golfSave(ev); render(); toast('Teams cleared'); };
   const drag=wireTeamDrag(el,ev);
-  el.querySelectorAll('[data-tm]').forEach(c=>c.onclick=()=>{ if(drag.just()) return; editEventTeam(ev,U.multi.find(u=>u.key===c.dataset.tm)); });
-  el.querySelectorAll('[data-solo]').forEach(r=>r.onclick=()=>{ if(drag.just()) return; editEventTeam(ev,null,all.find(x=>x.p.id===r.dataset.solo)); });
+  el.querySelectorAll('[data-tm]').forEach(c=>c.onclick=()=>{ if(TSW||drag.just()) return; editEventTeam(ev,U.multi.find(u=>u.key===c.dataset.tm)); });
+  el.querySelectorAll('[data-solo]').forEach(r=>r.onclick=()=>{ if(TSW||drag.just()) return; editEventTeam(ev,null,all.find(x=>x.p.id===r.dataset.solo)); });
+  el.querySelectorAll('[data-tview]').forEach(b=>b.onclick=()=>{ view.tmv=b.dataset.tview; render(); });
+  const sw=$('tmSwap'), sd=$('tmSwapDone'), tog=()=>{ TSW=TSW?null:{ev:ev.id,a:''}; render(); }; if(sw) sw.onclick=tog; if(sd) sd.onclick=tog;
+  /* swap mode: the first tap picks a player, the second (someone on another team, or not on one) trades places with them */
+  if(swap) el.querySelectorAll('[data-tp]').forEach(c=>c.addEventListener('click',e=>{ if(!TSW) return; e.stopPropagation(); const pid=c.dataset.tp, b=all.find(y=>y.p.id===pid); if(!b) return;
+    if(!TSW.a||TSW.a===pid){ TSW.a=TSW.a===pid?'':pid; render(); return; }
+    const a=all.find(y=>y.p.id===TSW.a), ua=a?uOfP(a.p):null, ub=uOfP(b.p); if(!a){ TSW.a=pid; render(); return; }
+    if(ua===ub){ TSW.a=pid; render(); toast(ua?`Both are on Team ${ua.n} — pick someone on another team`:'Neither is on a team — pick someone on a team'); return; }
+    const undo=teamSnap(ev), seats=moveTeams(ev,[[a.p,ub?ub.key:''],[b.p,ua?ua.key:'']]); golfSave(ev); TSW.a=''; render();
+    toast(`Swapped — ${a.p.name} → ${ub?'Team '+ub.n:'off Team '+ua.n} · ${b.p.name} → ${ua?'Team '+ua.n:'off Team '+ub.n}${seats?' · group seats moved with them':''}`,()=>{ undo(); persist(); render(); toast('Swap undone'); }); }));
 }
 /* ---------- drag a player from one team to another ----------
    The owner, Dec 9, 2026: "These players should be drag and drop, so I can drag one player from one team to the other. What it
@@ -844,7 +867,7 @@ function wireTeamDrag(root,ev){
   const target=(x,y)=>{ d.ghost.style.display='none'; const el=document.elementFromPoint(x,y); d.ghost.style.display=''; if(!el||!el.closest) return null;
     const c=el.closest('[data-tm]'); if(c) return c.dataset.tm===d.k?null:{el:c,key:c.dataset.tm,on:(el.closest('[data-tp]')||{dataset:{}}).dataset.tp||''};
     const tr=el.closest('[data-tmtray]'); return tr&&d.k?{el:tr,key:'',on:''}:null; };
-  root.querySelectorAll('[data-tp]').forEach(el=>{ el.onpointerdown=e=>{ if(e.button!==undefined&&e.button!==0) return; if(e.target.closest('button')) return; if(e.pointerType!=='mouse'&&!e.target.closest('.dh')) return;
+  root.querySelectorAll('[data-tp]').forEach(el=>{ el.onpointerdown=e=>{ if(TSW) return; if(e.button!==undefined&&e.button!==0) return; if(e.target.closest('button')) return; if(e.pointerType!=='mouse'&&!e.target.closest('.dh')) return;
       const ghost=document.createElement('div'); ghost.className='gdrag'; ghost.textContent=el.dataset.tpn||''; ghost.style.display='none'; document.body.appendChild(ghost);
       d={pid:el.dataset.tp,k:el.dataset.tpk||'',ghost,to:null,x0:e.clientX,y0:e.clientY,moved:false}; if(e.pointerType!=='mouse') e.preventDefault();
       try{ el.setPointerCapture&&el.setPointerCapture(e.pointerId); }catch(_){}
@@ -867,12 +890,12 @@ function teamSnap(ev){
       x.e.pool=x.pool.filter(p=>here.has(p)); x.e.pool.forEach(p=>seen.add(p)); here.forEach(p=>{ if(!seen.has(p)) x.e.pool.push(p); });   // anyone added since stays, in the pool
       x.at.forEach(([p,k,f])=>{ p.team=k; p.flight=f; }); if(t) syncRoundEvent(t,x.e); publishEvent(x.e); }); };
 }
-/* a moved player's seat follows the team when the groups were built on the teams: they were sitting with their old team (or in
-   nobody's group) and the new team sits together in one group. Anything less clear is left for the Groups step to flag. */
+/* a moved player's seat follows the team when the groups were built on the teams: they were sitting with their old team (or had
+   no team, or no seat) and the new team sits together in one group. Anything less clear is left for the Groups step to flag. */
 function groupsFollow(e,ps,was){
   if(!e.groups.length) return 0; const mv=new Set(ps), all=evPlayers(e), plan=[];
   ps.forEach(p=>{ if(!p.team) return; const cur=e.groups.find(g=>g.players.includes(p))||null, old=was.get(p.memberId||p.id)||'';
-    const oldM=old?all.filter(y=>y.p.team===old&&!mv.has(y.p)):[]; if(cur&&!(oldM.length&&oldM.every(y=>y.grp===cur))) return;
+    const oldM=old?all.filter(y=>y.p.team===old&&!mv.has(y.p)):[]; if(cur&&oldM.length&&!oldM.every(y=>y.grp===cur)) return;   // seated apart from their old team on purpose: leave the seat
     const mates=all.filter(y=>y.p.team===p.team&&!mv.has(y.p)); if(!mates.length||!mates[0].grp||!mates.every(y=>y.grp===mates[0].grp)||mates[0].grp===cur) return;
     plan.push([p,cur,mates[0].grp]); });
   plan.forEach(([p,cur,to])=>{ if(cur) cur.players=cur.players.filter(q=>q!==p); else e.pool=(e.pool||[]).filter(q=>q!==p); to.players.push(p); });
@@ -897,7 +920,7 @@ function teamMove(ev,pid,toKey,hint){
   const all=evPlayers(ev), U=teamUnits(ev), size=Math.max(2,teamSizeOf(ev)), x=all.find(y=>y.p.id===pid); if(!x) return;
   const teamOf=p=>U.multi.find(u=>u.members.some(m=>m.p.id===p.id))||null, from=teamOf(x.p), to=toKey?U.multi.find(u=>u.key===toKey):null;
   if((toKey&&!to)||from===to) return;
-  const idx=y=>hcpOf(ev,y.p,y.grp).idx, it=y=>idx(y)==null?'':' · '+idxTxt(idx(y)), sum=ms=>{ const v=ms.map(idx); return ms.length&&v.every(a=>a!=null)?fmtH(Math.round(v.reduce((a,b)=>a+b,0)*10)/10,'index'):null; };
+  const idx=y=>hcpOf(ev,y.p,y.grp).raw, it=y=>idx(y)==null?'':' · '+idxTxt(idx(y)), sum=ms=>{ const v=ms.map(idx); return ms.length&&v.every(a=>a!=null)?fmtH(Math.round(v.reduce((a,b)=>a+b,0)*10)/10,'index'):null; };
   const go=rep=>{ const undo=teamSnap(ev), moves=[[x.p,to?to.key:'']]; if(rep&&from) moves.push([rep.p,from.key]);
     const seats=moveTeams(ev,moves); golfSave(ev); render();
     toast(`${x.p.name} → ${to?'Team '+to.n:'off Team '+from.n}${rep?` · ${rep.p.name} → Team ${from.n}`:''}${seats?' · group seats moved with them':''}`,()=>{ undo(); persist(); render(); toast('Teams put back'); }); };
@@ -925,7 +948,7 @@ function teamMove(ev,pid,toKey,hint){
 /* build every team in one go */
 function buildTeams(ev){
   const t=evTourney(ev), size0=Math.max(2,teamSizeOf(ev)), all=evPlayers(ev), U=teamUnits(ev), F=ev.flights||{}, byF=F.count>1;
-  const ixm=new Map(all.map(x=>[x.p.id,hcpOf(ev,x.p,x.grp).idx])), idxOf=p=>ixm.get(p.id), hasIdx=all.filter(x=>idxOf(x.p)!=null).length;
+  const ixm=new Map(all.map(x=>[x.p.id,hcpOf(ev,x.p,x.grp).raw])), idxOf=p=>ixm.get(p.id), hasIdx=all.filter(x=>idxOf(x.p)!=null).length;
   const hasScores=Object.keys(scoresFor(ev)||{}).length>0, nSolo=U.solo.length;
   /* the snake is the balanced A-B-C-D: the A's dealt best to worst, the B's back the other way, and so on — the best A plays with the worst D */
   const tierL=n=>TIER_LETTERS.slice(0,n).split(''), methodLabels=n=>{ const L=tierL(n), last=L[L.length-1]; return {snake:`${L.join('-')} snake — balanced: the best A with the worst ${last}`, abcd:`${L.join('-')} draw — one from each tier, drawn at random`}; };
@@ -961,7 +984,7 @@ function buildTeams(ev){
 /* one team by hand: who is on it */
 function editEventTeam(ev,u,start){
   const all=evPlayers(ev), size=Math.max(2,teamSizeOf(ev)), U=teamUnits(ev), was=u?u.members.map(x=>x.p):[];
-  const mem=u?was.slice():start?[start.p]:[], idxOf=p=>{ const x=all.find(y=>y.p.id===p.id); return x?hcpOf(ev,x.p,x.grp).idx:null; };
+  const mem=u?was.slice():start?[start.p]:[], idxOf=p=>{ const x=all.find(y=>y.p.id===p.id); return x?hcpOf(ev,x.p,x.grp).raw:null; };
   const teamOf=p=>U.multi.find(x=>x.members.some(m=>m.p.id===p.id));
   const rows=()=>mem.map((p,i)=>`<div class="mr num" style="grid-template-columns:minmax(0,1fr) 54px 28px"><span class="trunc">${esc(p.name)}</span><span class="r muted">${idxOf(p)==null?'—':idxTxt(idxOf(p))}</span><button class="ib" type="button" data-trm="${i}" aria-label="Take ${esc(p.name)} off the team">${I.x}</button></div>`).join('')||'<div class="mr"><span class="muted">Nobody yet — add players below.</span></div>';
   const opts=()=>{ const inM=new Set(mem.map(p=>p.id)), free=all.filter(x=>!inM.has(x.p.id)&&!teamOf(x.p)).sort((a,b)=>a.p.name.localeCompare(b.p.name)), other=all.filter(x=>!inM.has(x.p.id)&&teamOf(x.p)&&teamOf(x.p)!==u).sort((a,b)=>a.p.name.localeCompare(b.p.name));

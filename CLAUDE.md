@@ -911,6 +911,18 @@ flight positions (lots matched by member id or name). **Results sheet (PDF)** = 
   their own dropped on a team joins it with no question. `moveTeams(ev, moves)` writes it (a tournament: the field's team numbers, every round synced; an event
   of its own: the players' `D<n>` keys, a team left with one cleared) and `groupsFollow` moves the group seat with the player when the groups were built on the
   teams (they sat with their old team, or in no group, and the new team sits together) — on every round. The toast has Undo (`teamSnap`).
+  **The Teams step shows the full index** (the owner, Dec 9: "the team builder should show full index not adjusted tournament index"): the team cards, the
+  combined figure, the Build teams tiers and preview, the team editor and the move drawer all read `hcpOf(…).raw` — the partner differential cap (`t.hcpDiff`,
+  Tournament details) depends on who the partners are, so it is never what teams are built from. The Field step still shows what each player plays off (↓ from).
+  (A tick box for the cap on the builder was built the same day and taken out at once at the owner's word: "you already had that in the settings".)
+  **The team list and Swap players** (the owner, Dec 9, with a photo of Golf Genius's pairings grid: "Having the team list look like a cleaner version of
+  this… allows me to hit swap… and select the two players I want to swap… Make it look better than golf geniuses bullshit"): the Teams step opens on a
+  **List** (`view.tmv`, the `[data-tview]` seg; **Cards** is the other view) — one line per team (`.tml-r[data-tm]`): the number, the players across it lowest
+  index first as chips (`.tml-p.tmp[data-tp]`, name + full index; a short team shows dashed "open" seats), the combined index, the flight chip when there are
+  several; two chips a line on a phone. **Swap players** (`#tmSwap`, module state `TSW = {ev, a}`) turns on a mode with a navy bar that says what to tap: the
+  first tap picks a player (navy), the second — someone on another team, or not on one — trades places with them at once (`moveTeams`, group seats follow,
+  the toast has Undo); a teammate tapped second just becomes the pick; the mode stays on until Done. While it is on nothing drags and a tap never opens the
+  team editor. Dragging works in the list as on the cards.
   **Teams of up to six** (the owner, Dec 9: "the ability go up to 6 person teams in the tournament setup and group sized"): Tournament details and New
   tournament offer 1–6 players per team (they stopped at 4); the catalog's *Front & back differ* (`split`) and *Yellow ball* take 2–6 and the Florida
   scramble 3–6 (`engineFrom` clamps a team size to the game's `sizes`, so a 6-man scramble / shamble round was being cut to 4); a Golf event's own Flights
