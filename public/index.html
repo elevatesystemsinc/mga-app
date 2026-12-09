@@ -6377,10 +6377,13 @@ function buildTeams(ev){
   const t=evTourney(ev), size0=Math.max(2,teamSizeOf(ev)), all=evPlayers(ev), U=teamUnits(ev), F=ev.flights||{}, byF=F.count>1;
   const ixm=new Map(all.map(x=>[x.p.id,hcpOf(ev,x.p,x.grp).idx])), idxOf=p=>ixm.get(p.id), hasIdx=all.filter(x=>idxOf(x.p)!=null).length;
   const hasScores=Object.keys(scoresFor(ev)||{}).length>0, nSolo=U.solo.length;
-  const methods=[['abcd','A-B-C-D — one player from each handicap tier'],['snake','Balanced — dealt in order so combined handicaps come out even'],['random','Random draw'],['hcp','By handicap — lowest together'],['order','In field order']];
+  /* the snake is the balanced A-B-C-D: the A's dealt best to worst, the B's back the other way, and so on — the best A plays with the worst D */
+  const tierL=n=>TIER_LETTERS.slice(0,n).split(''), methodLabels=n=>{ const L=tierL(n), last=L[L.length-1]; return {snake:`${L.join('-')} snake — balanced: the best A with the worst ${last}`, abcd:`${L.join('-')} draw — one from each tier, drawn at random`}; };
+  const methods=[['snake',methodLabels(size0).snake],['abcd',methodLabels(size0).abcd],['random','Random draw'],['hcp','By handicap — lowest together'],['order','In field order']];
   openDrawer({kicker:ev.name+' · Teams',title:'Build teams',saveLabel:'Set teams',wide:true,
     body:pair(t?`<div class="fld"><span class="lbl">Players per team</span><div class="inp" style="display:flex;align-items:center;background:var(--ivory)">${size0} — from the round’s format</div><input type="hidden" id="btN" value="${size0}"></div>`:field('Players per team','btN',size0,{type:'select',options:[2,3,4,5,6].map(n=>[n,n+' players'])}),
-        field('How','btM',hasIdx>=all.length*0.8?'abcd':'random',{type:'select',options:methods}))+
+        field('How','btM',hasIdx>=all.length*0.8?'snake':'random',{type:'select',options:methods}))+
+      `<p class="hint" id="btHow" style="margin:0"></p>`+
       (U.multi.length&&nSolo?`<label class="check" style="align-items:flex-start"><input type="checkbox" id="btKeep" checked><span>Keep the ${U.multi.length} team${U.multi.length===1?'':'s'} already made and only team up the ${nSolo} player${nSolo===1?'':'s'} on their own</span></label>`:'')+
       `<p class="hint" style="margin:0">${byF?'Teams are made inside each flight. ':''}${hasIdx<all.length?`${all.length-hasIdx} player${all.length-hasIdx===1?' has':'s have'} no Handicap Index and ${all.length-hasIdx===1?'is':'are'} treated as the highest. `:''}${t?'These are the tournament’s teams: the same for every round, numbered on its Field tab.':''}${hasScores?' Scores are already in; they stay with each player.':''}</p>
        <div class="fld"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span class="lbl" id="btSum">Preview</span><button class="btn sm" type="button" id="btAgain">Draw again</button></div><div class="mini" id="btPrev"></div></div>
@@ -6392,11 +6395,14 @@ function buildTeams(ev){
         const chunk=ps=>{ const out=[]; for(let i=0;i<ps.length;i+=size) out.push(ps.slice(i,i+size)); return out; };
         const make=ps=>method==='hcp'?chunk(ps.slice().sort((a,b)=>(idxOf(a)??99)-(idxOf(b)??99)||a.name.localeCompare(b.name))):method==='order'?chunk(ps.slice().sort((a,b)=>order.get(a.id)-order.get(b.id))):drawTeams(ps,size,method,idxOf).filter(x=>x.length);
         const teams=buckets.flatMap(make); r._teams=teams; r._size=size; r._method=method;
+        const L=tierL(size), ML=methodLabels(size), tiered=method==='snake'||method==='abcd'; [...q('btM').options].forEach(o=>{ if(ML[o.value]) o.textContent=ML[o.value]; });
+        q('btHow').textContent=method==='snake'?`The ${L[0]}’s are the lowest handicaps. Team 1 gets ${L.map((l,k)=>`the ${k%2?'worst':'best'} ${l}`).join(', ')}; the last team gets it the other way round, so the teams come out even.`
+          :method==='abcd'?`Every team gets one ${L.join(', one ')} — which one is drawn at random. Draw again for another draw.`:'';
         const by={}; teams.forEach(x=>{ by[x.length]=(by[x.length]||0)+1; });
         q('btSum').textContent='Preview — '+(Object.keys(by).sort((a,b)=>b-a).map(k=>`${by[k]} team${by[k]===1?'':'s'} of ${k}`).join(', ')||'no players to team up');
         q('btAgain').hidden=method==='hcp'||method==='order'||method==='snake';
         q('btPrev').innerHTML=teams.map((tm,i)=>{ const v=tm.map(idxOf), s=v.every(a=>a!=null)?fmtH(Math.round(v.reduce((a,b)=>a+b,0)*10)/10,'index'):'—';
-          return `<div class="mr num" style="grid-template-columns:34px minmax(0,1fr) 60px"><b>${i+1}</b><span>${esc(tm.slice().sort((a,b)=>(idxOf(a)??99)-(idxOf(b)??99)).map(p=>p.name).join(' · '))}${byF&&tm[0].flight?` <span class="muted">· ${esc(tm[0].flight)}</span>`:''}</span><span class="r muted">${s}</span></div>`; }).join('')||'<div class="mr"><span class="muted">Everyone is already on a team.</span></div>'; };
+          return `<div class="mr num" style="grid-template-columns:34px minmax(0,1fr) 60px"><b>${i+1}</b><span>${tm.slice().sort((a,b)=>(idxOf(a)??99)-(idxOf(b)??99)).map((p,k)=>`${tiered&&tm.length<=size?`<b class="muted" style="font-weight:800">${L[k]||''}</b> `:''}${esc(p.name)}${tiered&&idxOf(p)!=null?` <span class="muted">${idxTxt(idxOf(p))}</span>`:''}`).join(' · ')}${byF&&tm[0].flight?` <span class="muted">· ${esc(tm[0].flight)}</span>`:''}</span><span class="r muted">${s}</span></div>`; }).join('')||'<div class="mr"><span class="muted">Everyone is already on a team.</span></div>'; };
       q('btN').onchange=run; q('btM').onchange=run; q('btAgain').onclick=run; const k=q('btKeep'); if(k) k.onchange=run; run(); },
     save:()=>{ const r=$('dBody'), teams=r._teams||[]; if(!teams.length){ toast('Nobody to team up'); return false; }
       writeTeams(ev,teams); if(!t&&r._size!==ev.teamSize) ev.teamSize=r._size; ev.draw={method:r._method,at:new Date().toISOString(),size:r._size};
@@ -13311,7 +13317,7 @@ if(tourWanted()) setInterval(tourAuto,500);
    page counts, and a reload is tried once per build — if the page that comes back is still the old one, the CDN
    hasn't caught up; wait a while before trying that build again. */
 (function(){
-  const ME='20261209212705', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
+  const ME='20261209214234', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
   const typing=()=>{ const a=document.activeElement; return a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value&&a.type!=='search'; };
   const safe=()=>!typing()&&(typeof window.__canReload!=='function'||window.__canReload());
   const tried=()=>{ try{ const [b,t]=(sessionStorage.getItem(KEY)||'').split('|'); return b?{build:b,at:+t||0}:null; }catch(_){ return null; } };
