@@ -364,8 +364,8 @@ field size and status, with a button into that organization's hub. Their budgets
 First time on a database the club hub offers **Set up the club**: an empty directory with the three associations
 registered; the roster is then imported from the Directory page.
 
-Both use the same Supabase project. Render serves the repo root of each branch; the built pages are committed,
-so a push is a deploy (see `CLAUDE.md` for the build).
+Both use the same Supabase project. Render serves the `public/` folder that `build.sh` writes (never the rest of the
+repository); the built pages are committed, so a push is a deploy (see `CLAUDE.md` for the build).
 
 ## Supabase (same project)
 

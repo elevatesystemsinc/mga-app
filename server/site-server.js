@@ -1,14 +1,14 @@
 /* Flagstick — the site server for an organization's own domain (www.wcccmga.org).
    Render's static site serves one index.html to every host, so a text message or Slack preview of wcccmga.org read "Flagstick" with the
    Flagstick crest: a link preview is built from the HTML as served, before any script runs. This small server (Node built-ins only, no
-   dependencies) serves the same built files from the repo root and, for a host that is not under the Flagstick domain, asks `site_by_host`
+   dependencies) serves the same built files from public/ (the folder build.sh writes — never the repository itself) and, for a host that is not under the Flagstick domain, asks `site_by_host`
    which organization owns it and rewrites the page's <title>, icons and Open Graph tags to that organization — its name, its tagline and its
    logo (served at /site-icon.png from the brand the hub published). Everything else (the hub's routes, the public pages, version.json) is
    served as the static site serves it, with the same /* → index.html rewrite. Run: node server/site-server.js (PORT, default 10000).
    The Supabase address and anon key are read from config.js, so there is nothing to configure on Render beyond the custom domain. */
 'use strict';
 const http=require('http'), fs=require('fs'), path=require('path'), https=require('https');
-const ROOT=path.resolve(__dirname,'..'), PORT=+process.env.PORT||10000;
+const ROOT=path.resolve(__dirname,'..','public'), PORT=+process.env.PORT||10000;
 const CFG=(()=>{ try{ const s=fs.readFileSync(path.join(ROOT,'config.js'),'utf8'); const url=(/url:\s*"([^"]+)"/.exec(s)||[])[1], key=(/anonKey:\s*"([^"]+)"/.exec(s)||[])[1]; return {url,key}; }catch(e){ return {}; } })();
 const BASE_DOMAIN=(process.env.BASE_DOMAIN||'flagstickhub.com').toLowerCase();
 const MIME={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.svg':'image/svg+xml','.ico':'image/x-icon','.txt':'text/plain; charset=utf-8','.webp':'image/webp','.woff2':'font/woff2','.pdf':'application/pdf'};
@@ -33,7 +33,7 @@ function createServer(o){ o=o||{}; const lookup=o.lookup;
   return http.createServer(async(req,res)=>{ try{
     const host=req.headers['x-forwarded-host']||req.headers.host||'', url=new URL(req.url,'http://x'), p=decodeURIComponent(url.pathname);
     if(p==='/site-icon.png'||p==='/site-card.png'){ const site=await siteFor(host,lookup); const b=site&&site.doc&&(p==='/site-card.png'?cardOf(site.doc):iconOf(site.doc)); if(!b){ res.writeHead(404); return res.end(); } const buf=Buffer.from(b[1],'base64'); res.writeHead(200,{'content-type':'image/png','content-length':buf.length,'cache-control':'public, max-age=300'}); return res.end(buf); }
-    let file=path.normalize(path.join(ROOT,p)); if(!file.startsWith(ROOT)){ res.writeHead(403); return res.end(); }
+    let file=path.normalize(path.join(ROOT,p)); if(file!==ROOT&&!file.startsWith(ROOT+path.sep)){ res.writeHead(403); return res.end(); }
     let st=null; try{ st=fs.statSync(file); }catch(e){} if(st&&st.isDirectory()){ file=path.join(file,'index.html'); try{ st=fs.statSync(file); }catch(e){ st=null; } }
     if(!st){ file=path.join(ROOT,'index.html'); }   // the static site's rewrite: every path is the app
     const ext=path.extname(file).toLowerCase(), type=MIME[ext]||'application/octet-stream';

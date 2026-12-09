@@ -14,7 +14,8 @@ flagstickhub.com, www.                  →  the marketing website (not this app
 app.wcccmga.org, hub.wcccmga.org        →  extra host names on the wccc tenant (kept working until DNS moves)
 ```
 
-One static site on Render serves every host (a wildcard custom domain). One Supabase project holds every client.
+One static site on Render serves every host (a wildcard custom domain); its **Publish Directory is `public`** — the folder
+`build.sh` writes — so nothing else in the repository is on the web (`CLAUDE.md` §1). One Supabase project holds every client.
 A **tenant** is a client: a row in `tenants` with a `slug` (its subdomain), a `plan` preset, a `modules` switchboard,
 a `status`, extra `hosts` and the board `login_email` shown on its sign-in card. Every row the client owns carries
 `tenant`:
