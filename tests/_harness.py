@@ -13,7 +13,8 @@ async def local(pg):
     await pg.route('**/config.js',lambda r:r.fulfill(body="window.MM_CONFIG={};",content_type='text/javascript'))
     await pg.route('**/supabase.min.js',lambda r:r.fulfill(body="",content_type='text/javascript'))
     await _common(pg)
-def page(name): return 'file://'+os.path.join(ROOT,name)
+PUBLIC=os.path.join(ROOT,'public')   # what build.sh writes and Render serves: the tests load the pages from there
+def page(name): return 'file://'+os.path.join(PUBLIC,name)
 
 class FakeDB:
     def __init__(self): self.rows={}; self.writes=collections.Counter(); self.reads=0; self.tenancy=False; self.admin=False; self.user_tenants=['wccc']; self.grants=None; self.me='u-board'; self.auth_users=[]; self.fn=True; self.mails=[]; self.payaccts={}; self.paylog=[]; self.payn=0; self.deluxe_decline=False; self.twilio=True; self.smsn=0; self.tfv_ok=False; self.tfv_reject=''; self.domain_ok=False; self.band_posts=[]

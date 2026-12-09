@@ -23,14 +23,30 @@ Read this file first. Then read `README.md` (user-facing feature guide) as neede
 ## 1. How it's built and deployed
 
 - **Plain static site.** No framework, no bundler, no npm runtime deps. Vanilla JS + HTML + CSS.
-- **Hosting:** Render static sites serving the **repo root**: `main` → app.wcccmga.org, `Hub` → hub.wcccmga.org.
-  Deploy = push. Render does **not** run a build — the built HTML files are committed.
+- **Hosting:** Render static sites on `main`: `mga-app` → app.wcccmga.org, `mga-hub` → hub.wcccmga.org and `*.flagstickhub.com`
+  (`promotional-site` serves `site/`). Deploy = push. Render does **not** run a build — the built files are committed.
+- **Only `public/` goes on the web** (Dec 9, 2026). Render used to serve the **repository root**, so everything committed was
+  downloadable from every host — this file, `src/`, `tests/`, `docs/`, `tools/`, the Edge Functions, every `*-setup.sql` (found Dec 8;
+  no secret was in the tree, but nothing confidential could ever be committed). Now `build.sh` writes the site into **`public/`** — the
+  built pages, `version.json` and a copy of **`src/static/`** (`config.js`, the favicon / touch icon / app icons, the four crests) — and
+  nothing else of the repository is served; `server/site-server.js` serves the same folder. `public/` is deleted and rebuilt on every
+  run: **a new file a page loads from its own host goes in `src/static/`** (the build fails when a page names a local `.html` / `.png` /
+  `.svg` / script that is not in `public/`), and `tests/test_site_server.py` checks that `/CLAUDE.md`, `/src/…`, `/tests/…`, a
+  `*-setup.sql` and the rest fall through to the app. **The switch is two steps, and step 2 waits for the owner:** (1) done — the build
+  also copies `public/` to the repository root (`cp -R public/. .` in `build.sh`), because the two static sites still publish the root;
+  (2) the owner sets **Publish Directory = `public`** on `mga-app` and `mga-hub` (Render → the site → Settings → Build & Deploy; a
+  static site has no block list, and a rewrite rule never applies to a path where a file exists, so there is no stop-gap short of
+  this), then the `cp` line is deleted and the root copies are removed (`git rm` the fourteen `*.html`, `version.json`, `config.js` and the
+  nine images at the root — the originals live in `src/static/`). Until step 2 **commit both `public/` and the root copies**, so
+  the two carry the same build stamp whichever folder a site publishes. Check a host with `curl -sI https://<host>/CLAUDE.md`:
+  `text/markdown` = still the root, `text/html` (the app) = switched. **Never put anything in `public/` or `src/static/` that should
+  not be public**, and remember everything committed before the switch was public.
 - **Addresses:** the club hub is `/`; each organization is its own path — `/mga`, `/lga`, `/smga`, `/<group id>`
   (`ORG_ID` = first path segment; `?org=` is the fallback used by the file:// tests). This needs **one Render rule** on
-  the app.wcccmga.org site: Redirects/Rewrites → source `/*`, destination `/index.html`, action **Rewrite** (existing
+  each static site: Redirects/Rewrites → source `/*`, destination `/index.html`, action **Rewrite** (existing
   files such as cashier.html still win). `head.html` writes `<base href="/">` on http so relative files load from the
   root; links to the cashier / check-in / scoring pages and to the Flagstick crest are built from `SITE_BASE`.
-- **Backend:** Supabase (Postgres + RLS + Realtime). Connection in `config.js` (anon key; protected by RLS). **Every login is made in the Flagstick portal
+- **Backend:** Supabase (Postgres + RLS + Realtime). Connection in `src/static/config.js` (anon key; protected by RLS). **Every login is made in the Flagstick portal
   or a hub's Logins page** — the old shared board login (`boardEmail`, vicepresident@wcccmga.org) and a stray sign-up were deleted from
   `auth.users` on Dec 1, 2026 at the owner's request; `boardEmail` is blank. Admin links (`hub_keys`) for the small groups still open those hubs.
 - **External scripts (CDN, loaded on demand):** supabase-js 2.45.4 (jsDelivr), SheetJS (cdnjs, `loadXLSX()`),
@@ -93,6 +109,8 @@ src/
                        with the sender's signature, texts through smsSendDrawer, the log — notices-setup.sql, the `mail` function's `broadcast`
   poscore.js           checkTotals: the money on a check (service charge, tax, tip), shared by the hub and the station page   [shared]
   autoupdate.js        version.json polling + safe reload (__BUILD__ placeholder)                     [shared]
+  static/              the files served as they are, copied into public/ by the build: config.js, favicon.png, apple-touch-icon.png,
+                       icon-192/512.png, flagstick-icon.svg, flagstick-crest(.svg|.png), flagstick-crest-light(.svg|.png)
   cashier_src.html     cashier page   (markers /*CALCCORE*/ /*AUTOUPDATE*/)
   checkin_src.html     check-in page  (markers /*CKCORE*/  /*AUTOUPDATE*/)
   score_src.html       live scoring   (markers /*GOLFCORE*/ /*AUTOUPDATE*/)
@@ -105,18 +123,19 @@ src/
   clock_src.html       a time clock kiosk: PIN pad → clock in / out for one department (marker /*AUTOUPDATE*/)
   proposal_src.html    a client's proposal page: the offer, the contract lengths to choose from, the scope, the timeline, Accept, both PDFs
                        (markers /*PDFFONTS*/ /*BILLCORE*/ /*PROPCORE*/ /*AUTOUPDATE*/)
-build.sh               → index.html, cashier.html, checkin.html, score.html, gamecast.html, survey.html, register.html, member.html, pos.html, expo.html, clock.html, proposal.html, version.json (repo root)
+build.sh               → public/: index.html, cashier.html, checkin.html, score.html, gamecast.html, survey.html, register.html, book.html, auction.html,
+                         member.html, pos.html, expo.html, clock.html, proposal.html, version.json + src/static/ (and, until Render publishes public/, the same at the repo root)
 ```
 `index.html` = `head.html` + one `<script>` of the modules **in the order listed in `build.sh`** + `boot();`.
 Everything shares one global scope (no modules/imports) — later files may call earlier files' functions, and
 several files extend shared arrays at load time (e.g. `TT.splice(...)` to add tournament tabs, `NAV` items).
 
-**Always edit `src/`, then run `./build.sh`.** Never hand-edit the built root files — they're overwritten.
-Commit both `src/` and the built files (Render serves the built ones).
+**Always edit `src/`, then run `./build.sh`.** Never hand-edit anything in `public/` (or the root copies) — they're overwritten.
+Commit `src/`, `public/` and, until Render publishes `public/`, the root copies (Render serves the built ones).
 
 `build.sh` stamps every page with the same build id and writes `version.json`; open devices notice the new build
 within ~1 minute and reload at a safe moment (nothing unsaved, no drawer/modal open, not mid-typing). So **every
-deploy must include `version.json`**, and all four pages must be rebuilt together (mismatched stamps = reload loops).
+deploy must include `version.json`**, and all the pages must be rebuilt together (mismatched stamps = reload loops).
 
 ### Workflow
 ```
@@ -1603,7 +1622,9 @@ groups, printed scorecards — the printed cards include a live-scoring QR that 
 - **Built Dec 8, 2026 (packages and sub-modules):** `src/modcore.js` + the gates above; no SQL change (the normalizer reads the old `tenants.modules`
   rows; the portal writes the new shape on its next save). The live rows that day: wccc and ccc golf-only; bushwood, shadyvalley, sjcc the full club;
   botn and dco nonprofit with the registers. Known stale tests, not from this: `test_tenants.py`'s three Team-page checks (`[data-rm]` rows, gone with
-  the Dec 3 one-line Team rows) and `test_billing.py`'s six statement checks + the `[data-stmt]` click.
+  the Dec 3 one-line Team rows) and `test_billing.py`'s six statement checks + the `[data-stmt]` click. Also failing on `main` before the Dec 9
+  publish-folder change, untouched by it: two checks in `test_formats.py` (the Nassau by total score at full handicaps, the reverse waltz published
+  before `matchBy`) and two in `test_site.py` (the top bar's tabs on the first page, Season switching the pane).
 - **Built Oct 2026 (the Finish tab):** `wrap-setup.sql` (applied to the project) + the scoring page's Finish tab + the hub's
   `wrapSync`: the players close scoring, call out the skins, draw and record the payouts from their phones (§2, small groups).
   (The phone-first quick setup built then — three steps, Same as last time — was scrapped on Nov 20, 2026: New game is the designer.)

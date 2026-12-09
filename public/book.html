@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0F2A38">
+<meta name="robots" content="noindex">
+<title>Book · Flagstick</title>
+<link rel="icon" href="favicon.png?v=3">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Public+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="config.js"></script>
+<style>
+:root{--navy:#0F2A38;--gold:#C7A13A;--goldl:#D8B75F;--golddk:#7E5F1A;--paper:#F4F0E6;--ivory:#FBFAF5;--line:#E3DCC9;--muted:#56626A;--ink:#14222B;--pos:#1F6B4A;--neg:#B5443A;
+  --serif:'Cormorant Garamond',Georgia,serif;--sans:'Public Sans',system-ui,-apple-system,'Segoe UI',sans-serif}
+*{box-sizing:border-box} html,body{margin:0} [hidden]{display:none!important}
+body{font-family:var(--sans);background:var(--paper);color:var(--ink);font-size:16px;line-height:1.4;-webkit-font-smoothing:antialiased;font-variant-numeric:lining-nums}
+button,input,textarea{font:inherit;color:inherit} button{cursor:pointer}
+.top{background:radial-gradient(circle at 10% 40%,#1B3D50,var(--navy) 65%);color:#fff;padding:calc(14px + env(safe-area-inset-top,0px)) 18px 14px;display:flex;align-items:center;gap:14px;border-bottom:4px solid var(--gold)}
+.top img{width:48px;height:48px;object-fit:contain} .top img.own{background:#fff;border-radius:10px;padding:3px}
+.top .t{flex:1;min-width:0} .top b{display:block;font-family:var(--serif);font-size:24px;line-height:1.05;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .top small{color:#C9CFD2;font-size:12.5px;display:block;margin-top:2px}
+main{max-width:680px;margin:0 auto;padding:16px 14px 110px}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px 18px 16px;margin-bottom:14px}
+.card h2{font-family:var(--serif);font-size:24px;margin:0 0 4px;color:var(--navy);line-height:1.05} .card .sub{color:var(--muted);font-size:13.5px;margin:0 0 10px}
+.intro{font-size:15px;color:#2B3940;margin:0}
+.chips{display:flex;flex-wrap:wrap;gap:8px} .chips button{border:1.5px solid var(--line);background:var(--ivory);border-radius:999px;padding:9px 14px;font-weight:600;font-size:14.5px;color:var(--navy)}
+.chips button.on{background:var(--navy);border-color:var(--navy);color:#fff} .chips button:disabled{opacity:.45;cursor:default}
+.days{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin} .days button{flex:0 0 auto;width:66px;border:1.5px solid var(--line);background:var(--ivory);border-radius:12px;padding:8px 4px;text-align:center;line-height:1.1}
+.days button small{display:block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:700} .days button b{display:block;font-family:var(--serif);font-size:22px;color:var(--navy);margin-top:2px} .days button em{display:block;font-style:normal;font-size:10.5px;color:var(--muted)}
+.days button.on{background:var(--navy);border-color:var(--navy)} .days button.on small,.days button.on b,.days button.on em{color:#fff} .days button:disabled{opacity:.4;cursor:default}
+.pills{display:flex;flex-wrap:wrap;gap:8px} .pills .sl{border:1.5px solid var(--line);background:#fff;border-radius:10px;padding:9px 12px;font-weight:700;font-size:14.5px;color:var(--navy);min-width:86px;text-align:center}
+.pills .sl small{display:block;font-weight:500;font-size:11px;color:var(--muted)} .pills .sl.on{background:var(--navy);border-color:var(--navy);color:#fff} .pills .sl.on small{color:#C9CFD2}
+.pills .sl.full{border-style:dashed;color:var(--muted);background:var(--ivory);font-weight:500;cursor:default}
+.units{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.stp{display:inline-flex;align-items:center;gap:10px;border:1.5px solid var(--line);border-radius:999px;padding:4px} .stp button{width:36px;height:36px;border-radius:999px;border:none;background:var(--ivory);font-size:20px;font-weight:700;color:var(--navy)} .stp b{min-width:60px;text-align:center;font-size:17px}
+.fld{margin-top:12px} .fld label{display:block;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:700;margin-bottom:5px}
+.fld input,.fld textarea{width:100%;height:46px;border:1.5px solid #CFC6AE;border-radius:10px;padding:0 12px;background:#fff;font-size:16px} .fld textarea{height:auto;min-height:64px;padding:10px 12px;resize:vertical}
+.fld input:focus,.fld textarea:focus{outline:none;border-color:var(--gold);box-shadow:0 0 0 3px rgba(199,161,58,.2)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.sum{display:flex;justify-content:space-between;align-items:baseline;gap:10px;border-top:1px solid var(--line);margin-top:14px;padding-top:12px;font-size:15px} .sum b{font-family:var(--serif);font-size:28px;color:var(--navy)}
+.pol{font-size:13.5px;color:var(--muted);margin:8px 0 0}
+.send{position:fixed;left:0;right:0;bottom:0;background:rgba(244,240,230,.94);backdrop-filter:blur(8px);border-top:1px solid var(--line);padding:12px 14px calc(12px + env(safe-area-inset-bottom,0px))}
+.send .in{max-width:680px;margin:0 auto;display:flex;gap:12px;align-items:center}
+.send small{flex:1;color:var(--muted);font-size:12.5px} .send button{height:50px;padding:0 24px;border-radius:12px;border:none;background:var(--navy);color:#fff;font-weight:800;font-size:16px;white-space:nowrap} .send button:disabled{opacity:.5}
+.btn{height:44px;padding:0 18px;border-radius:10px;border:1.5px solid var(--line);background:#fff;font-weight:700;color:var(--navy)} .btn.pri{background:var(--navy);border-color:var(--navy);color:#fff} .btn.neg{color:var(--neg);border-color:#E7C6C2} .btn:disabled{opacity:.5}
+.done{text-align:center;padding:34px 18px} .done .ok{width:70px;height:70px;border-radius:999px;background:#E3F0E8;color:var(--pos);display:inline-flex;align-items:center;justify-content:center;margin-bottom:14px}
+.done h1{font-family:var(--serif);font-size:32px;margin:0 0 8px;color:var(--navy)} .done p{color:var(--muted);margin:0 0 12px} .done .big{font-size:18px;font-weight:700;color:var(--navy)}
+.fact{display:grid;grid-template-columns:120px minmax(0,1fr);gap:6px 14px;font-size:14.5px;margin:0} .fact dt{color:var(--muted);font-weight:600} .fact dd{margin:0}
+.state{display:inline-block;border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700;letter-spacing:.04em} .state.ok{background:#E3F0E8;color:var(--pos)} .state.off{background:#F3E4E2;color:var(--neg)}
+.hpfbox{min-height:120px;margin-top:10px} .hpf-stub{display:flex;gap:8px;align-items:center;margin-top:8px} .hpf-stub input{height:44px;flex:1;border:1.5px solid #CFC6AE;border-radius:10px;padding:0 12px} .hpf-stub button{height:44px;padding:0 16px;border-radius:10px;border:none;background:var(--navy);color:#fff;font-weight:700}
+.msg{font-size:13.5px;color:var(--muted);margin:8px 0 0} .msg.err{color:var(--neg)}
+.toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--navy);color:#fff;padding:12px 18px;border-radius:10px;font-weight:600;z-index:60;box-shadow:0 6px 20px rgba(0,0,0,.25);max-width:92vw;text-align:center}
+.fs{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:30px;color:var(--muted);font-size:11px;letter-spacing:.14em;text-transform:uppercase;font-weight:800} .fs img{width:18px;height:18px}
+@media (max-width:460px){ .two{grid-template-columns:1fr} .card{padding:16px 14px 14px} .fact{grid-template-columns:1fr} .fact dt{margin-top:6px} }
+</style>
+</head>
+<body>
+<header class="top"><img id="hLogo" src="flagstick-crest-light.svg" alt=""><div class="t"><b id="hTitle">Book</b><small id="hSub">Court &amp; tee time booking</small></div></header>
+<main id="main"><div class="card"><p style="color:var(--muted);margin:0">Loading…</p></div></main>
+<script>
+/* ============ Packages and sub-modules (modcore.js) ============
+   The four packages a client buys, each with the sub-modules Flagstick flips in the portal so a club only sees what it uses
+   (the owner, Dec 8, 2026: "4 Packages that can be toggled on and off… sub modules that can be added or removed as well").
+   `tenants.modules` = {golf:{tournaments:true,…}|true|false, facility:{…}, billing:{…}, fund:{…}}; a package set to true is
+   every sub-module on. `normModules` reads the older flat rows ({golf, pos, club, billing, events}) as the same shape, so no row
+   needs rewriting: club → Facility and Billing with everything on, pos → Facility's registers, events → Fundraising.
+   Shared: the hub (before core.js), the member portal and the public booking page read it the same way.          [shared] */
+const PACKAGES=[
+  {id:'golf', name:'Golf management', short:'Golf', desc:'Tournaments, live scoring, the game library and courses, associations and small groups', subs:[
+    ['tournaments','Tournaments','registration, check-in, rounds & results, the Calcutta and the 50/50'],
+    ['golfevents','Golf events & live scoring','the scoring page, the boards, GameCast'],
+    ['library','Game library & formats','the games the club plays'],
+    ['courses','Course library','the club’s own courses and the shared library'],
+    ['associations','Associations','MGA, LGA, SMGA hubs — boards, dues and the club’s Dues collection, member registration, season points'],
+    ['groups','Small groups','member games, the side games in the carts, the ledger']]},
+  {id:'facility', name:'Facility or club management', short:'Facility', desc:'Bookings, point of sale, staff, online payments and reports', subs:[
+    ['teesheet','Tee sheet','the golf course’s bookings'],
+    ['racket','Racket sports','courts'],
+    ['aquatics','Aquatics','the pool and cabanas'],
+    ['lessons','Lessons','every department’s instructors'],
+    ['rooms','Rooms & dining','rooms booked by the office'],
+    ['pubbook','Public booking','non-members book and pay by card'],
+    ['pos','Point of sale','registers, kitchen screens, tickets'],
+    ['closeout','Daily close-out','signed slips, tips, the cash drawer'],
+    ['golfshop','Golf shop','the shop’s register'],
+    ['racketshop','Racket shop','the shop’s register'],
+    ['staff','Staff, schedule & time clock','PINs, the week, the clock kiosk'],
+    ['payments','Online payments','Deluxe — cards, bank accounts, the terminals'],
+    ['reports','Reports','the year and the quarter']]},
+  {id:'billing', name:'Member billing / private club', short:'Billing', needs:'facility', desc:'Member accounts, monthly billing and statements, the member portal', subs:[
+    ['accounts','Member accounts & monthly billing','classes, the run, statements, the GL'],
+    ['family','Family accounts & allowances','sub-accounts on a holder’s account'],
+    ['portal','Member portal','sign in, pay online, autopay, book']]},
+  {id:'fund', name:'Fundraising / nonprofit', short:'Fundraising', desc:'Galas and events, auctions, raffles, checkout, donors', subs:[
+    ['fundevents','Fundraising events','tickets, tables, guests, sponsors, the progress page'],
+    ['auctions','Silent & live auctions','bids from phones, lots by paddle, the cashier page'],
+    ['raffles','Raffle drawings','locked lists, a legitimate draw, the record'],
+    ['checkout','Checkout & acknowledgement letters','what each paddle owes, payments, the letter'],
+    ['contacts','Contacts','companies, households, donors and their people']]},
+];
+const PKG_BY_ID={}; PACKAGES.forEach(p=>PKG_BY_ID[p.id]=p);
+const SUB_PKG={}; PACKAGES.forEach(p=>p.subs.forEach(s=>SUB_PKG[s[0]]=p.id));
+/* the old flat keys and what they mean now */
+const MODULE_ALIAS={club:'facility',events:'fundevents'};
+/* a golf-only client's point-of-sale add-on: the registers without the bookings */
+const POS_ADDON_SUBS=['pos','closeout','golfshop','racketshop','staff','payments','reports'];
+/* the booking sub-modules; a Facility package with none of them is the point-of-sale add-on, priced on the golf plan */
+const BOOK_SUBS=['teesheet','racket','aquatics','lessons','rooms'];
+const pkgAll=p=>Object.fromEntries(p.subs.map(s=>[s[0],true]));
+const pkgNone=p=>Object.fromEntries(p.subs.map(s=>[s[0],false]));
+/* whatever is on the tenant row → {golf:{…}|false, facility:{…}|false, billing:{…}|false, fund:{…}|false} */
+function normModules(m){ m=(m&&typeof m==='object')?m:{}; const out={};
+  for(const p of PACKAGES){ const v=m[p.id];
+    if(v&&typeof v==='object') out[p.id]=Object.assign(pkgNone(p),Object.fromEntries(p.subs.filter(s=>v[s[0]]).map(s=>[s[0],true])));
+    else if(v===true) out[p.id]=pkgAll(p);
+    else if(v===false) out[p.id]=false;
+    else if(p.id==='golf') out.golf=pkgAll(p);                                   // the old rows never said no to golf
+    else if(p.id==='facility') out.facility=m.club?pkgAll(p):m.pos?Object.assign(pkgNone(p),Object.fromEntries(POS_ADDON_SUBS.map(k=>[k,true]))):false;
+    else if(p.id==='billing') out.billing=(m.club||m.billing)?pkgAll(p):false;
+    else if(p.id==='fund') out.fund=m.events?pkgAll(p):false; }
+  if(out.billing&&!out.facility) out.billing=false;                               // billing needs the facility package
+  return out; }
+/* is a package or a sub-module on? `k` may be a package id, a sub-module id or one of the old keys */
+function modulesOn(M,k){ k=MODULE_ALIAS[k]||k; if(PKG_BY_ID[k]) return !!M[k]; const p=SUB_PKG[k]; if(p) return !!(M[p]&&M[p][k]); return !!M[k]; }
+/* names for the portal and the office: a package, a sub-module or one of the old keys */
+function moduleName(id){ if(id==='club') return 'Facility + billing'; if(id==='pos') return 'Point of sale'; const p=PKG_BY_ID[MODULE_ALIAS[id]||id]; if(p) return p.name; for(const q of PACKAGES){ const s=q.subs.find(x=>x[0]===(MODULE_ALIAS[id]||id)); if(s) return s[1]; } return id; }
+/* what a catalog item's `module` switches on: [[package, subs|null]] — null = every sub-module; the old composite values map
+   to the packages they meant (club = Facility + Billing, pos = the registers without the bookings, events = Fundraising) */
+function catalogPackages(mod){ if(!mod) return []; if(mod==='club') return [['facility',null],['billing',null]]; if(mod==='pos') return [['facility',POS_ADDON_SUBS]]; if(mod==='events') return [['fund',null]]; if(PKG_BY_ID[mod]) return [[mod,null]]; const p=SUB_PKG[mod]; return p?[[p,[mod]]]:[]; }
+/* switch packages on in a normalized set: a package already on keeps its sub-module settings, one coming on gets every sub
+   (or just the named ones); billing only comes on with facility */
+function applyPackages(M,list){ M=normModules(M); list.forEach(([pid,subs])=>{ const p=PKG_BY_ID[pid]; if(!p) return; if(!M[pid]) M[pid]=subs?Object.assign(pkgNone(p),Object.fromEntries(subs.map(k=>[k,true]))):pkgAll(p); else if(subs) subs.forEach(k=>{ M[pid][k]=true; }); }); if(M.billing&&!M.facility) M.facility=pkgAll(PKG_BY_ID.facility); return M; }
+/* ============ Public booking — book.html?c=<club> (public-booking-setup.sql, the `payments` function's public_* actions) ============
+   A guest, no account: pick a facility the club has opened to the public, a day inside the public windows, a time with room, say how many,
+   leave a name / e-mail / mobile, pay by card on Deluxe's hosted form (the card never touches Flagstick) and get a confirmation e-mail with a
+   management link (book.html?c=<club>&m=<token>) that shows the booking and cancels it under the club's cancellation policy. */
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const CFG=window.MM_CONFIG||{}; const sb=(CFG.url&&CFG.anonKey&&window.supabase)?window.supabase.createClient(CFG.url,CFG.anonKey,{auth:{persistSession:false}}):null;
+const Q=new URLSearchParams(location.search); let CLUB=(Q.get('c')||'').trim().toLowerCase(); const MANAGE=(Q.get('m')||'').trim();
+const PAGE=location.href.split('?')[0].split('#')[0];
+let D=null, S={fac:'',date:'',time:'',unit:0,n:1,names:[],guest:{name:'',email:'',phone:''},note:'',paying:false}, SLOTS={}, M=null, busy=false;
+const money=n=>'$'+(Math.round((+n||0)*100)/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const mins=t=>{ const [h,m]=String(t||'00:00').split(':').map(Number); return h*60+(m||0); };
+const hhmm=n=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
+const t12=t=>{ const n=mins(t), h=Math.floor(n/60), m=n%60; return `${((h+11)%12)+1}:${String(m).padStart(2,'0')} ${h<12?'AM':'PM'}`; };
+const DOW=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+function toast(m){ const d=document.createElement('div'); d.className='toast'; d.textContent=m; document.body.appendChild(d); setTimeout(()=>d.remove(),3200); }
+function msg(title,text){ $('main').innerHTML=`<div class="card"><h2>${esc(title)}</h2><p class="sub" style="margin:0">${esc(text)}</p></div>`; }
+/* the club's clock: today and the time there, whatever the guest's phone says */
+const clubNow=()=>{ try{ const d=new Date(); return {date:d.toLocaleDateString('en-CA',{timeZone:D.tz}),time:d.toLocaleTimeString('en-GB',{timeZone:D.tz,hour12:false,hour:'2-digit',minute:'2-digit'})}; }catch(_){ const d=new Date(); return {date:d.toISOString().slice(0,10),time:d.toTimeString().slice(0,5)}; } };
+const isoPlus=(d,n)=>{ const x=new Date(d+'T12:00:00'); x.setDate(x.getDate()+n); return x.toISOString().slice(0,10); };
+const dowOf=d=>new Date(d+'T12:00:00').getDay();
+const longDate=d=>{ const x=new Date(d+'T12:00:00'); return x.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'}); };
+const facOf=id=>(D.facilities||[]).find(f=>f.id===id);
+const pubOf=f=>f.pub||{};
+const unitName=(f,u)=>(f.unitNames||[])[u-1]||(f.kind==='court'?'Court '+u:f.kind==='lesson'?'Instructor '+u:f.kind==='cabana'?'Cabana '+u:f.units>1?f.name+' '+u:f.name);
+const windows=f=>(pubOf(f).windows||[]).filter(w=>w&&(w.from||w.to||(w.days||[]).length));
+const dayOpen=(f,d)=>{ const W=windows(f); return !W.length||W.some(w=>!(w.days||[]).length||w.days.includes(dowOf(d))); };
+const inWindow=(f,d,t)=>{ const W=windows(f); return !W.length||W.some(w=>(!(w.days||[]).length||w.days.includes(dowOf(d)))&&t>=(w.from||'00:00')&&t<(w.to||'24:00')); };
+function slotTimes(f,d){ const out=[], now=clubNow(); for(let n=mins(f.open);n<mins(f.close);n+=f.slot){ const t=hhmm(n); if(!inWindow(f,d,t)) continue; if(d===now.date&&t<=now.time) continue; out.push(t); } return out; }
+const days=f=>{ const now=clubNow(), lead=Math.max(0,+pubOf(f).lead||7); const out=[]; for(let i=0;i<=lead;i++){ const d=isoPlus(now.date,i); out.push({d,open:dayOpen(f,d)&&slotTimes(f,d).length>0}); } return out; };
+const price=f=>{ const p=pubOf(f).price||{}; return {amount:+p.amount||0,per:p.per==='player'?'player':'booking'}; };
+const total=()=>{ const f=facOf(S.fac); if(!f) return 0; const p=price(f); return p.per==='player'?p.amount*S.n:p.amount; };
+function policyText(f){ const p=pubOf(f), h=p.cancelHours==null?24:+p.cancelHours, late=Math.max(0,Math.min(100,+p.lateRefund||0));
+  return h<=0?'Cancel any time before the start for a full refund.':`Cancel at least ${h} hour${h===1?'':'s'} before for a full refund${late>0?`; later than that ${late}% comes back`:'; later than that the payment is not refunded'}.`; }
+/* a day's taken times, counted per unit (names never come) */
+async function loadSlots(f,d){ const k=f.id+'|'+d; if(SLOTS[k]) return SLOTS[k]; const {data}=await sb.rpc('public_slots',{p_tenant:D.tenant,p_facility:f.id,p_date:d}); SLOTS[k]=data||{taken:[],blocked:[]}; return SLOTS[k]; }
+function roomAt(f,sl,t,u){ const taken=(sl.taken||[]).filter(x=>x.time===t&&x.unit===u), used=taken.reduce((a,x)=>a+(+x.n||1),0); const blk=(sl.blocked||[]).some(k=>t>=k.from&&t<k.to&&(!k.units||k.units.includes(u))); if(blk) return 0; return f.kind==='tee'?Math.max(0,f.cap-used):(taken.length?0:f.cap); }
+function bestUnit(f,sl,t){ let best=0,room=0; for(let u=1;u<=f.units;u++){ const r=roomAt(f,sl,t,u); if(r>room){ room=r; best=u; } } return {unit:best,room}; }
+async function load(){
+  if(!sb) return msg('Not connected','Booking is not available right now.');
+  const {data:tl}=await sb.rpc('tenant_lookup',{p_host:CLUB||location.hostname}); if(tl&&tl.slug) CLUB=tl.slug;   // the slug or the host; the club's packages ride along
+  if(!CLUB) return msg('No club at this address','Open the booking link the club gave you.');
+  const MODS=normModules(tl&&tl.modules); if(!modulesOn(MODS,'pubbook')) return msg('Public booking is not open here','Ask the club.');
+  const {data,error}=await sb.rpc('public_booking_doc',{p_tenant:CLUB});
+  if(error||!data) return msg('No club at this address','Open the booking link the club gave you.');
+  D=data; D.facilities=(D.facilities||[]).filter(f=>modulesOn(MODS,({tee:'teesheet',court:'racket',pool:'aquatics',cabana:'aquatics',lesson:'lessons',room:'rooms'})[f.kind]||'rooms')); header();
+  if(MANAGE) return manage();
+  if(!D.facilities.length) return msg(D.club,'Public booking is not open here yet.');
+  if(!D.online) return msg(D.club,'Online booking is not taking payments yet — please call the club.');
+  const want=Q.get('f'); S.fac=(D.facilities.find(f=>f.id===want)||D.facilities[0]).id; render();
+}
+function header(){ $('hTitle').textContent=D.club||'Book'; $('hSub').textContent=MANAGE?'Your booking':'Book a time'; document.title='Book · '+(D.club||'Flagstick'); if(D.brand){ const im=$('hLogo'); im.src=D.brand; im.className='own'; } }
+/* ---------- the booking page ---------- */
+async function render(){
+  const f=facOf(S.fac); if(!f){ S.fac=D.facilities[0].id; return render(); }
+  const DL=days(f); if(!S.date||!DL.some(x=>x.d===S.date&&x.open)){ const first=DL.find(x=>x.open); S.date=first?first.d:''; S.time=''; S.unit=0; }
+  const sl=S.date?await loadSlots(f,S.date):{taken:[],blocked:[]}; const times=S.date?slotTimes(f,S.date):[]; const p=price(f);
+  if(S.n>f.cap) S.n=f.cap; if(S.n<1) S.n=1; S.names.length=Math.max(0,S.n-1); for(let i=0;i<S.names.length;i++) S.names[i]=S.names[i]||'';
+  const timeHTML=times.length?`<div class="pills">${times.map(t=>{ const b=bestUnit(f,sl,t), on=S.time===t, room=b.room, full=room<1||(f.kind==='tee'&&room<S.n);
+      return `<button type="button" class="sl${on?' on':''}${full?' full':''}" data-t="${t}"${full?' disabled':''}>${t12(t)}${f.kind==='tee'?`<small>${full?'full':room+' of '+f.cap+' open'}</small>`:f.units>1&&!full?`<small>${[...Array(f.units)].filter((_,i)=>roomAt(f,sl,t,i+1)>0).length} open</small>`:full?'<small>taken</small>':''}</button>`; }).join('')}</div>`
+    :`<p class="sub" style="margin:0">Nothing open to the public on this day.</p>`;
+  const unitsHTML=S.time&&f.units>1?`<div class="units">${[...Array(f.units)].map((_,i)=>{ const u=i+1, r=roomAt(f,sl,S.time,u); return `<button type="button" class="${S.unit===u?'on':''}" data-u="${u}"${r<1||(f.kind==='tee'&&r<S.n)?' disabled':''}>${esc(unitName(f,u))}${f.kind==='tee'?` · ${r} open`:''}</button>`; }).join('')}</div>`:'';
+  const pricing=p.amount>0?`${money(p.amount)} ${p.per==='player'?'per player':'per '+(f.kind==='tee'?'tee time':'booking')}`:'No charge';
+  $('main').innerHTML=`
+    ${D.intro?`<div class="card"><p class="intro">${esc(D.intro)}</p></div>`:''}
+    ${D.facilities.length>1?`<div class="card"><h2>What</h2><div class="chips">${D.facilities.map(x=>`<button type="button" class="${x.id===f.id?'on':''}" data-f="${esc(x.id)}">${esc(x.name)}</button>`).join('')}</div></div>`:''}
+    <div class="card"><h2>${esc(f.name)}</h2><p class="sub">${esc(pricing)} · ${t12(f.open)}–${t12(f.close)}${windows(f).length?' · open to the public '+esc(windowsText(f)):''}</p>
+      <div class="days">${DL.map(x=>`<button type="button" class="${x.d===S.date?' on':''}" data-d="${x.d}"${x.open?'':' disabled'}><small>${DOW[dowOf(x.d)]}</small><b>${+x.d.slice(8)}</b><em>${new Date(x.d+'T12:00').toLocaleDateString('en-US',{month:'short'})}</em></button>`).join('')}</div>
+      <div style="margin-top:14px">${timeHTML}</div>${S.time&&f.units>1?`<div class="chips" style="margin-top:0">${unitsHTML}</div>`:''}
+      ${f.cap>1?`<div class="fld"><label>${f.kind==='tee'?'Players':'How many'}</label><div class="stp"><button type="button" id="nMinus">−</button><b>${S.n}</b><button type="button" id="nPlus">+</button></div>${p.per==='player'?`<span class="msg" style="display:inline-block;margin-left:10px">${money(p.amount)} each</span>`:''}</div>`:''}
+    </div>
+    <div class="card" id="details"><h2>Your details</h2><p class="sub">The confirmation and the link to manage the booking go to this e-mail.</p>
+      <div class="fld"><label>Name</label><input id="gName" value="${esc(S.guest.name)}" autocomplete="name" placeholder="First and last name"></div>
+      <div class="two"><div class="fld"><label>E-mail</label><input id="gEmail" type="email" value="${esc(S.guest.email)}" autocomplete="email" placeholder="you@example.com"></div><div class="fld"><label>Mobile</label><input id="gPhone" type="tel" value="${esc(S.guest.phone)}" autocomplete="tel" placeholder="optional"></div></div>
+      ${S.n>1?`<div class="fld"><label>${f.kind==='tee'?'The other players':'Who else'} (optional)</label>${S.names.map((n,i)=>`<input data-nm="${i}" value="${esc(n)}" placeholder="Player ${i+2}" style="margin-bottom:8px">`).join('')}</div>`:''}
+      <div class="fld"><label>Note for the club (optional)</label><textarea id="gNote" placeholder="Anything the club should know">${esc(S.note)}</textarea></div>
+      <div class="sum"><span>${S.time?`${esc(longDate(S.date))} · ${t12(S.time)}${f.units>1&&S.unit?' · '+esc(unitName(f,S.unit)):''}${S.n>1?' · '+S.n+(f.kind==='tee'?' players':'')+'':''}`:'Pick a day and a time'}</span><b>${money(total())}</b></div>
+      <p class="pol">${esc(policyText(f))}</p>
+    </div>
+    <div class="card" id="payCard" hidden><h2>Pay ${money(total())}</h2><p class="sub">The card details go straight to Deluxe; the club never sees them.<span id="sandboxTag"></span></p><div class="hpfbox" id="hpf"><p class="msg">Loading the secure form…</p></div><p class="msg" id="payMsg"></p><button type="button" class="btn" id="payBack" style="margin-top:10px">Back</button></div>
+    <div class="fs"><img src="flagstick-crest.svg" alt="">Flagstick</div>
+    <div class="send"><div class="in"><small id="cnt">${esc(status())}</small><button id="go" type="button"${ready()?'':' disabled'}>Continue to payment</button></div></div>`;
+  wire(f);
+}
+function windowsText(f){ return windows(f).map(w=>`${(w.days||[]).length&&w.days.length<7?w.days.slice().sort().map(d=>DOW[d]).join(', ')+' ':''}${t12(w.from||f.open)}–${t12(w.to||f.close)}`).join('; '); }
+function ready(){ return !!(S.date&&S.time&&(S.unit||facOf(S.fac).units===1)&&S.guest.name.trim()&&/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(S.guest.email.trim())); }
+function status(){ if(!S.time) return 'Pick a day and a time.'; const f=facOf(S.fac); if(f.units>1&&!S.unit) return 'Pick a '+(f.kind==='court'?'court':f.kind==='tee'?'course':'one')+'.'; if(!S.guest.name.trim()) return 'Your name, please.'; if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(S.guest.email.trim())) return 'A valid e-mail for the confirmation.'; return `${money(total())} · paid now by card.`; }
+function paintStatus(){ const c=$('cnt'), g=$('go'); if(c) c.textContent=status(); if(g) g.disabled=!ready(); }
+function wire(f){
+  document.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{ S.fac=b.dataset.f; S.date=''; S.time=''; S.unit=0; render(); });
+  document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{ S.date=b.dataset.d; S.time=''; S.unit=0; render(); });
+  document.querySelectorAll('[data-t]').forEach(b=>b.onclick=async()=>{ S.time=b.dataset.t; const sl=await loadSlots(f,S.date); S.unit=f.units===1?1:bestUnit(f,sl,S.time).unit; render(); });
+  document.querySelectorAll('[data-u]').forEach(b=>b.onclick=()=>{ S.unit=+b.dataset.u; render(); });
+  const mi=$('nMinus'), pl=$('nPlus'); if(mi) mi.onclick=()=>{ if(S.n>1){ S.n--; render(); } }; if(pl) pl.onclick=()=>{ if(S.n<f.cap){ S.n++; render(); } };
+  $('gName').oninput=e=>{ S.guest.name=e.target.value; paintStatus(); }; $('gEmail').oninput=e=>{ S.guest.email=e.target.value; paintStatus(); }; $('gPhone').oninput=e=>{ S.guest.phone=e.target.value; }; $('gNote').oninput=e=>{ S.note=e.target.value; };
+  document.querySelectorAll('[data-nm]').forEach(i=>i.oninput=()=>{ S.names[+i.dataset.nm]=i.value; });
+  $('go').onclick=startPay; $('payBack').onclick=()=>{ $('payCard').hidden=true; $('details').hidden=false; document.querySelector('.send').hidden=false; };
+}
+/* ---------- the payment: Deluxe's hosted form in the page, a token, then public_book ---------- */
+const hpfLib=()=>typeof HostedForm!=='undefined'?HostedForm:window.HostedForm;
+let HPFP=null; function loadHPF(src){ if(hpfLib()) return Promise.resolve(); if(HPFP) return HPFP; HPFP=new Promise((res,rej)=>{ const sc=document.createElement('script'); sc.src=src; sc.onload=()=>res(); sc.onerror=()=>{ HPFP=null; rej(new Error('Couldn’t load the payment form — check your connection')); }; document.head.appendChild(sc); }); return HPFP; }
+const hpfToken=r=>{ const d=r&&r.data; if(!d) return null; if(typeof d==='string') return {token:d}; return d.token?d:null; };
+async function fn(body){ try{ const {data,error}=await sb.functions.invoke('payments',{body:Object.assign({tenant:D.tenant},body)}); if(error) return {error:error.message||'Could not reach the club'}; return data||{error:'no reply'}; }catch(e){ return {error:e.message||String(e)}; } }
+async function startPay(){
+  if(!ready()){ toast(status()); return; } const f=facOf(S.fac), amount=total();
+  if(amount<=0){ return book(null); }
+  $('details').hidden=true; document.querySelector('.send').hidden=true; const pc=$('payCard'); pc.hidden=false; pc.querySelector('h2').textContent='Pay '+money(amount); window.scrollTo(0,pc.offsetTop-20);
+  const cfg=await fn({action:'public_hpf'}); if(cfg.error){ $('hpf').innerHTML=`<p class="msg err">${esc(cfg.error)}</p>`; return; } if(cfg.env==='sandbox') $('sandboxTag').innerHTML=' · <b>sandbox</b>';
+  try{ await loadHPF(cfg.script); $('hpf').innerHTML='';
+    const inst=await hpfLib().init({containerId:'hpf',xtoken:cfg.xtoken,xrtype:'Generate Token',xpm:'0',xAmount:amount,xcheckSurcharge:true,xbtntext:'Pay '+money(amount)},{
+      onSuccess:r=>{ const token=hpfToken(r); if(!token){ $('payMsg').textContent='The form did not return a token — try again.'; return; } book(token); },
+      onFailure:r=>{ $('payMsg').textContent=(r&&r.errors&&r.errors.join(' ')||'The card was not accepted'); },
+      onInvalid:r=>{ $('payMsg').textContent=(r&&r.errors&&r.errors.join(' ')||'Check the card details'); }});
+    if(inst&&inst.renderHpf) inst.renderHpf();
+  }catch(e){ $('hpf').innerHTML=`<p class="msg err">${esc(e.message||e)}</p>`; }
+}
+async function book(token){
+  if(busy) return; busy=true; const f=facOf(S.fac); const pm=$('payMsg'); if(pm) pm.textContent=token?'Charging the card and holding your time…':'Booking…';
+  const players=[{name:S.guest.name.trim()}].concat(S.names.map(n=>({name:(n||'').trim()})).filter(x=>x.name)); while(players.length<S.n) players.push({name:'Guest'});
+  const r=await fn({action:'public_book',facility:f.id,date:S.date,time:S.time,unit:S.unit||1,players,guest:{name:S.guest.name.trim(),email:S.guest.email.trim(),phone:S.guest.phone.trim()},note:S.note.trim().slice(0,300),token,page:PAGE});
+  busy=false;
+  if(r.error){ if(pm) pm.textContent=r.error; toast(r.error); if(/taken|full|not available|passed|not open/i.test(r.error)){ delete SLOTS[f.id+'|'+S.date]; S.time=''; S.unit=0; render(); } return; }
+  doneScreen(f,r);
+}
+function doneScreen(f,r){
+  $('main').innerHTML=`<div class="card done"><div class="ok"><svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg></div>
+    <h1>You're booked</h1><p class="big">${esc(f.name)}${f.units>1&&S.unit?' · '+esc(unitName(f,S.unit)):''}<br>${esc(longDate(S.date))} at ${t12(S.time)}${S.n>1?' · '+S.n+(f.kind==='tee'?' players':''):''}</p>
+    <p>${r.amount>0?`${money(r.amount)} paid${r.label?' to '+esc(r.label):''}.`:'Nothing to pay.'}<br>${r.mailed?`A confirmation is on its way to <b>${esc(S.guest.email.trim())}</b>`:`We could not send the confirmation e-mail — keep this link`}${r.manage?` — it carries the link to manage or cancel the booking.`:'.'}</p>
+    ${r.manage?`<p style="font-size:13px;word-break:break-all"><a href="${esc(r.manage)}" style="color:var(--navy)">${esc(r.manage)}</a></p>`:''}
+    <p class="pol">${esc(policyText(f))}</p>
+    <button class="btn" id="again" style="margin-top:8px">Book another time</button></div><div class="fs"><img src="flagstick-crest.svg" alt="">Flagstick</div>`;
+  $('again').onclick=()=>{ S.time=''; S.unit=0; S.note=''; SLOTS={}; render(); window.scrollTo(0,0); }; window.scrollTo(0,0);
+}
+/* ---------- the manage link: the booking, the policy, cancel ---------- */
+async function manage(){
+  const {data}=await sb.rpc('public_manage',{p_tenant:D.tenant,p_token:MANAGE}); M=data;
+  if(!M) return msg('That booking link is not valid','Check the link in your confirmation e-mail, or call the club.');
+  const c=M.cancel||{}, live=M.status==='booked', paid=+M.paid||0, back=+c.refund||0;
+  const when=`${longDate(M.date)} at ${t12(M.time)}`;
+  $('main').innerHTML=`<div class="card"><h2>${esc(M.facility)}${M.unitName?' · '+esc(M.unitName):''}</h2><p class="sub">${esc(when)}</p>
+      <dl class="fact"><dt>Status</dt><dd><span class="state ${live||M.status==='checked_in'?'ok':'off'}">${M.status==='booked'?'Booked':M.status==='checked_in'?'Checked in':M.status==='cancelled'?'Cancelled':esc(M.status)}</span></dd>
+        <dt>Booked by</dt><dd>${esc(M.name||'')}</dd>${(M.players||[]).length>1?`<dt>Players</dt><dd>${M.players.map(p=>esc(p.name)).join(', ')}</dd>`:''}
+        <dt>Paid</dt><dd>${money(paid)}${+M.refunded>0?` · ${money(M.refunded)} refunded`:''}</dd>${M.note?`<dt>Note</dt><dd>${esc(M.note)}</dd>`:''}</dl>
+      ${live?`<p class="pol">${c.started?'The time has started — it can no longer be cancelled.':c.full?`Cancelling now refunds the full ${money(back)} (the cut-off is ${c.cutoff} hour${c.cutoff==1?'':'s'} before the start).`:back>0?`Inside the ${c.cutoff}-hour cut-off: cancelling now refunds ${money(back)} (${c.late}%).`:`Inside the ${c.cutoff}-hour cut-off: cancelling now refunds nothing.`}</p>
+        ${c.started?'':`<div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap"><button class="btn neg" id="cx">Cancel this booking</button></div>`}`:''}
+    </div><div class="fs"><img src="flagstick-crest.svg" alt="">Flagstick</div>`;
+  const cx=$('cx'); if(cx) cx.onclick=async()=>{ if(!confirm(back>0?`Cancel and refund ${money(back)}?`:'Cancel with no refund?')) return; cx.disabled=true; cx.textContent='Cancelling…';
+    const r=await fn({action:'public_cancel',token:MANAGE}); if(r.error){ toast(r.error); cx.disabled=false; cx.textContent='Cancel this booking'; return; }
+    toast(r.refund>0?`Cancelled — ${money(r.refund)} goes back to your card`:'Cancelled'); manage(); };
+}
+load();
+/* Keeps every open device on the latest version: checks version.json about once a minute and, when a
+   newer build is live, reloads at a safe moment (nothing unsaved, no editor open, not mid-typing).
+   The host's CDN caches version.json and the pages separately (up to 5 min each), so right after a deploy they can
+   disagree in either direction. Two rules keep that from turning into a reload loop: only a build NEWER than this
+   page counts, and a reload is tried once per build — if the page that comes back is still the old one, the CDN
+   hasn't caught up; wait a while before trying that build again. */
+(function(){
+  const ME='20261209212705', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
+  const typing=()=>{ const a=document.activeElement; return a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value&&a.type!=='search'; };
+  const safe=()=>!typing()&&(typeof window.__canReload!=='function'||window.__canReload());
+  const tried=()=>{ try{ const [b,t]=(sessionStorage.getItem(KEY)||'').split('|'); return b?{build:b,at:+t||0}:null; }catch(_){ return null; } };
+  async function check(){ lastCheck=Date.now(); if(location.protocol==='file:') return;
+    try{ const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'}); if(!r.ok) return; const v=await r.json(); if(!v||!v.build||!(v.build>ME)) return;
+      const t=tried(); if(t&&t.build===v.build&&Date.now()-t.at<RETRY) return;   // already reloaded for this build and still got the old page
+      ready=v.build; }catch(_){} }
+  setInterval(()=>{ if(ready){ if(safe()){ try{ sessionStorage.setItem(KEY,ready+'|'+Date.now()); }catch(_){ } location.reload(); } } else if(Date.now()-lastCheck>60000) check(); },3000);
+  document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') check(); });
+  window.__build=ME;
+})();
+
+/* Supabase answers at most 1000 rows a request; selectAll(q) pages a built query with .range() until a short page comes
+   back — the same {data,error} shape. core.js defines the same helper for the hub; this copy serves the public pages. */
+if(typeof selectAll!=='function'){ window.selectAll=async function(q,page){ page=page||1000; const out=[]; for(let i=0;;i+=page){ const r=await q.range(i,i+page-1); if(r.error) return r; const rows=r.data||[]; out.push(...rows); if(rows.length<page) break; } return {data:out,error:null}; }; }
+</script>
+</body>
+</html>

@@ -32,7 +32,15 @@ try:
     st,ct,b=get('/register.html','wcccmga.org'); bad+=check('another page of the site is served as itself',st==200 and '<!doctype html>' in b.decode().lower() and 'Men’s Golf Association</title>' not in b.decode(),(st,))
     try: get('/../CLAUDE.md','wcccmga.org'); r='served'
     except urllib.error.HTTPError as e: r=e.code
-    bad+=check('a path with .. cannot leave the root (the URL collapses it; the repo root is public, as on the static site)',r=='served' or r in (403,404),r)
+    bad+=check('a path with .. cannot leave public/',r=='served' or r in (403,404),r)
+    for path in ['/CLAUDE.md','/src/core.js','/tests/_harness.py','/tenants-setup.sql','/docs/tenancy.md','/supabase/functions/mail/index.ts','/tools/demo/run_seed.py','/server/site-server.js','/build.sh','/render.yaml','/README.md','/public/index.html','/%2e%2e/CLAUDE.md','/..%2fCLAUDE.md']:
+        try: st,ct,b=get(path,'wccc.flagstickhub.com'); r=(st,ct,len(b)); ok=st==200 and 'text/html' in ct and b.rstrip().endswith(b'</html>') and b'boot();' in b
+        except urllib.error.HTTPError as e: r=e.code; ok=e.code in (403,404)
+        bad+=check(f'{path} is not served — only public/ is on the web (the path falls through to the app)',ok,r)
+    for name in sorted(os.listdir(os.path.join(ROOT,'public'))):
+        st,ct,b=get('/'+name,'wccc.flagstickhub.com'); bad+=check(f'/{name} is served as the file',st==200 and b==open(os.path.join(ROOT,'public',name),'rb').read(),(st,ct))
+    extra=sorted(set(os.listdir(os.path.join(ROOT,'public')))-{f+'.html' for f in 'index cashier checkin score gamecast survey register book auction member pos expo clock proposal'.split()}-{'version.json'}-set(os.listdir(os.path.join(ROOT,'src','static'))))
+    bad+=check('public/ holds the built pages, version.json and src/static/ — nothing else',not extra,extra)
 finally:
     p.terminate()
 print('ALL OK' if not bad else f'{bad} FAILED'); sys.exit(1 if bad else 0)

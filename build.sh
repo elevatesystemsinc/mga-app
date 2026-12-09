@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
-# Builds the deployable pages at the repo root from src/ (Render serves the repo root as-is).
+# Builds the site into public/ from src/. public/ is the ONLY folder that goes on the web (the Publish Directory of each Render static
+# site, and what server/site-server.js serves): the built pages, version.json and the files in src/static/ (config.js, the icons and
+# crests). Nothing else in the repository is served: no CLAUDE.md, no src/, no tests/, no *-setup.sql, no functions.
+# public/ is rebuilt from scratch on every run: a file the pages need at runtime goes in src/static/, never straight into public/.
 # Every page gets the same build stamp; version.json makes open devices reload to the new build.
 set -euo pipefail
 cd "$(dirname "$0")"
+rm -rf public; mkdir public; cp -R src/static/. public/
 BUILD=${BUILD:-$(date -u +%Y%m%d%H%M%S)}; export BUILD
 MODULES="modcore core ui logins portal office propcore proposals treasury golfcore golf games calccore pdffonts calcutta checklist ckcore checkin surveys raffle payouts billcore poscore billing pay pos poslib bookings staff calendar settings comms notices fund crm rounds signup memreg site points tour"
 { cat src/head.html; printf '<script>\n'; for m in $MODULES; do cat "src/$m.js"; done
-  sed "s/__BUILD__/$BUILD/" src/autoupdate.js; printf 'boot();\n</script>\n</body>\n</html>\n'; } > index.html
+  sed "s/__BUILD__/$BUILD/" src/autoupdate.js; printf 'boot();\n</script>\n</body>\n</html>\n'; } > public/index.html
 python3 - <<'PY'
 import os
 B=os.environ['BUILD']; au=open('src/autoupdate.js').read().replace('__BUILD__',B).strip('\n')
@@ -18,13 +22,27 @@ for page,core,marker in [('cashier','calccore','/*CALCCORE*/'),('checkin','ckcor
     if '/*PDFFONTS*/' in s: s=s.replace('/*PDFFONTS*/',open('src/pdffonts.js').read().strip('\n'))
     if '/*PROPCORE*/' in s: s=s.replace('/*PROPCORE*/',open('src/propcore.js').read().strip('\n'))
     if '/*POSCORE*/' in s: s=s.replace('/*POSCORE*/',open('src/poscore.js').read().strip('\n'))
-    open(f'{page}.html','w').write(s.replace('/*AUTOUPDATE*/',au))
+    open(f'public/{page}.html','w').write(s.replace('/*AUTOUPDATE*/',au))
 PY
 for f in index cashier checkin score gamecast survey register book auction member pos expo clock proposal; do   # syntax-check every page's script
-  python3 -c "import re; s=open('$f.html').read(); open('/tmp/_chk_$f.js','w').write('\n'.join(re.findall(r'<script>(.*?)</script>',s,flags=re.S)))"
+  python3 -c "import re; s=open('public/$f.html').read(); open('/tmp/_chk_$f.js','w').write('\n'.join(re.findall(r'<script>(.*?)</script>',s,flags=re.S)))"
   node --check "/tmp/_chk_$f.js"
 done
-printf '{"build":"%s"}' "$BUILD" > version.json
+printf '{"build":"%s"}' "$BUILD" > public/version.json
+# every file a page names on its own host must be in public/ (a missing one would only show as a broken image or a dead link once deployed)
+python3 - <<'CHK'
+import re,os,sys
+have=set(os.listdir('public')); miss=set()
+for f in sorted(have):
+    if not f.endswith('.html'): continue
+    s=open('public/'+f).read()
+    names=re.findall(r"""(?:["'`]|SITE_BASE\}|SIG_HOST\})([a-z0-9-]+\.(?:html|png|svg))\b""",s)+re.findall(r"""src=["']([a-z0-9-]+\.js)["']""",s)+re.findall(r"""fetch\(['"]([a-z0-9-]+\.[a-z]+)""",s)
+    miss|={f+' names '+n for n in names if n not in have}
+if miss: sys.exit('NOT IN public/ (put it in src/static/): '+'; '.join(sorted(miss)))
+CHK
+# UNTIL the Publish Directory of both Render static sites (mga-app, mga-hub) is `public`, Render still serves the repository root, so
+# the same files are written there too. Once the setting is switched: delete the next line and `git rm` the root copies (CLAUDE.md §1).
+cp -R public/. .
 echo "BUILD_OK $BUILD"
 
 # the Edge Functions: a TypeScript syntax error means the function fails to BOOT and every call answers 503 (Dec 1, 2026: a
