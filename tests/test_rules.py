@@ -83,8 +83,8 @@ async def main():
     # ---- 6. the PDFs
     d=await pg.evaluate("async()=>{ "+T+""" const a=await rulesSheetPDF(t,{returnDoc:true}), b2=await rulesSheetPDF(t,{rules:false,pairings:true,returnDoc:true}), c=await rulesSheetPDF(t,{rules:true,pairings:true,returnDoc:true}); const o=x=>({n:x.getNumberOfPages(),b:x.output('datauristring').split(',')[1]}); return {a:o(a),b:o(b2),c:o(c)}; }""")
     ta,tb=pdf_text(d['a']['b']),pdf_text(d['b']['b'])
-    check('the rules sheet is one page: the name, the date and course, the format, the tee box challenge tiles, the special holes, the sign-off, live scoring',
-      d['a']['n']==1 and 'Fall Bash' in ta and 'Pecan Course' in ta and 'Tournament rules' in ta and 'Team scramble — USGA recommended handicap allowances.' in ta and 'count the two lowest net scores using 50% handicap allowances' in ta and 'TEE BOX CHALLENGE' in ta and '1 GOLD' in ta and '2 BLUE' in ta and 'Hole #7 - Worst Drive:' in ta and 'PRO SHOP PAIRINGS | HAVE FUN!' in ta and 'LIVE SCORING' in ta,ta[:900])
+    check('the rules sheet is one page: the name, the date and course, the format, the tee box challenge tiles, the special holes, the sign-off, and a QR that opens the leaderboard only',
+      d['a']['n']==1 and 'Fall Bash' in ta and 'Pecan Course' in ta and 'Tournament rules' in ta and 'Team scramble — USGA recommended handicap allowances.' in ta and 'count the two lowest net scores using 50% handicap allowances' in ta and 'TEE BOX CHALLENGE' in ta and '1 GOLD' in ta and '2 BLUE' in ta and 'Hole #7 - Worst Drive:' in ta and 'PRO SHOP PAIRINGS | HAVE FUN!' in ta and 'LIVE LEADERBOARD' in ta and 'view=board' in ta and 'group ID' not in ta,ta[-500:])
     check('the pairings sheet: six groups by starting hole with their IDs and teams, the shotgun time, names only — no index anywhere',
       d['b']['n']==1 and 'Pairings & hole assignments' in tb and 'Shotgun at 10:00 AM' in tb and 'HOLE 1' in tb and 'HOLE 6' in tb and 'Team 1 · ID G1XQZ' in tb and 'P00 Player' in tb and 'P23 Player' in tb and '11.1' not in tb and 'index' not in tb.lower(),tb[:900])
     check('together: the rules, then the pairings',d['c']['n']==2)

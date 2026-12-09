@@ -285,7 +285,7 @@ async function resultsPDF(t,opt){
    assignments with the rules to the field").
    rulesSheetPDF(t,{rules,pairings,ev,returnDoc}) — page 1: the band, the format in words read from each round's scoring event (the
    allowance as the owner's own sheet states it), the tee handicaps are figured from, the tee box challenge as tiles, the rule sheet
-   typed in Tournament details in its sections, the live-scoring strip. Pairings: every group by course and starting hole (or tee time),
+   typed in Tournament details in its sections, the live-leaderboard strip. Pairings: every group by course and starting hole (or tee time),
    its ID, its teams — names only, never an index.
    ===================================================================== */
 const TEE_INK={gold:[199,161,58],blue:[31,95,168],white:[255,255,255],red:[179,38,30],green:[46,125,50],black:[20,34,43],silver:[158,166,172],yellow:[230,190,40],orange:[224,122,31]};
@@ -365,13 +365,14 @@ async function rulesSheetPDF(t,opt){
       b.items.forEach(it=>{ const runs=it.label?[{t:it.label+':',b:true,c:NAVY},{t:it.text}]:[{t:it.text}], fh=flow(runs,L+16,R2-L-16,10.2,13.8,false); need(fh+6); doc.setFillColor(...GOLD); doc.circle(L+5,y-3.2,2,'F'); flow(runs,L+16,R2-L-16,10.2,13.8,true); y+=fh+6; });
       y+=14; });
     if(sign){ need(30); font('PublicSansXB','normal',10,NAVY); doc.text(sign.h.toUpperCase(),W/2,y+4,{align:'center',charSpace:1.6}); const sw=doc.getTextWidth(sign.h.toUpperCase())+sign.h.length*1.6; doc.setDrawColor(...GOLD); doc.setLineWidth(1); doc.line(W/2-sw/2-44,y+.5,W/2-sw/2-12,y+.5); doc.line(W/2+sw/2+12,y+.5,W/2+sw/2+44,y+.5); y+=30; }
-    // ---- live scoring: the link and a QR; the group's ID is on its scorecard
-    if(ev0&&ev0.status!=='draft'){ const link=scoringLink(ev0), short=link.replace(/^https?:\/\//,''), h=70; need(h+10); if(y<H-40-h-8) y=Math.max(y,H-40-h-8)-0;
+    // ---- the live leaderboard: a QR that opens the board and nothing else (the owner, Dec 9: "the qr on the rules sheet should be leaderboard only") — scoring is the scorecard's own QR
+    if(ev0&&ev0.status!=='draft'){ const link=scoringLink(ev0)+'&view=board', short=link.replace(/^https?:\/\//,''), h=70; need(h+10); if(y<H-40-h-8) y=H-40-h-8;
       doc.setFillColor(...WHITE); doc.setDrawColor(...NAVY); doc.setLineWidth(1.3); doc.roundedRect(L,y,R2-L,h,9,9,'FD');
       const qs=50, drew=typeof drawQR==='function'?drawQR(doc,link,L+14,y+10,qs):0, TX=L+14+(drew?qs+16:2);
-      font('PublicSansXB','normal',7.8,GOLDDK); doc.text('LIVE SCORING',TX,y+19,{charSpace:1.4});
-      font('PublicSans','bold',12.5,NAVY); doc.text(doc.splitTextToSize(short,R2-TX-16)[0],TX,y+37);
-      font('PublicSans','normal',9,INK); doc.text(doc.splitTextToSize(`${drew?'Scan the code, or open':'Open'} the link, then type the group ID printed on your scorecard.`,R2-TX-16).slice(0,2),TX,y+53,{lineHeightFactor:1.25}); y+=h+10; } }
+      font('PublicSansXB','normal',7.8,GOLDDK); doc.text('LIVE LEADERBOARD',TX,y+19,{charSpace:1.4});
+      let lz=12.5; doc.setFont('PublicSans','bold'); doc.setFontSize(lz); while(lz>7.5&&doc.getTextWidth(short)>R2-TX-16){ lz-=.5; doc.setFontSize(lz); }
+      font('PublicSans','bold',lz,NAVY); doc.text(doc.splitTextToSize(short,R2-TX-16)[0],TX,y+37);
+      font('PublicSans','normal',9,INK); doc.text(doc.splitTextToSize(`${drew?'Scan the code with your phone camera':'Open the link'} to follow the standings as the scores come in.`,R2-TX-16).slice(0,2),TX,y+53,{lineHeightFactor:1.25}); y+=h+10; } }
   if(opt.pairings){ for(const ev of evs.filter(e=>e.groups.some(g=>g.players.length))){ const list=pairingList(ev), r=rs.find(x=>x.eventId===ev.id);
       band((rs.length>1&&r?dayLabel(t,r.day).split(' · ')[0]+' · ':'')+'Pairings & hole assignments');
       const sg=[...new Set(list.map(x=>x.sg).filter(Boolean))], times=list.some(x=>x.time), teamEv=list.some(x=>x.teams.some(tm=>tm.key));

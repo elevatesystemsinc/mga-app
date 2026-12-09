@@ -967,7 +967,8 @@ flight positions (lots matched by member id or name). **Results sheet (PDF)** = 
   format** as a card of rows from `rulesFormatRows(t)` — read from each round's EVENT, one row per nine when the nines differ: "Team scramble — USGA recommended handicap
   allowances." / "Team shamble — count the two lowest net scores using 50% handicap allowances." (the USGA wording only when the figure is the published default), a
   **Handicaps** row naming the tee, the partner cap and no-pops when on —, **Tee box challenge** as tiles with the tee's colour (`TEE_INK`), the rule sheet's sections, the
-  sign-off, and a **Live scoring** strip at the foot (the link, a QR, "type the group ID printed on your scorecard"). *The allowance is on this sheet because the owner's own
+  sign-off, and a **Live leaderboard** strip at the foot: the link and a QR to `score.html?e=<slug>&view=board` — the board and nothing else, no join, no scoring (the owner, the same
+  day: "the qr on the rules sheet should be leaderboard only"; scoring is the scorecard's own QR). *The allowance is on this sheet because the owner's own
   rule sheet states it* — the exception to §5's no-allowance rule; payouts are still not on it. Pairings (`pairingList(ev)`): a card per group in starting order — the hole
   (A / B when two share one) or the tee time, the team number and the group's ID in the navy bar, the players lowest index first, **names only** — two to four columns to fit a
   page. Buttons: Overview and Rounds tab **Rules sheet (PDF)**; the Groups step **Rules sheet · Pairings sheet · E-mail pairings & rules**.
