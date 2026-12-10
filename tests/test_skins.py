@@ -18,8 +18,8 @@ BUILD="""()=>{ const t=newTournament({season:Y(),name:'Fall Bash',days:1,startDa
   const front=[1,2,3,4,5,6,7,8,9], give=front.filter(h=>k(h)>0), none=front.filter(h=>!k(h));
   return {n:evPlayers(ev).length, slug:ev.slug, id:ev.id, teams:ev.groups.map(g=>g.players.map(p=>p.id)), tph, give, none, par:c.par.M}; }"""
 T="const t=db.tournaments.find(x=>x.name==='Fall Bash'), ev=roundEvent(t.rounds[0]);"
-CARD="""()=>{ const c=document.getElementById('skCard'); if(!c) return null; const tabs=c.querySelectorAll('.t'); return {head:c.querySelector('.cardhead').textContent.replace(/\\s+/g,' ').trim(),
-  rows:[...c.querySelectorAll('[data-skg]')].map(r=>[...r.children].map(x=>x.textContent.replace(/\\s+/g,' ').trim())), pay:[...c.querySelectorAll('[data-skpay]')].map(r=>[...r.children].map(x=>x.textContent.replace(/\\s+/g,' ').trim())), foot:c.querySelector(':scope > p').textContent}; }"""
+CARD="""()=>{ const c=document.querySelector('[data-sidekind="skins"]'); if(!c) return null; return {head:c.querySelector('.cardhead').textContent.replace(/\\s+/g,' ').trim(),
+  rows:[...c.querySelectorAll('[data-skg]')].map(r=>[...r.children].map(x=>x.textContent.replace(/\\s+/g,' ').trim())), pay:[...c.querySelectorAll('[data-skpay]')].map(r=>[...r.children].map(x=>x.textContent.replace(/\\s+/g,' ').trim())), foot:c.querySelector('[data-skfoot]').textContent}; }"""
 BOARD="()=>({chips:[...document.querySelectorAll('.chips:not(.sub) button')].map(b=>[b.textContent,b.classList.contains('on')]), rows:[...document.querySelectorAll('#uskins .lb.num')].map(r=>r.textContent.replace(/\\s+/g,' ').trim()), foot:[...document.querySelectorAll('#main p.muted')].map(p=>p.textContent).join(' | '), all:document.getElementById('main').textContent, wide:document.documentElement.scrollWidth>document.documentElement.clientWidth})"
 async def main():
   bad=0
@@ -42,17 +42,21 @@ async def main():
     row=lambda:next(r for r in fdb._rows('golf_events') if r['id']==ev['id'])
     X,Z=ev['give'][0],ev['give'][1]; Yh=ev['none'][0]
     check('the round is built: six teams, team 6 gets strokes on some front holes and not on others',ev['n']==24 and len(ev['teams'])==6 and len(ev['give'])>=2 and len(ev['none'])>=1 and row()['public'].get('sides')==[],json.dumps(ev)[:400])
-    # ---- 1. the hub: Add skins
-    r=await hub.evaluate("()=>({btn:(document.getElementById('gSkins')||{}).textContent, card:!!document.getElementById('skCard'), chip:!!document.getElementById('gSkChip')})")
-    check('the event page offers Add skins; no skins card or chip before it',r['btn'].strip()=='Add skins' and not r['card'] and not r['chip'],json.dumps(r))
-    await hub.click('#gSkins'); await hub.wait_for_timeout(150)
-    r=await hub.evaluate("()=>({title:document.querySelector('#drawer h2, #drawer .h2, #dTitle').textContent, on:document.getElementById('skOn').checked, net:document.getElementById('skNet').value, live:document.getElementById('skLive').checked, hint:[...document.querySelectorAll('#dBody p.hint')].pop().textContent})")
-    check('the drawer starts on, net, shown live, and says how a team skin is won on each nine',r['on'] and r['net']=='net' and r['live'] and 'one ball on the front nine' in r['hint'] and 'counting balls on the back' in r['hint'] and 'A tied hole is nobody' in r['hint'] and 'split evenly' in r['hint'],json.dumps(r))
-    await hub.fill('#skPot','1000'); await hub.click('#dSave'); await hub.wait_for_timeout(500)
-    r=await hub.evaluate("()=>{ "+T+" return {sk:ev.skins, chip:document.getElementById('gSkChip').textContent, btn:document.getElementById('gSkins').textContent.trim(), card:("+CARD+")()}; }")
-    check('saved: Team net skins with a $1,000 pot on the event, a chip in the header, an empty card under the leaderboard',r['sk']=={'on':True,'net':True,'pot':1000,'live':True} and r['chip']=='Team net skins · $1,000 pot' and r['btn']=='Skins' and r['card'] and '$1,000.00 pot' in r['card']['head'] and '0 skins won' in r['card']['head'] and r['card']['rows']==[],json.dumps(r))
+    # ---- 1. the hub: Event details → Other competitions
+    r=await hub.evaluate("()=>({btn:!!document.getElementById('gSkins'), card:!!document.querySelector('[data-side]'), chip:!!document.querySelector('[data-sidechip]'), actions:[...document.querySelectorAll('.phead .actions button')].map(b=>b.textContent.trim())})")
+    check('no extra button up top: the header has the scoring switch and Details only; no competition card or chip yet',not r['btn'] and not r['card'] and not r['chip'] and r['actions'][-1]=='Details' and len(r['actions'])==3,json.dumps(r))
+    await hub.click('#gEdit'); await hub.wait_for_timeout(200)
+    r=await hub.evaluate("()=>({lbl:document.querySelector('#geSidesBox .lbl').textContent, none:document.getElementById('geSides').textContent.trim(), opts:[...document.querySelectorAll('#geSideAdd option')].map(o=>o.textContent), hint:document.getElementById('geSideHint').textContent})")
+    check('Event details has “Other competitions on this round”; with a scramble nine it offers skins only and says why',r['lbl']=='Other competitions on this round' and r['none'].startswith('None') and r['opts']==['+ Add a competition…','Skins'] and 'one-ball nine' in r['hint'],json.dumps(r))
+    await hub.select_option('#geSideAdd','skins'); await hub.wait_for_timeout(150)
+    r=await hub.evaluate("()=>{ const row=document.querySelector('[data-sdrow]'); return {name:row.querySelector('b').textContent, sc:row.querySelector('[data-sd$=\"|sc\"]').value, live:row.querySelector('[data-sd$=\"|live\"]').checked, hint:row.querySelector('small').textContent}; }")
+    check('Skins added: Team skins, net, on the live leaderboard, with how a team skin is won on each nine',r['name']=='Team skins' and r['sc']=='net' and r['live'] and 'one ball on the front nine' in r['hint'] and 'counting balls on the back' in r['hint'] and 'A tied hole is nobody' in r['hint'] and 'split evenly' in r['hint'],json.dumps(r))
+    await hub.fill('[data-sdrow] [data-sd$="|pot"]','1000'); await hub.click('#dSave'); await hub.wait_for_timeout(500)
+    r=await hub.evaluate("()=>{ "+T+" return {sk:ev.sides, old:ev.skins, chip:document.querySelector('[data-sidechip]').textContent, card:("+CARD+")()}; }")
+    SID=r['sk'][0]['id'] if r['sk'] else ''
+    check('saved: Team net skins with a $1,000 pot on the event, a chip in the header, an empty card under the leaderboard',len(r['sk'])==1 and {k:v for k,v in r['sk'][0].items() if k!='id'}=={'kind':'skins','net':True,'pot':1000,'live':True} and r['old'] is None and r['chip']=='Team net skins · $1,000 pot' and r['card'] and '$1,000.00 pot' in r['card']['head'] and '0 skins won' in r['card']['head'] and r['card']['rows']==[],json.dumps(r))
     pubj=json.dumps(row()['public'])
-    check('the phones get the competition — and never the pot',row()['public']['sides']==[{'id':'skins','kind':'skins','unit':'round','name':'Team net skins','skins':{'net':True},'live':True}] and row()['public']['comps']==[] and '1000' not in pubj and 'pot' not in pubj,json.dumps(row()['public']['sides']))
+    check('the phones get the competition — and never the pot',row()['public']['sides']==[{'id':SID,'kind':'skins','unit':'round','name':'Team net skins','skins':{'net':True},'live':True}] and row()['public']['comps']==[] and '1000' not in pubj and 'pot' not in pubj,json.dumps(row()['public']['sides']))
     r=await hub.evaluate("()=>{ "+T+" go('tournament',{tid:t.id,ttab:'rounds'}); const x=document.querySelector('[data-rnd] .cell2 small').textContent; view.geid=ev.id; view.getab='board'; go('golf'); return x; }")
     check('the Rounds tab names it on the round',r.endswith('team net skins'),r)
     # ---- 2. scores (straight into the table, as six phones would)
@@ -82,7 +86,7 @@ async def main():
     await ph.fill('#code','G6XQZ'); await ph.click('#joinBtn'); await ph.wait_for_function("()=>!!groupId&&tab==='score'")
     r=await ph.evaluate("()=>{ tab='board'; render(); const tabs=[...document.querySelectorAll('#tabs button')].filter(b=>!b.hidden&&b.offsetParent).map(b=>b.textContent.trim()); return Object.assign(("+BOARD+")(),{tabs, lb:document.querySelectorAll('#main .lb.num').length, isGame:isGame()}); }")
     check('the phone opens on the leaderboard, with Team net skins as a second chip and no Finish tab',r['chips']==[['Leaderboard',True],['Team net skins',False]] and r['lb']==6 and not r['isGame'] and not any('Finish' in x for x in r['tabs']),json.dumps(r)[:500])
-    await ph.click('.chips button[data-comp="skins"]'); await ph.wait_for_timeout(150)
+    await ph.click('.chips button[data-comp="'+SID+'"]'); await ph.wait_for_timeout(150)
     r=await ph.evaluate(BOARD)
     check('the skins board: four holes, team 6’s own skin marked, hole 11 leading',len(r['rows'])==4 and any(x.startswith(str(X)+' Team 6') or x.startswith(str(X)+'Team 6') for x in r['rows']) and any('leading · 1 still to play' in x for x in r['rows']) and '3 skins' in r['foot'] and '1 leading' in r['foot'] and '1 hole tied' in r['foot'] and 'a tied hole is nobody’s' in r['foot'],json.dumps(r)[:700])
     check('no dollar figure anywhere on it, and nothing overflows a phone','$' not in r['all'] and not r['wide'],r['all'][:300])
@@ -94,19 +98,39 @@ async def main():
     r=await ph.evaluate("()=>refresh().then(()=>("+BOARD+")())")
     check('the phone follows: hole 11 is team 3’s, four skins',any(x.startswith('11') and 'Team 3' in x for x in r['rows']) and '4 skins' in r['foot'] and 'leading' not in r['foot'].split('·')[1],json.dumps(r)[:500])
     if os.environ.get('SHOT'):
-      await hub.locator('#skCard').scroll_into_view_if_needed(); await hub.screenshot(path=os.environ['SHOT']+'/hub.png',full_page=True); await ph.screenshot(path=os.environ['SHOT']+'/phone.png',full_page=True)
+      await hub.locator('[data-side]').first.scroll_into_view_if_needed(); await hub.screenshot(path=os.environ['SHOT']+'/hub.png',full_page=True); await ph.screenshot(path=os.environ['SHOT']+'/phone.png',full_page=True)
     await ph.click('#uskins .lb.num'); await ph.wait_for_timeout(200)
     check('a skin opens that team’s scorecard',await ph.evaluate("()=>!!document.getElementById('cardBack')&&!!document.querySelector('.wc')"))
-    # ---- 5. gross, hidden, removed
-    await hub.click('#skEdit'); await hub.wait_for_timeout(150); await hub.select_option('#skNet','gross'); await hub.click('#dSave'); await hub.wait_for_timeout(400)
+    # ---- 5. gross, hidden, removed — all from Event details
+    async def details(fn):
+      await hub.click('#gEdit'); await hub.wait_for_timeout(200); await fn(); await hub.click('#dSave'); await hub.wait_for_timeout(450)
+    await details(lambda: hub.select_option('[data-sdrow] [data-sd$="|sc"]','gross'))
     r=await hub.evaluate(CARD)
     check('switched to gross: team 6’s stroke no longer wins hole %d (a tie), the card reads Team gross skins'%X,str(X) not in {x[0] for x in r['rows']} and r['head'].startswith('Team gross skins') and row()['public']['sides'][0]['name']=='Team gross skins' and row()['public']['sides'][0]['skins']=={'net':False},json.dumps(r))
-    await hub.click('#skEdit'); await hub.wait_for_timeout(150); await hub.select_option('#skNet','net'); await hub.uncheck('#skLive'); await hub.click('#dSave'); await hub.wait_for_timeout(400)
+    async def hide():
+      await hub.select_option('[data-sdrow] [data-sd$="|sc"]','net'); await hub.uncheck('[data-sdrow] [data-sd$="|live"]')
+    await details(hide)
     r=await ph.evaluate("()=>refresh().then(()=>{ tab='board'; render(); return {chips:document.querySelectorAll('.chips:not(.sub) button').length, lb:document.querySelectorAll('#main .lb.num').length, comp:lbComp}; })")
-    check('hidden from the live leaderboard: the phone is back on the leaderboard with no chips; the hub still has the card',row()['public']['sides'][0]['live'] is False and r['chips']==0 and r['lb']==6 and r['comp']=='' and (await hub.evaluate("()=>!!document.getElementById('skCard')")),json.dumps(r))
-    await hub.click('#gSkins'); await hub.wait_for_timeout(150); await hub.click('#dDel'); await hub.wait_for_timeout(500)
-    r=await hub.evaluate("()=>{ "+T+" return {sk:ev.skins===undefined, card:!!document.getElementById('skCard'), btn:document.getElementById('gSkins').textContent.trim()}; }")
-    check('Remove skins takes it off the event and the published copy',r['sk'] and not r['card'] and r['btn']=='Add skins' and row()['public']['sides']==[],json.dumps(r))
+    check('hidden from the live leaderboard: the phone is back on the leaderboard with no chips; the hub still has the card',row()['public']['sides'][0]['live'] is False and r['chips']==0 and r['lb']==6 and r['comp']=='' and (await hub.evaluate("()=>!!document.querySelector('[data-side]')")),json.dumps(r))
+    await details(lambda: hub.click('[data-sdx]'))
+    r=await hub.evaluate("()=>{ "+T+" return {sk:ev.sides, card:!!document.querySelector('[data-side]'), chip:!!document.querySelector('[data-sidechip]')}; }")
+    check('removed in Event details: off the event, the page and the published copy',r['sk']==[] and not r['card'] and not r['chip'] and row()['public']['sides']==[],json.dumps(r))
+    # ---- 6. an own-ball round takes other formats: a best ball with an individual net stroke play beside it
+    r=await hub.evaluate("()=>{ "+T+""" Object.assign(ev,{game:'bestball',format:'bestball',teamSize:4,count:2,scoring:'net'}); ev.skins={on:true,net:true,pot:500,live:true}; delete ev.sides; golfSave(ev); render();
+      editEvent(ev); const opts=[...document.querySelectorAll('#geSideAdd option')].map(o=>o.value).filter(Boolean), rows=[...document.querySelectorAll('[data-sdrow] b')].map(b=>b.textContent); return {opts, rows, hint:document.getElementById('geSideHint').textContent}; }""")
+    check('a best-ball round offers the own-ball games too (no match play, no one-ball games), and skins saved the first way still read',
+      all(x in r['opts'] for x in ['skins','stroke','stableford','bestball','lowgross']) and not any(x in r['opts'] for x in ['scramble','match','nassau','foursomes','split','ctp','blinddraw']) and r['rows']==['Team skins'] and 'same cards' in r['hint'],json.dumps(r))
+    await hub.select_option('#geSideAdd','stroke'); await hub.wait_for_timeout(150); await hub.select_option('#geSideAdd','bestball'); await hub.wait_for_timeout(150)
+    if os.environ.get('SHOT'): await hub.locator('#geSidesBox').screenshot(path=os.environ['SHOT']+'/details.png')
+    await hub.click('#dSave'); await hub.wait_for_timeout(500)
+    if os.environ.get('SHOT'): await hub.screenshot(path=os.environ['SHOT']+'/hub2.png',full_page=True)
+    sides=row()['public']['sides']
+    check('three competitions published: the skins, Stroke play · net for all 24 as individuals, Best ball · net on the round’s teams (best 1 of 4)',
+      [x['name'] for x in sides]==['Team net skins','Stroke play · net','Best ball (four-ball) · net'] and sides[1]['kind']=='format' and sides[1]['format']=='stroke' and len(sides[1]['players'])==24 and sides[1]['teams'] is None and sides[2]['format']=='bestball' and sides[2]['count']==1 and sides[2]['teams'][ev['teams'][5][0]]=='T6' and 'pot' not in json.dumps(sides),json.dumps(sides)[:600])
+    r=await hub.evaluate("()=>{ "+T+" return {sides:ev.sides.map(x=>x.kind+':'+(x.game||'')), old:ev.skins, cards:[...document.querySelectorAll('[data-side]')].map(c=>[c.dataset.sidekind,c.querySelector('h2').textContent,c.querySelectorAll('.tr.num').length]), chips:[...document.querySelectorAll('[data-sidechip]')].map(c=>c.textContent)}; }")
+    check('the hub shows a card each: the skins, 24 players in the stroke play, 6 teams in the best ball',r['sides']==['skins:','format:stroke','format:bestball'] and r['old'] is None and [c[0] for c in r['cards']]==['skins','format','format'] and r['cards'][1][2]==24 and r['cards'][2][2]==6 and r['chips'][0]=='Team net skins · $500 pot' and len(r['chips'])==3,json.dumps(r))
+    r=await ph.evaluate("()=>refresh().then(()=>{ tab='board'; lbComp=null; render(); const chips=[...document.querySelectorAll('.chips:not(.sub) button')].map(b=>b.textContent); const b=[...document.querySelectorAll('.chips:not(.sub) button')].find(x=>x.textContent==='Stroke play · net'); b.click(); return {chips, rows:document.querySelectorAll('#main .lb.num').length, ttl:document.querySelector('#main h1').textContent, isGame:isGame()}; })")
+    check('the phone has a chip each after Leaderboard; the stroke play board lists the 24 players; still no Finish tab',r['chips']==['Leaderboard','Team net skins','Stroke play · net','Best ball (four-ball) · net'] and r['rows']==24 and 'Stroke play · net' in r['ttl'] and not r['isGame'],json.dumps(r))
     check('no page errors (hub, phone)',not e1 and not e2,str(e1+e2)[:500])
     await b.close()
   sys.exit(1 if bad else 0)

@@ -5905,47 +5905,85 @@ function playerHcp(ev,grp,p){ const c=courseById(grp.course); const e=effIndex(e
 function evPlayers(ev){ return ev.groups.flatMap(grp=>grp.players.map(p=>({p,grp}))).concat((ev.pool||[]).map(p=>({p,grp:null}))); }
 function courseFor(ev,p,grp){ if(grp) return grp.course; const F=ev.flights||{}; return (F.courseOf&&F.courseOf[p.flight])||(F.courses&&F.courses!=='split'?F.courses:'')||ev.defaultCourse||homeCourseId(); }
 const hcpOf=(ev,p,grp)=>playerHcp(ev,{course:courseFor(ev,p,grp)},p);
-/* A round's secondary competition: skins between the round's own units (teams in a team format, players otherwise) for
-   one set pot, split evenly over the skins won. Kept on the event (`ev.skins` {on, net, pot, live}); never on a small
-   group's game (its pots are the competitions) and never on a match. The phones get `sides` — the pot is not published. */
-function evSkins(ev){ const k=ev&&ev.skins; if(!k||!k.on||ev.gameId||isMatchEvent(ev)) return null; const net=k.net!==false, team=evTeam(ev);
-  return {net,pot:Math.max(0,+k.pot||0),live:k.live!==false,team,name:(team?'Team ':'')+(team?(net?'net':'gross'):(net?'Net':'Gross'))+' skins'}; }
-function evSides(ev){ const k=evSkins(ev); return k?[{id:'skins',kind:'skins',unit:'round',name:k.name,skins:{net:k.net},live:k.live}]:[]; }
-function evSkinsRule(ev){ const k=evSkins(ev)||{net:true,team:evTeam(ev)}, fs=evFormats(ev), F=f=>FORMATS[f]||FORMATS.stroke, one=f=>F(f).entry==='team'?'the team’s one ball':F(f).count?`the team’s counting ball${(ev.count||1)>1?'s':''}`:'the team’s score';
-  const what=!k.team?'A skin goes to the player with the outright lowest '+(k.net?'net ':'')+'score on a hole.'
-    :'A skin goes to the team with the outright lowest '+(k.net?'net ':'')+'team score on a hole — '+(ev.format==='split'?`${one(ev.front)} on the front nine, ${one(ev.back)} on the back`:one(fs[0]))+'.';
+/* Other competitions on a round — scored from the same cards, added in Event details (`ev.sides`). Each one comes from
+   the game catalog: **Skins** between the round's own units (teams in a team format, players otherwise) for one set pot
+   split evenly over the skins won, or any catalog game the round's cards can score (an individual stroke-play or
+   Stableford competition beside a best ball, another best-ball count…) with its own board. A round with a one-ball nine
+   (scramble, alternate shot) has no balls of its own to score another format from, so it takes skins only. Never on a
+   small group's game (its pots are the competitions) and never on a match. `ev.skins` is the first cut's shape, read as
+   one skins entry until Event details is saved. The phones get `sides` — a pot is never published. */
+function sideGames(ev){ const own=evFormats(ev).every(f=>(FORMATS[f]||FORMATS.stroke).entry==='player'), team=evTeam(ev), ts=teamSizeOf(ev), en=enabledGames(), out=[];
+  const sk=en.find(C=>C.id==='skins'); if(sk) out.push(sk);
+  if(own) en.forEach(C=>{ const e=C.engine||{}, F=FORMATS[e.format]; if(C.tool||C.manual||e.draw||!F||F.entry!=='player'||F.team==='match'||e.format==='match'||e.format==='split') return;
+    if(F.team){ if(!team||(C.sizes&&!C.sizes.includes(ts))||(e.teamSize&&e.teamSize!==ts)) return; } out.push(C); });
+  return out; }
+function evSideList(ev){ if(!ev||ev.gameId||isMatchEvent(ev)) return []; const raw=Array.isArray(ev.sides)?ev.sides:(ev.skins&&ev.skins.on?[Object.assign({id:'skins',kind:'skins'},ev.skins)]:[]), team=evTeam(ev);
+  const fits=new Set(sideGames(ev).map(C=>C.id));   // a format added before the round's own game changed no longer shows when the cards cannot score it
+  return raw.map(x=>{ const net=x.kind==='skins'?x.net!==false:x.scoring!=='gross';
+    if(x.kind!=='skins'&&!fits.has(x.game)) return null;
+    if(x.kind==='skins') return {id:x.id,kind:'skins',game:'skins',net,pot:Math.max(0,+x.pot||0),live:x.live!==false,team,name:(team?'Team ':'')+(team?(net?'net':'gross'):(net?'Net':'Gross'))+' skins'};
+    const C=catalogById(x.game); if(!C||!C.engine||!C.engine.format) return null; const E=engineFrom(C,teamSizeOf(ev),x.count);
+    return Object.assign({id:x.id,kind:'format',live:x.live!==false,net,name:C.name+' · '+(net?'net':'gross')},E,{scoring:net?'net':'gross'}); }).filter(Boolean); }
+/* what the phones get: skins as the round's own units, a format with everyone in it and the round's teams */
+function evSides(ev,groups){ const L=evSideList(ev); if(!L.length) return []; const ps=(groups||[]).flatMap(g=>g.players||[]);
+  return L.map(s=>s.kind==='skins'?{id:s.id,kind:'skins',unit:'round',name:s.name,skins:{net:s.net},live:s.live}
+    :Object.assign({id:s.id,kind:'format',name:s.name,live:s.live,players:ps.map(p=>p.id),teams:(FORMATS[s.format]||{}).team?Object.fromEntries(ps.filter(p=>p.team).map(p=>[p.id,p.team])):null},Object.fromEntries(COMP_KEYS.filter(k=>s[k]!==undefined).map(k=>[k,s[k]])))); }
+function evSkinsRule(ev,net){ const team=evTeam(ev), fs=evFormats(ev), F=f=>FORMATS[f]||FORMATS.stroke, one=f=>F(f).entry==='team'?'the team’s one ball':F(f).count?`the team’s counting ball${(ev.count||1)>1?'s':''}`:'the team’s score';
+  const what=!team?'A skin goes to the player with the outright lowest '+(net?'net ':'')+'score on a hole.'
+    :'A skin goes to the team with the outright lowest '+(net?'net ':'')+'team score on a hole — '+(ev.format==='split'?`${one(ev.front)} on the front nine, ${one(ev.back)} on the back`:one(fs[0]))+'.';
   return what+' A tied hole is nobody’s. The pot is split evenly over the skins won.'; }
-function editSkins(ev){ const k=ev.skins||{}, on=!!k.on;
-  openDrawer({kicker:ev.name,title:'Skins — a secondary competition',
-    body:`<label class="check" style="margin-bottom:12px"><input type="checkbox" id="skOn" ${on||!ev.skins?'checked':''}><span>Play skins on this round</span></label>`+
-      pair(field('Scored','skNet',k.net===false?'gross':'net',{type:'select',options:[['net','Net (handicaps)'],['gross','Gross']]}),field('Pot','skPot',k.pot||'',{type:'number',ph:'$',hint:'One set amount, split evenly over the skins won.'}))+
-      `<label class="check" style="margin:4px 0 12px"><input type="checkbox" id="skLive" ${k.live===false?'':'checked'}><span>Show the skins on the live leaderboard</span></label><p class="hint">${esc(evSkinsRule(ev))} ${evTeam(ev)?'Every team in the round is in.':'Every player in the round is in.'} The dollar amounts show here in the hub only.</p>`,
-    save:()=>{ const pot=Math.max(0,fnum('skPot')||0); if($('skOn').checked&&!pot&&!confirm('No pot entered — the skins will be counted without a dollar amount. Save anyway?')) return false;
-      ev.skins={on:$('skOn').checked,net:fv('skNet')!=='gross',pot,live:$('skLive').checked}; golfSave(ev); },
-    del:ev.skins?()=>{ delete ev.skins; golfSave(ev); }:null,delLabel:'Remove skins'});
-}
-/* the skins card under the hub's leaderboard: every skin by hole, what each is worth, and the money by team */
-function skinsCardHTML(ev,pub){ const k=evSkins(ev); if(!k) return ''; const R=unitSkins(pub,scoresFor(ev),{net:k.net}), M=skinsPurse(k.pot,R.wins), won=R.wins.filter(w=>w.status==='won');
+/* the Competitions block of Event details: the round itself, then what has been added; Add a competition picks from the catalog */
+function sidesEditorHTML(ev){ if(!ev||ev.gameId||isMatchEvent(ev)) return '';
+  return `<div class="fld" id="geSidesBox"><span class="lbl">Other competitions on this round</span><div class="mini" id="geSides"></div>
+    <select class="inp" id="geSideAdd" style="margin-top:8px" aria-label="Add a competition"></select><p class="hint" id="geSideHint"></p></div>`; }
+function wireSidesEditor(r,ev){ const box=r.querySelector('#geSidesBox'); if(!box) return; const games=sideGames(ev), own=evFormats(ev).every(f=>(FORMATS[f]||FORMATS.stroke).entry==='player'), ts=teamSizeOf(ev);
+  const D=(Array.isArray(ev.sides)?ev.sides:(ev.skins&&ev.skins.on?[Object.assign({id:'skins',kind:'skins'},ev.skins)]:[])).map(x=>Object.assign({},x)); r._sides=D;
+  const read=()=>{ D.forEach(x=>{ const q=k=>box.querySelector(`[data-sd="${x.id}|${k}"]`); const sc=q('sc'), pot=q('pot'), cnt=q('cnt'), lv=q('live'); if(sc){ if(x.kind==='skins') x.net=sc.value!=='gross'; else x.scoring=sc.value; } if(pot) x.pot=Math.max(0,n0(pot.value)); if(cnt) x.count=+cnt.value||1; if(lv) x.live=lv.checked; }); };
+  const draw=()=>{ box.querySelector('#geSides').innerHTML=D.length?D.map(x=>{ const C=catalogById(x.kind==='skins'?'skins':x.game)||{name:'Competition'}, net=x.kind==='skins'?x.net!==false:x.scoring!=='gross';
+      return `<div class="mr" data-sdrow="${esc(x.id)}" style="grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:8px 12px"><div style="min-width:0"><b>${esc(x.kind==='skins'?(evTeam(ev)?'Team skins':'Skins'):C.name)}</b>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px"><select class="inp" style="width:auto;height:34px" data-sd="${esc(x.id)}|sc" aria-label="Scored"><option value="net"${net?' selected':''}>Net</option><option value="gross"${net?'':' selected'}>Gross</option></select>
+          ${x.kind==='skins'?`<span class="muted">Pot $</span><input class="inp r num" style="width:96px;height:34px" data-sd="${esc(x.id)}|pot" value="${x.pot||''}" inputmode="decimal" placeholder="0" aria-label="Pot">`:''}
+          ${x.kind!=='skins'&&C.count&&ts>=2?`<select class="inp" style="width:auto;height:34px" data-sd="${esc(x.id)}|cnt" aria-label="Balls that count">${Array.from({length:Math.max(1,ts-1)},(_,i)=>`<option value="${i+1}"${(+x.count||1)===i+1?' selected':''}>Best ${i+1} of ${ts}</option>`).join('')}</select>`:''}
+          <label class="check" style="margin:0"><input type="checkbox" data-sd="${esc(x.id)}|live"${x.live===false?'':' checked'}><span>On the live leaderboard</span></label></div>
+        <small class="muted" style="display:block;margin-top:6px">${esc(x.kind==='skins'?evSkinsRule(ev,net)+' The dollar amounts show in the hub only.':(C.desc||'')+' Everyone in the round is in'+((FORMATS[(C.engine||{}).format]||{}).team?', on the round’s teams.':'.'))}</small></div>
+        <button class="ib" type="button" data-sdx="${esc(x.id)}" aria-label="Remove this competition">${I.x}</button></div>`; }).join(''):'<div class="mr"><span class="muted">None — the round’s own game is the only competition.</span></div>';
+    const sel=box.querySelector('#geSideAdd'), groups=[...new Set(games.map(g=>g.group))];
+    sel.innerHTML='<option value="">+ Add a competition…</option>'+groups.map(gr=>`<optgroup label="${esc(gr)}">${games.filter(g=>g.group===gr).map(g=>`<option value="${g.id}">${esc(g.name)}</option>`).join('')}</optgroup>`).join('');
+    box.querySelector('#geSideHint').textContent=own?'Scored from the same cards as the round. Each one gets its own board beside the leaderboard.':'This round has a one-ball nine (one score per team), so there are no balls of their own to score another format from — skins on the team’s score is the one that fits.';
+    box.querySelectorAll('[data-sdx]').forEach(b=>b.onclick=()=>{ read(); const i=D.findIndex(x=>x.id===b.dataset.sdx); if(i>=0) D.splice(i,1); draw(); });
+    sel.onchange=()=>{ const id=sel.value; if(!id) return; read(); D.push(id==='skins'?{id:uid(),kind:'skins',net:true,pot:0,live:true}:{id:uid(),kind:'format',game:id,scoring:'net',count:1,live:true}); draw(); const row=box.querySelector('[data-sdrow]:last-child input, [data-sdrow]:last-child select'); if(row) row.focus(); }; };
+  r._sidesRead=read; draw(); }
+/* a skins competition's card under the hub's leaderboard: every skin by hole, what each is worth, and the money by team */
+function skinsCardHTML(ev,pub,k){ const R=unitSkins(pub,scoresFor(ev),{net:k.net}), M=skinsPurse(k.pot,R.wins), won=R.wins.filter(w=>w.status==='won');
   const cols='grid-template-columns:56px minmax(0,1fr) 110px 110px 90px', who=w=>w.label?`<b class="trunc">${esc(w.label)}</b><small class="trunc">${esc(w.name)}</small>`:`<b class="trunc">${esc(w.name)}</b>`;
   const by=Object.entries(R.per).map(([key,n])=>({key,n,w:R.wins.find(x=>x.pid===key),amt:M.units[key]||0})).sort((a,b)=>b.n-a.n||String(a.w.label||a.w.name).localeCompare(String(b.w.label||b.w.name),undefined,{numeric:true}));
   const wait=R.waitingOn?`hole ${R.waitingOn.hole} waits on ${R.waitingOn.names.length<=3?R.waitingOn.names.join(', '):R.waitingOn.names.length+(k.team?' teams':' players')}`:'';
-  return `<div class="card" id="skCard" style="overflow:hidden"><div class="cardhead"><div><h2 class="h2">${esc(k.name)}</h2><p class="muted" style="margin:4px 0 0;font-size:13px">${k.pot?`${fmt2(k.pot)} pot · `:''}${won.length} skin${won.length===1?'':'s'} won${k.pot&&won.length?` · ${fmt2(M.each)} each`:''}${R.leading?` · ${R.leading} leading`:''}${R.ties.length?` · ${R.ties.length} hole${R.ties.length===1?'':'s'} tied`:''}${ev.status==='final'?' · final':''}</p></div><button class="btn sm" id="skEdit">${I.edit}Skins</button></div>
+  return `<div class="card" data-side="${esc(k.id)}" data-sidekind="skins" style="overflow:hidden"><div class="cardhead"><div><h2 class="h2">${esc(k.name)}</h2><p class="muted" style="margin:4px 0 0;font-size:13px">${k.pot?`${fmt2(k.pot)} pot · `:''}${won.length} skin${won.length===1?'':'s'} won${k.pot&&won.length?` · ${fmt2(M.each)} each`:''}${R.leading?` · ${R.leading} leading`:''}${R.ties.length?` · ${R.ties.length} hole${R.ties.length===1?'':'s'} tied`:''}${ev.status==='final'?' · final':''}${k.live?'':' · not on the live leaderboard'}</p></div></div>
     ${R.wins.length?`<div class="t"><div class="tr th" style="${cols}"><span>Hole</span><span>${k.team?'Team':'Player'}</span><span class="r">Score</span><span class="r">Skin</span><span class="r">Worth</span></div>
       ${R.wins.map(w=>`<div class="tr num${w.groupId?' click':''}" data-skg="${esc(w.groupId)}" data-skp="${esc(w.members[0]||'')}" style="${cols}"><b>${w.hole}</b><div class="cell2">${who(w)}</div><span class="r">${w.score}${k.net&&w.net!==w.score?` <small class="muted">(net ${w.net})</small>`:''}</span><span class="r">${w.status==='won'?'<span class="chip ok">Won</span>':`<span class="chip" title="${w.open} still to play this hole">Leading · ${w.open} to play</span>`}</span><b class="r">${w.status==='won'&&k.pot?fmt2(M.by[w.hole]):'<span class="muted">—</span>'}</b></div>`).join('')}</div>`
-      :`<div class="empty"><b>No skins yet</b><span>${esc(evSkinsRule(ev))}</span></div>`}
+      :`<div class="empty"><b>No skins yet</b><span>${esc(evSkinsRule(ev,k.net))}</span></div>`}
     ${by.length?`<div class="t" style="border-top:1px solid var(--line)"><div class="tr th" style="grid-template-columns:minmax(0,1fr) 90px 110px"><span>${k.team?'By team':'By player'}</span><span class="r">Skins</span><span class="r">Pays</span></div>
       ${by.map(x=>`<div class="tr num" data-skpay="${esc(x.key)}" style="grid-template-columns:minmax(0,1fr) 90px 110px"><div class="cell2">${who(x.w)}</div><span class="r">${x.n}</span><b class="r">${k.pot?fmt2(x.amt):'—'}</b></div>`).join('')}</div>`:''}
-    <p class="muted" style="margin:0;padding:10px 16px 14px;font-size:12.5px">${esc(evSkinsRule(ev))}${wait?' · '+esc(wait):''}${R.notStarted.length?` · ${R.notStarted.length} not started`:''}${ev.status!=='final'&&won.length?' · the amounts move until the round is final':''}</p></div>`; }
-function wireSkinsCard(el,ev){ const e=el.querySelector('#skEdit'); if(e) e.onclick=()=>editSkins(ev); el.querySelectorAll('[data-skg]').forEach(r=>{ if(r.dataset.skg) r.onclick=()=>viewCard(ev,ev.groups.find(g=>g.id===r.dataset.skg),r.dataset.skp); }); }
+    <p class="muted" data-skfoot style="margin:0;padding:10px 16px 14px;font-size:12.5px">${esc(evSkinsRule(ev,k.net))}${wait?' · '+esc(wait):''}${R.notStarted.length?` · ${R.notStarted.length} not started`:''}${ev.status!=='final'&&won.length?' · the amounts move until the round is final':''}</p></div>`; }
+/* another format on the same cards: its own standings, the event cut down to it exactly as the phones do (compPub) */
+function sideBoardHTML(ev,pub,k){ const side=(pub.sides||[]).find(x=>x.id===k.id); if(!side) return ''; const cp=compPub(pub,side), unit=unitOf(cp), net=k.net, lb=eventBoard(cp,scoresFor(ev),{sort:net?'net':'gross',view:'teams'});
+  const val=r=>!r.n?'—':unit==='points'?ptsTxt(r):unit==='holes'?(r.holesUp>0?'+':'')+r.holesUp:toParTxt(net&&r.netToPar!=null?r.netToPar:r.toPar), cols='grid-template-columns:44px minmax(0,1fr) 56px 80px';
+  return `<div class="card" data-side="${esc(k.id)}" data-sidekind="format" style="overflow:hidden"><div class="cardhead"><div><h2 class="h2">${esc(k.name)}</h2><p class="muted" style="margin:4px 0 0;font-size:13px">${esc(formatSummary(cp))} · scored from the same cards${k.live?'':' · not on the live leaderboard'}</p></div></div>
+    ${lb.length?`<div class="t"><div class="tr th" style="${cols}"><span>Pos</span><span>${isTeamEvent(cp)?'Team':'Player'}</span><span class="r">Thru</span><span class="r">${unit==='points'?'Points':unit==='holes'?'Holes':net?'Net':'To par'}</span></div>
+      ${lb.map(r=>`<div class="tr num${r.groupId?' click':''}" data-skg="${esc(r.groupId||'')}" data-skp="${esc(r.team?(r.members||[])[0]:r.id)}" style="${cols}"><b>${r.posTxt}</b><div class="cell2"><b class="trunc">${esc(r.name)}</b></div><span class="r">${r.n?r.thru:'—'}</span><b class="r" style="font-size:15px">${val(r)}</b></div>`).join('')}</div>`
+      :'<div class="empty"><b>No scores yet</b></div>'}</div>`; }
+function sidesBoardHTML(ev,pub){ const L=evSideList(ev); if(!L.length) return ''; return L.map(k=>k.kind==='skins'?skinsCardHTML(ev,pub,k):sideBoardHTML(ev,pub,k)).join('')+`<p class="muted" style="margin:-6px 2px 0;font-size:12.5px">Competitions are added and changed in <a href="#" id="sdEdit">Details</a>.</p>`; }
+function wireSidesBoard(el,ev){ const e=el.querySelector('#sdEdit'); if(e) e.onclick=x=>{ x.preventDefault(); editEvent(ev); }; el.querySelectorAll('[data-skg]').forEach(r=>{ if(r.dataset.skg) r.onclick=()=>viewCard(ev,ev.groups.find(g=>g.id===r.dataset.skg),r.dataset.skp); }); }
 function publicEvent(ev){
   const courses={}; const tt=db.tournaments.find(x=>x.id===ev.tournamentId); const ftm=new Map(tt?tt.field.map(p=>[p.memberId,'T'+(p.team||0)]):[]);
   for(const g of ev.groups){ if(!courses[g.course]){ const c=courseById(g.course); if(c) courses[g.course]=Object.assign({name:c.name,par:c.par,hcp:c.hcp,tees:Object.fromEntries(c.tees.map(t=>[t.name,t.yards||null]))},c.geo?{geo:c.geo}:{}); } }
-  return Object.assign({slug:ev.slug,name:ev.name,date:ev.date,status:ev.status,club:(CLUB&&CLUB.name)||CLUB_META.name,org:ORG_ID,courses,
+  const P=Object.assign({slug:ev.slug,name:ev.name,date:ev.date,status:ev.status,club:(CLUB&&CLUB.name)||CLUB_META.name,org:ORG_ID,courses,
     groups:ev.groups.map(g=>({id:g.id,label:g.label||'',course:g.course,startHole:+g.startHole||1,teeTime:g.teeTime||'',players:g.players.map(p=>{ const h=playerHcp(ev,g,p); return {id:p.id,name:p.name,tee:p.tee||ev.defaultTee||'White',set:p.set||'M',ch:h.ch,ph:h.ph,flight:ev.flights&&(ev.flights.names||[]).length>1?p.flight||'':'',team:evTeam(ev)?(p.team||ftm.get(p.memberId)||''):''}; })})),
     format:ev.format||'stroke',front:ev.front,back:ev.back,teamSize:ev.teamSize||(isTeamEvent(ev)||ev.format==='match'&&ev.teamSize>=2?2:1),count:ev.count||1,countPattern:ev.countPattern||'',quotaBase:ev.quotaBase||36,cap:ev.cap||'',matchScoring:ev.matchScoring||'holes',matchForm:ev.matchForm||'',matchBy:ev.matchBy||'holes',all918:!!ev.all918,noPar3:!!ev.noPar3,points:ev.points||{},game:ev.game||'',allow:Object.assign({},ev.allow||{}),scoring:ev.scoring||'gross',flights:ev.flights&&(ev.flights.names||[]).length>1?ev.flights.names:[],
-    comps:ev.gameId&&typeof gameComps==='function'?gameComps(ev):[],game:ev.gameId&&typeof gameInfo==='function'?gameInfo(ev):null,sides:evSides(ev)},
+    comps:ev.gameId&&typeof gameComps==='function'?gameComps(ev):[],game:ev.gameId&&typeof gameInfo==='function'?gameInfo(ev):null},
     tt&&tt.teeMix&&tt.teeMix.track&&Array.isArray(tt.teeMix.tees)&&tt.teeMix.tees.length?{teeMix:{per:tt.teeMix.per==='round'?'round':'nine',tees:tt.teeMix.tees.map(x=>({name:x.name,n:+x.n||0})),track:true}}:{},   // the tee box challenge, only when the scoring page tracks it (tee-box-setup.sql)
     tt&&typeof tourneySheet==='function'?(s=>s?{sheet:s}:{})(tourneySheet(tt,ev)):{});   // the rules and the pairings in words, for the page a link in BAND opens (score.html?view=rules)
+  P.sides=evSides(ev,P.groups); return P;   // other competitions on the round (Event details): skins, another format on the same cards
 }
 
 /* ---------- publishing + scores ---------- */
@@ -6124,6 +6162,7 @@ function editEvent(ev){
        <p class="hint" id="geFmtHint"></p><div id="gePts"></div>`+
       field('Leaderboard ranks by','geSc',ev?.scoring||'gross',{type:'select',options:[['gross','Gross'],['net','Net']]})+noPar3Box('geNP3',ev?.noPar3)+
       `<div class="fld"><div style="display:flex;justify-content:space-between;align-items:center"><span class="lbl">Handicap allowances</span><button class="btn sm" type="button" id="geUsga">Reset to defaults</button></div><div class="mini" id="geAllow"></div><p class="hint">Defaults follow the USGA Rules of Handicapping (Appendix C); where the USGA publishes none (5- and 6-player scrambles, 3-player best ball, shamble, quota) a common club setting is used. See docs/formats.md for every format’s math.</p></div>`+
+      sidesEditorHTML(ev)+
       field('Custom link','geS',ev?.slug||'',{ph:'e.g. mm2026-sat',hint:'Players open <b>…/score.html?e=</b><i>this</i>. Letters, numbers and dashes.'})+
       field('Tournament (optional)','geTour',ev?.tournamentId||'',{type:'select',options:[['','— Not linked —']].concat(ts.map(t=>[t.id,t.name+' · '+dateRange(t)])),hint:'Linking lets you build groups straight from that tournament’s field.'}),
     wire:r=>{ const n=r.querySelector('#geN'), s=r.querySelector('#geS'); let touched=!!ev; s.oninput=()=>touched=true; n.oninput=()=>{ if(!touched) s.value=slugify(n.value); };
@@ -6147,7 +6186,7 @@ function editEvent(ev){
         const pe=r.querySelector('#gePts'); if(!POINT_FORMATS.includes(P.format)){ pe.innerHTML=''; delete pe.dataset.f; } else if(pe.dataset.f!==P.format){ pe.dataset.f=P.format; pe.innerHTML=pointsEditor('gePt',P.format,PT[P.format]); pe.querySelectorAll('input').forEach(i=>i.oninput=()=>{ const t=readPoints(pe,'gePt',P.format); if(t) PT[P.format]=t; else delete PT[P.format]; }); wirePointsReset(pe,'gePt',P.format); } };
       ['#geF','#geFr','#geBk','#geTS','#geCnt'].forEach(id=>{ r.querySelector(id).onchange=drawAllow; });
       r.querySelector('#geUsga').onclick=()=>{ Object.keys(A).forEach(k=>delete A[k]); drawAllow(); toast('Default allowances restored'); };
-      r._allow=A; drawAllow(); },
+      r._allow=A; drawAllow(); if(ev) wireSidesEditor(r,ev); },
     save:()=>{ const name=fv('geN'); if(!name){ toast('Name the event'); return false; }
       const slug=slugify(fv('geS')||name);
       if(g.events.some(e=>e!==ev&&e.slug===slug)){ toast('Another event already uses that link'); return false; }
@@ -6155,6 +6194,8 @@ function editEvent(ev){
       if(E.format==='split') E.teamSize=+fv('geTS')||2;
       const data=Object.assign({name,date:fv('geD'),defaultTee:fv('geT'),slug,tournamentId:fv('geTour'),front:fv('geFr'),back:fv('geBk'),scoring:fv('geSc'),allow:clone($('dBody')._allow||{})},E,{noPar3:$('geNP3').checked,points:clone($('dBody')._pts||{})});
       const tee0=ev?(hcpTeeOf(ev)||ev.defaultTee||'White'):null;
+      if(ev&&$('geSidesBox')){ const B=$('dBody'); B._sidesRead(); const L=B._sides.map(x=>x.kind==='skins'?{id:x.id,kind:'skins',net:x.net!==false,pot:Math.max(0,+x.pot||0),live:x.live!==false}:{id:x.id,kind:'format',game:x.game,scoring:x.scoring==='gross'?'gross':'net',count:+x.count||1,live:x.live!==false});
+        if(L.length||Array.isArray(ev.sides)||ev.skins){ ev.sides=L; delete ev.skins; } }
       if(ev) Object.assign(ev,data); else { const e=Object.assign({id:uid(),status:'draft',groups:[],pool:[],flights:{count:0,names:[]},createdAt:new Date().toISOString()},data); g.events.push(e); view.geid=e.id; view.getab='field'; ev=e; }
       if(tee0!=null&&data.defaultTee!==tee0) setHcpTee(ev,data.defaultTee);   // the tee is the whole field's, not just the next player's
       { const tt=evTourney(ev), rr=tt&&ev.roundId?(tt.rounds||[]).find(x=>x.id===ev.roundId):null; if(rr&&typeof ROUND_KEYS!=='undefined') ROUND_KEYS.forEach(k=>{ if(ev[k]!==undefined) rr[k]=clone(ev[k]); }); }   // a round edited on its event: the round reads the same (the Rounds tab, the registration page, the rules sheet)
@@ -6174,15 +6215,14 @@ function vGolfEvent(m,ev){
   const pub=publicEvent(ev), lb=leaderboard(pub,scoresFor(ev)), link=scoringLink(ev);
   const t=db.tournaments.find(x=>x.id===ev.tournamentId);
   m.innerHTML=`<div class="crumb"><button id="gBack">Golf</button><span class="muted">/</span><span class="muted">${esc(ev.name)}</span></div>
-  <div class="phead"><div><h1 class="h1">${esc(ev.name)}</h1><div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">${evStatusChip(ev)}<span class="chip">${ev.date?shortDate(ev.date):'Date TBD'}</span><span class="chip">${evSummary(ev)} · ${ev.scoring==='net'?'net':'gross'}</span>${ev.flights.count>1?`<span class="chip gold">${ev.flights.count} flights</span>`:ev.flights.count?`<span class="chip">One flight</span>`:''}${needsTeams(ev)?(()=>{ const U=teamUnits(ev); return U.multi.length?`<span class="chip">${U.multi.length} teams</span>`:''; })():''}<span class="chip">${evPlayers(ev).length} players · ${ev.groups.length} groups</span>${t?`<span class="chip">${esc(t.name)}</span>`:''}${evSkins(ev)?`<span class="chip gold" id="gSkChip">${esc(evSkins(ev).name)}${evSkins(ev).pot?' · '+fmt(evSkins(ev).pot)+' pot':''}</span>`:''}</div></div>
-    <div class="actions">${ev.status==='live'?`<button class="btn" id="gOff">Turn live scoring off</button><button class="btn" id="gClose">Close scoring</button>`:ev.status==='final'?`<button class="btn" id="gOff">Turn live scoring off</button><button class="btn pri" id="gOpen">Reopen scoring</button>`:`<button class="btn pri" id="gOpen">Turn live scoring on</button>`}<button class="btn" id="gEdit">${I.edit}Details</button>${ev.gameId||isMatchEvent(ev)?'':`<button class="btn" id="gSkins">${evSkins(ev)?'Skins':I.plus+'Add skins'}</button>`}</div></div>
+  <div class="phead"><div><h1 class="h1">${esc(ev.name)}</h1><div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">${evStatusChip(ev)}<span class="chip">${ev.date?shortDate(ev.date):'Date TBD'}</span><span class="chip">${evSummary(ev)} · ${ev.scoring==='net'?'net':'gross'}</span>${ev.flights.count>1?`<span class="chip gold">${ev.flights.count} flights</span>`:ev.flights.count?`<span class="chip">One flight</span>`:''}${needsTeams(ev)?(()=>{ const U=teamUnits(ev); return U.multi.length?`<span class="chip">${U.multi.length} teams</span>`:''; })():''}<span class="chip">${evPlayers(ev).length} players · ${ev.groups.length} groups</span>${t?`<span class="chip">${esc(t.name)}</span>`:''}${evSideList(ev).map(k=>`<span class="chip gold" data-sidechip="${esc(k.id)}">${esc(k.name)}${k.pot?' · '+fmt(k.pot)+' pot':''}</span>`).join('')}</div></div>
+    <div class="actions">${ev.status==='live'?`<button class="btn" id="gOff">Turn live scoring off</button><button class="btn" id="gClose">Close scoring</button>`:ev.status==='final'?`<button class="btn" id="gOff">Turn live scoring off</button><button class="btn pri" id="gOpen">Reopen scoring</button>`:`<button class="btn pri" id="gOpen">Turn live scoring on</button>`}<button class="btn" id="gEdit">${I.edit}Details</button></div></div>
   <div class="card pad" style="display:flex;gap:12px 20px;align-items:center;flex-wrap:wrap"><div class="cell2" style="flex:1 1 320px;min-width:0"><span class="lbl">Scoring link</span><a href="${esc(link)}" target="_blank" rel="noopener" class="trunc" style="font-weight:600;font-size:15px">${esc(link)}</a><small class="muted" id="gLinkSt">${ev.status==='live'?'Live scoring is on — groups can enter scores now.':ev.status==='final'?'Closed — the leaderboard is final. Scorers can still view it.':'Live scoring is off — anyone who opens this link reads “Live scoring is not active yet for this event.” Turn it on when the round is ready to start.'}</small></div>
     <div class="actions"><button class="btn sm" id="gCopy">Copy link</button><a class="btn sm" href="${esc(link)}" target="_blank" rel="noopener">Open scoring page</a><a class="btn sm" href="${esc(gamecastLink(ev))}" target="_blank" rel="noopener">GameCast</a><a class="btn sm" href="${esc(link)}&view=board" target="_blank" rel="noopener">Leaderboard screen</a></div></div>
   ${!CLOUD||!sessionOK?`<div class="banner">This device isn’t signed in to the cloud, so the public scoring page can’t see this event. Scores you enter here stay on this device.</div>`:''}
   <div class="tabs">${evSteps(ev).map(([k,l])=>`<button class="tab${view.getab===k?' on':''}" data-get="${k}">${l}</button>`).join('')}</div><div id="gebody" style="display:flex;flex-direction:column;gap:16px"></div>`;
   $('gBack').onclick=()=>{ view.geid=null; render(); };
   $('gEdit').onclick=()=>editEvent(ev);
-  { const sk=$('gSkins'); if(sk) sk.onclick=()=>editSkins(ev); }
   const op=$('gOpen'); if(op) op.onclick=()=>{ if(setScoring(ev,true)) render(); };
   const of=$('gOff'); if(of) of.onclick=()=>{ if(setScoring(ev,false)) render(); };
   const cl=$('gClose'); if(cl) cl.onclick=()=>{ ev.status='final'; golfSave(ev); render(); toast('Scoring closed — leaderboard is final'); };
@@ -6264,8 +6304,8 @@ function gBoard(el,ev){
     <span class="muted" style="font-size:13px">${ev.status==='final'?'Final · click any row for the scorecard':(MATCH?'Match status':unit==='points'?(playerFormatOf(pubB)==='quota'?'Points against the quota, pro-rated for holes played':'Points for holes played'):unit==='holes'?'Holes up or down':'To par for holes played')+(courses.length>1?' · both courses':'')+' · live · click a row for the scorecard'}</span><button class="btn sm" id="gbRef" style="margin-left:auto">${I.refresh}Refresh</button></div>
   <div class="card" style="overflow:hidden">${lb.length?`<div class="tw"><div class="t" style="min-width:0"><div class="tr th" style="${cols}"><span>Pos</span><span>${BB&&view.gview==='teams'?'Team':'Player'}</span>${FL?'<span class="r">Flight</span>':''}<span class="r">Thru</span>${MATCH?'<span class="r"></span><span class="r" style="grid-column:span 2">Match</span>':unit!=='strokes'?`<span class="r">Gross</span><span class="r">${unit==='points'?'Points':'Holes'}</span><span></span>`:`<span class="r">Gross</span><span class="r">${net?'Net':'To par'}</span><span class="r">${net?'Net to par':'Net'}</span>`}<span></span></div>
     ${lb.map(r=>`<div class="tr num click" data-lbg="${r.groupId}" data-lbp="${esc(r.team?(r.members||[])[0]:r.id)}" style="${cols}"><b>${r.posTxt}</b><div class="cell2"><b class="trunc">${esc(r.name)}</b><small class="trunc">${esc(r.group||'')}${courses.length>1?' · '+esc(r.courseName.replace(' Course','')):''}</small></div>${FL?`<span class="r muted">${esc(r.flight||'')}</span>`:''}<span class="r">${r.n?r.thru:'—'}</span>${valCols(r)!==null?valCols(r):`<span class="r">${r.n?r.gross+' <small class="muted">('+toParTxt(r.toPar)+')</small>':'—'}</span>`+(net?`<span class="r">${r.n&&r.net!=null?r.net:'—'}</span><b class="r ${r.n&&r.netToPar<0?'pos':''}" style="font-size:15px">${r.n&&r.netToPar!=null?toParTxt(r.netToPar):'—'}</b>`:`<b class="r ${r.n&&r.toPar<0?'pos':''}" style="font-size:15px">${r.n?toParTxt(r.toPar):'—'}</b><span class="r muted">${r.n&&r.netToPar!=null?toParTxt(r.netToPar):'—'}</span>`)}<span class="ib">${I.edit}</span></div>`).join('')}</div></div>`
-    :'<div class="empty"><b>No players yet</b><span>Add groups to see the leaderboard.</span></div>'}</div>${skinsCardHTML(ev,pubB)}`;
-  $('gbRef').onclick=()=>loadScores(ev); wireSkinsCard(el,ev);
+    :'<div class="empty"><b>No players yet</b><span>Add groups to see the leaderboard.</span></div>'}</div>${sidesBoardHTML(ev,pubB)}`;
+  $('gbRef').onclick=()=>loadScores(ev); wireSidesBoard(el,ev);
   el.querySelectorAll('[data-gs]').forEach(b=>b.onclick=()=>{ view.gsort=b.dataset.gs; render(); });
   el.querySelectorAll('[data-gvw]').forEach(b=>b.onclick=()=>{ view.gview=b.dataset.gvw; render(); });
   el.querySelectorAll('[data-gf]').forEach(b=>b.onclick=()=>{ view.gflight=b.dataset.gf; render(); });
@@ -12921,7 +12961,7 @@ function tRounds(el,t){
   const R=tournamentResults(t,t.resultsBasis||'net');
   rs.forEach(r=>{ const ev=roundEvent(r); if(ev&&CLOUD&&sessionOK&&!golfScores[ev.id]) setTimeout(()=>loadScores(ev),0); publishIfChanged(ev); });
   const rrow=r=>{ const ev=roundEvent(r), n=ev?evPlayers(ev).length:0;
-    return `<div class="tr click" data-rnd="${r.id}" style="grid-template-columns:110px minmax(0,1.6fr) minmax(0,1fr) 120px 40px"><span><b>${esc(dayLabel(t,r.day).split(' · ')[0])}</b><br><small class="muted">${esc(dayShort(t,r.day))}</small></span><div class="cell2"><b class="trunc">${esc(roundLabel(t,r))}</b><small>${esc(formatSummary(r))} · ${r.scoring==='net'?'net':'gross'}${ev&&evSkins(ev)?' · '+esc(evSkins(ev).name.toLowerCase()):''}${r.onlyQ&&(t.fieldQuestions||[]).some(q=>q.key===r.onlyQ)?' · '+esc((t.fieldQuestions||[]).find(q=>q.key===r.onlyQ).short||qShort((t.fieldQuestions||[]).find(q=>q.key===r.onlyQ).label))+' players only':''}</small></div>
+    return `<div class="tr click" data-rnd="${r.id}" style="grid-template-columns:110px minmax(0,1.6fr) minmax(0,1fr) 120px 40px"><span><b>${esc(dayLabel(t,r.day).split(' · ')[0])}</b><br><small class="muted">${esc(dayShort(t,r.day))}</small></span><div class="cell2"><b class="trunc">${esc(roundLabel(t,r))}</b><small>${esc(formatSummary(r))} · ${r.scoring==='net'?'net':'gross'}${ev?evSideList(ev).map(k=>' · '+esc(k.name.toLowerCase())).join(''):''}${r.onlyQ&&(t.fieldQuestions||[]).some(q=>q.key===r.onlyQ)?' · '+esc((t.fieldQuestions||[]).find(q=>q.key===r.onlyQ).short||qShort((t.fieldQuestions||[]).find(q=>q.key===r.onlyQ).label))+' players only':''}</small></div>
       <span class="muted" style="font-size:13px">${ev?`${n} players · ${ev.groups.length} groups${ev.flights&&ev.flights.count?' · '+ev.flights.count+' flights':''}`:'Building the scoring event…'}</span><span>${ev?evStatusChip(ev):'<span class="chip">Building…</span>'}</span><span class="ib">${I.edit}</span></div>`; };
   const firstDay=rs.length?Math.min(...rs.map(x=>x.day)):0;
   const act=r=>{ const ev=roundEvent(r); if(!ev) return ''; const first=rs.find(x=>roundEvent(x)&&x!==r), earlier=rs.some(x=>x.day<r.day&&roundEvent(x)), hasF=t.flights&&t.flights.count;
@@ -14202,7 +14242,7 @@ if(tourWanted()) setInterval(tourAuto,500);
    page counts, and a reload is tried once per build — if the page that comes back is still the old one, the CDN
    hasn't caught up; wait a while before trying that build again. */
 (function(){
-  const ME='20261210173134', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
+  const ME='20261210174401', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
   const typing=()=>{ const a=document.activeElement; return a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value&&a.type!=='search'; };
   const safe=()=>!typing()&&(typeof window.__canReload!=='function'||window.__canReload());
   const tried=()=>{ try{ const [b,t]=(sessionStorage.getItem(KEY)||'').split('|'); return b?{build:b,at:+t||0}:null; }catch(_){ return null; } };
