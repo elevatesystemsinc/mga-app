@@ -11,6 +11,7 @@ from _harness import page,FakeDB,cloud
 MSG='Live scoring is not active yet for this event.'
 BUILD="""()=>{ const t=newTournament({season:Y(),name:'Fall Bash',days:1,startDate:new Date().toISOString().slice(0,10),venue:'',teamSize:2}); t.course='pecan'; db.tournaments.push(t);
   for(let i=0;i<8;i++) t.field.push({id:uid(),memberId:'q'+i,team:Math.floor(i/2)+1,paid:true,skins:false,answers:{}});
+  t.rules='SPECIAL HOLES\\nHole #7 - Worst Drive: Use the team’s worst drive.\\nOne mulligan per player.\\nHAVE FUN!'; t.teeMix={per:'nine',tees:[{name:'Gold',n:1},{name:'White',n:8}]};
   t.rounds=defaultRounds(t); Object.assign(t.rounds[0],{game:'bestball',format:'bestball',count:1,teamSize:2,scoring:'net'});
   ensureTournamentScoring(t); const ev=roundEvent(t.rounds[0]); syncRoundEvent(t,ev);
   const ps=ev.pool.slice(); ev.pool=[]; for(let i=0;i<2;i++) ev.groups.push({id:uid(),code:'G'+(i+1)+'XQZ',label:'Pecan '+(i+1),course:'pecan',startHole:1,teeTime:'',players:ps.slice(i*4,i*4+4)});
@@ -59,6 +60,20 @@ async def main():
     await gc.goto(page('gamecast.html')+'?e='+ev['slug']); await gc.wait_for_function("()=>!!pub&&!!document.getElementById('offCard')")
     r=await gc.evaluate("()=>({msg:document.getElementById('offMsg').textContent, holes:document.querySelectorAll('.hole').length, feed:!!document.querySelector('.feed'), pill:document.getElementById('sync').textContent})")
     check('GameCast: the same, no course, no feed, no board',r['msg']==MSG and r['holes']==0 and not r['feed'] and r['pill']=='Not active',json.dumps(r))
+    # ---- 2b. the rules & pairings page is there all the same: a link for BAND, nothing to score
+    P4=await b.new_context(viewport={'width':390,'height':844}); await cloud(P4,fdb,no_session=True)
+    rp=await P4.new_page(); e6=[]; rp.on('pageerror',lambda e:e6.append(str(e)))
+    await rp.goto(page('score.html')+'?e='+ev['slug']+'&view=rules'); await rp.wait_for_function("()=>!!pub&&!!document.querySelector('.sh')")
+    r=await rp.evaluate("""()=>({off:!!document.getElementById('offCard'), h1:document.querySelector('.sh h1').textContent, heads:[...document.querySelectorAll('.sh-h')].map(x=>x.textContent), rows:[...document.querySelectorAll('.sh-rows>div')].map(x=>x.querySelector('b').textContent),
+      tees:[...document.querySelectorAll('.sh-tees>div')].map(x=>x.querySelector('b').textContent+' '+x.querySelector('span').textContent), li:[...document.querySelectorAll('.sh-ul li')].map(x=>x.textContent), sign:(document.querySelector('.sh-sign')||{}).textContent||'',
+      groups:[...document.querySelectorAll('.sh-g')].map(g=>({h:g.querySelector('.sh-gh b').textContent, id:g.querySelector('.sh-gh span').textContent, n:g.querySelectorAll('.sh-t div').length})), text:document.getElementById('main').textContent, code:!!document.getElementById('code'), tabs:document.getElementById('tabs').hidden, wide:document.documentElement.scrollWidth>innerWidth+1})""")
+    check('the rules & pairings link opens while live scoring is off: the format, the tee box challenge, the rule sheet with its sign-off',not r['off'] and r['h1']=='Fall Bash' and r['heads'][:3]==['Tournament format','Tee box challenge','SPECIAL HOLES'] and 'Format' in r['rows'] and r['tees']==['1 Gold','8 White'] and r['li'][0].startswith('Hole #7 - Worst Drive: Use the team') and r['sign']=='HAVE FUN!',json.dumps(r)[:900])
+    check('…and both groups by starting hole with their IDs — names only, no index, nothing to enter, nothing wider than a phone',[g['h'] for g in r['groups']]==['Hole 1A','Hole 1B'] and [g['id'] for g in r['groups']]==['ID G1XQZ','ID G2XQZ'] and [g['n'] for g in r['groups']]==[4,4] and 'P00 Player' in r['text'] and '11.1' not in r['text'] and 'ndex' not in r['text'] and not r['code'] and r['tabs'] and not r['wide'],json.dumps(r)[:900])
+    await rp.fill('#shQ','p05'); await rp.wait_for_timeout(150)
+    r=await rp.evaluate("()=>({groups:document.querySelectorAll('.sh-g').length, hit:[...document.querySelectorAll('.sh-t .hit')].map(x=>x.textContent), focus:document.activeElement.id})")
+    check('Find your name narrows the groups to yours and keeps the cursor',r=={'groups':1,'hit':['P05 Player'],'focus':'shQ'},json.dumps(r))
+    r=await hub.evaluate("()=>{ "+T+""" go('tournament',{tid:t.id,ttab:'rounds'}); document.getElementById('rndRules').click(); const m=[...document.querySelectorAll('.pmenu button')].map(x=>x.textContent); closePopMenu(); return {m, link:rulesLink(ev), sheet:!!publicEvent(ev).sheet}; }""")
+    check('the hub’s Rules sheet menu: PDF, image, and Copy the link',len(r['m'])==3 and r['m'][2]=='Copy the link — rules & pairings page' and r['link'].endswith('score.html?e='+ev['slug']+'&view=rules') and r['sheet'] and bool(row()['public'].get('sheet')),json.dumps(r))
     # ---- 3. the server refuses whatever a phone sends
     r=await ph2.evaluate("""async()=>{ const pid=pub.groups[0].players[0].id; const j=await sb.rpc('golf_join',{p_slug:SLUG,p_code:'G1XQZ'}), s=await sb.rpc('golf_submit',{p_event:pub.id,p_code:'G1XQZ',p_player:pid,p_hole:1,p_strokes:4});
       const ok=await join('G1XQZ'); pendJoin=''; return {join:j.data, submit:(s.error||{}).message||'ok', ok, groupId}; }""")
@@ -104,7 +119,7 @@ async def main():
     r=await hub.evaluate("""()=>{ view.geid=null; go('golf'); document.getElementById('gNew').click(); document.getElementById('geN').value='Stag scramble'; document.getElementById('dSave').click(); const e=golfData().events.find(x=>x.name==='Stag scramble'); return e?{status:e.status}:{err:[...document.querySelectorAll('#drawer input')].map(i=>i.id)}; }""")
     await hub.wait_for_timeout(300); r2=await hub.evaluate("()=>{ const o=document.getElementById('gOpen'); o.click(); return {st:GEV().status, toast:(document.querySelector('.toast')||{}).textContent||''}; }")
     check('a new Golf event starts off, and it will not turn on with no groups',r.get('status')=='draft' and r2['st']=='draft',json.dumps([r,r2]))
-    errs=e1+e2+e3+e4+e5
+    errs=e1+e2+e3+e4+e5+e6
     check('no script errors on the hub, the phones, the leaderboard screen or GameCast',not errs,json.dumps(errs))
     await b.close()
   print('\nFAILED' if bad else '\nALL OK'); sys.exit(1 if bad else 0)

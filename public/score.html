@@ -37,6 +37,15 @@ h1{font-family:var(--serif);font-weight:700;color:var(--navy);font-size:32px;mar
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:48px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:#fff;color:var(--navy);font-weight:700;font-size:15px}
 .btn.pri{background:var(--navy);border-color:var(--navy);color:#fff} .btn.wide{width:100%} .btn[disabled]{opacity:.45}
 .err{color:var(--neg);font-weight:600;min-height:20px;margin:10px 0 0;text-align:center}
+.sh .sh-k{font-size:11.5px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--gold);margin:0 0 6px}
+.sh .sh-h{font-size:12px;font-weight:800;line-height:1.2;font-family:inherit;letter-spacing:.14em;text-transform:uppercase;color:var(--gold);border-bottom:1.5px solid var(--goldl);padding-bottom:7px;margin:24px 0 12px}
+.sh-rows{border:1px solid var(--line);border-radius:10px} .sh-rows>div{display:grid;grid-template-columns:104px minmax(0,1fr);gap:10px;padding:11px 14px;border-top:1px solid var(--line);font-size:15px;line-height:1.4} .sh-rows>div:first-child{border-top:0} .sh-rows b{color:var(--navy)}
+.sh-tees{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px} .sh-tees>div{display:flex;align-items:center;gap:9px;border:1px solid var(--line);border-radius:10px;padding:10px 12px} .sh-tees i{width:16px;height:16px;border-radius:50%;border:1px solid rgba(20,34,43,.35);flex:none} .sh-tees b{font-family:var(--serif);font-size:28px;line-height:1;color:var(--navy);font-variant-numeric:lining-nums} .sh-tees span{font-weight:800;font-size:12.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--navy)}
+.sh-ul{margin:0;padding-left:20px;font-size:15px;line-height:1.5} .sh-ul li{margin:0 0 7px} .sh-ul li::marker{color:var(--goldl)} .sh-ul b{color:var(--navy)}
+.sh-sign{text-align:center;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--navy);font-size:13px;margin:22px 0 0}
+.sh-q{width:100%;height:46px;border:1px solid #CFC6AE;border-radius:10px;padding:0 14px;font-size:16px;background:#fff;margin:0 0 12px}
+.sh-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px} .sh-g{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff} .sh-gh{display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--navy);color:#fff;padding:8px 12px;font-size:13px} .sh-gh b{letter-spacing:.08em;text-transform:uppercase;font-weight:800} .sh-gh span{color:var(--goldl);font-weight:700;font-size:12px;white-space:nowrap}
+.sh-t{padding:8px 12px;font-size:15px;line-height:1.45} .sh-t+.sh-t{border-top:1px dashed var(--line)} .sh-t small{display:block;font-weight:700;color:var(--muted);font-size:11.5px;letter-spacing:.06em;text-transform:uppercase} .sh-t .hit{background:#F6ECCF;font-weight:700;border-radius:4px;margin:0 -4px;padding:0 4px}
 .holehead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
 .holehead .n{font-family:var(--serif);font-size:44px;font-weight:700;color:var(--navy);line-height:1}
 .holehead .meta{font-size:14px;color:var(--muted)} .holehead .meta b{color:var(--ink)}
@@ -1081,7 +1090,7 @@ function wrapMoney(pub,recorded){
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const CFG=window.MM_CONFIG||{}; const sb=(CFG.url&&CFG.anonKey&&window.supabase)?window.supabase.createClient(CFG.url,CFG.anonKey,{auth:{persistSession:false}}):null;
-const qs=new URLSearchParams(location.search), SLUG=(qs.get('e')||'').trim(), BIG=qs.get('view')==='board';
+const qs=new URLSearchParams(location.search), SLUG=(qs.get('e')||'').trim(), BIG=qs.get('view')==='board', SHEET=qs.get('view')==='rules';
 if(BIG) document.body.classList.add('big');
 let pub=null, wrap=null, scores={}, groupId=null, code='', tab=BIG?'board':'score', holeIdx=0, lbFlight=qs.get('flight')||'', lbSort=null, lbView=qs.get('players')?'players':'teams', lbComp=null;
 const KEY='mga_score_'+SLUG, QKEY='mga_scoreq_'+SLUG;
@@ -1115,7 +1124,7 @@ async function flushTees(){
   if(redo){ await loadEvent(); if(groupId&&tab==='score'&&!typing()) render(); }
 }
 const group=()=>pub&&pub.groups.find(g=>g.id===groupId);
-function setSync(){ const s=$('sync'); if(pub&&scoringOff(pub)){ s.hidden=false; s.className='pill off'; s.textContent='Not active'; return; }
+function setSync(){ const s=$('sync'); if(SHEET){ s.hidden=true; return; } if(pub&&scoringOff(pub)){ s.hidden=false; s.className='pill off'; s.textContent='Not active'; return; }
   if(!groupId&&!BIG){ s.hidden=true; return; } s.hidden=false;
   const nq=queue.length+tq.length;
   if(nq){ s.className='pill '+(navigator.onLine?'wait':'off'); s.textContent=navigator.onLine?`Saving ${nq}…`:`Offline · ${nq} waiting`; }
@@ -1171,6 +1180,7 @@ async function boot(){
   const r=await loadEvent();
   if(r==='error') return fail('Couldn’t reach live scoring. Check your signal and reload.');
   if(r==='none') return fail('No event found for this link. Check the link with the committee.');
+  if(SHEET){ render(); setInterval(()=>{ if(document.visibilityState==='visible'&&!typing()) loadEvent().then(c=>{ if(c===true) render(); }); },60000); return; }   // the rules & pairings page: no group, no scores
   await loadScores();
   sb.channel('s-'+pub.id).on('postgres_changes',{event:'*',schema:'public',table:'golf_scores',filter:'event_id=eq.'+pub.id},p=>{
     const r=p.eventType==='DELETE'?p.old:p.new; if(!r) return; if(queue.some(q=>q.p===r.player_id&&q.h===r.hole)) return;
@@ -1232,7 +1242,31 @@ function renderOff(){
     <button class="btn" id="offAgain">Check again</button></div>`;
   $('offAgain').onclick=async()=>{ const b=$('offAgain'); b.disabled=true; b.textContent='Checking…'; await refresh(); const x=$('offAgain'); if(x){ x.disabled=false; x.textContent='Check again'; } };
 }
+/* the rules & pairings page (?view=rules), for a link posted in BAND: the format, the tee box challenge, the rule sheet and every group in starting order,
+   names only — the copy the hub publishes as pub.sheet. It is there whether live scoring is on or off; the box finds a name among the groups. */
+let sheetQ='';
+function sheetPairs(){ const S=pub.sheet||{}, q=sheetQ.trim().toLowerCase(), all=S.pairs||[], hit=x=>!q||x.teams.some(t=>t.players.some(n=>n.toLowerCase().includes(q)))||String(x.where).toLowerCase().includes(q)||x.teams.some(t=>String(t.no)===q);
+  const list=all.filter(hit); if(!list.length) return `<p class="muted" style="margin:8px 0 0;text-align:center">Nobody by that name in the pairings.</p>`;
+  return `<div class="sh-grid">${list.map(x=>`<div class="sh-g"><div class="sh-gh"><b>${esc((x.course?x.course+' · ':'')+x.where)}</b><span>${esc([x.teams.length===1&&x.teams[0].no?'Team '+x.teams[0].no:'',x.code?'ID '+x.code:''].filter(Boolean).join(' · '))}</span></div>
+    ${x.teams.map(t=>`<div class="sh-t">${x.teams.length>1&&t.no?`<small>Team ${esc(t.no)}</small>`:''}${t.players.map(n=>`<div${q&&n.toLowerCase().includes(q)?' class="hit"':''}>${esc(n)}</div>`).join('')}</div>`).join('')}</div>`).join('')}</div>`; }
+function renderSheet(){
+  $('tabs').hidden=true; const S=pub.sheet, d=pub.date?new Date(pub.date+'T12:00').toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'}):'';
+  document.title=(S&&S.title||pub.name)+' · Rules & pairings'; $('evSub').textContent='Rules & pairings';
+  if(!S){ $('main').innerHTML=`<div class="card pad" style="text-align:center"><h1>${esc(pub.name||'')}</h1><p class="muted" style="margin:12px 0 0">The rules and pairings for this event are not posted yet.</p></div>`; return; }
+  const blocks=(S.blocks||[]), last=blocks.length&&blocks[blocks.length-1].h&&!blocks[blocks.length-1].items.length?blocks[blocks.length-1]:null, body=last?blocks.slice(0,-1):blocks, n=(S.pairs||[]).reduce((a,x)=>a+x.teams.reduce((b,t)=>b+t.players.length,0),0);
+  $('main').innerHTML=`<div class="card pad sh"><p class="sh-k">${esc([S.org,pub.club].filter(Boolean).filter((x,i,a)=>a.indexOf(x)===i).join(' · '))}</p><h1>${esc(S.title||pub.name)}</h1><p class="muted" style="margin:6px 0 0">${esc([d,S.course].filter(Boolean).join(' · '))}</p>
+    ${(S.format||[]).length?`<h2 class="sh-h">Tournament format</h2><div class="sh-rows">${S.format.map(r=>`<div><b>${esc(r[0])}</b><span>${esc(r[1])}</span></div>`).join('')}</div>`:''}
+    ${S.mix?`<h2 class="sh-h">Tee box challenge</h2><p style="margin:0 0 10px">Each team must use the following tee boxes <b>${S.mix.per==='round'?'over the round':'on each nine'}.</b> Teams choose which holes to play from each tee.</p><div class="sh-tees">${S.mix.tees.map(x=>`<div><i style="background:${teeHue(x.name)[0]}"></i><b>${x.n}</b><span>${esc(x.name)}</span></div>`).join('')}</div>`:''}
+    ${body.map(b=>`${b.h?`<h2 class="sh-h">${esc(b.h)}</h2>`:''}${b.items.length?`<ul class="sh-ul">${b.items.map(it=>`<li>${it.label?`<b>${esc(it.label)}:</b> `:''}${esc(it.text)}</li>`).join('')}</ul>`:''}`).join('')}
+    ${last?`<p class="sh-sign">${esc(last.h)}</p>`:''}</div>
+  ${(S.pairs||[]).length?`<div class="card pad sh" style="margin-top:14px"><h2 class="sh-h" style="margin-top:0">Pairings &amp; hole assignments</h2><p class="muted" style="margin:0 0 12px;font-size:14px">${esc([S.pairs.length+' groups',n+' players',S.start].filter(Boolean).join(' · '))}</p>
+    <input class="sh-q" id="shQ" type="search" placeholder="Find your name" autocomplete="off" value="${esc(sheetQ)}"><div id="shPairs">${sheetPairs()}</div></div>`:`<div class="card pad" style="margin-top:14px;text-align:center"><p class="muted" style="margin:0">The pairings are not posted yet.</p></div>`}
+  <p style="text-align:center;margin:18px 0 0;display:flex;gap:10px;justify-content:center;flex-wrap:wrap"><a class="btn" style="text-decoration:none" href="${esc(location.pathname+'?e='+encodeURIComponent(SLUG))}">Live scoring</a><a class="btn" style="text-decoration:none" href="${esc(location.pathname+'?e='+encodeURIComponent(SLUG)+'&view=board')}">Leaderboard</a></p>
+  ${scoringOff(pub)?`<p class="muted" style="text-align:center;font-size:13px;margin:10px 0 0">Live scoring opens when the committee turns it on.</p>`:''}`;
+  const q=$('shQ'); if(q) q.oninput=()=>{ sheetQ=q.value; $('shPairs').innerHTML=sheetPairs(); };   // only the groups repaint, so the box keeps its cursor
+}
 function render(){
+  if(SHEET&&pub) return renderSheet();
   if(pub&&scoringOff(pub)){ setSync(); return renderOff(); }
   setSync(); const tb=$('tabs'); tb.hidden=BIG||!groupId; $('tabFinish').hidden=!isGame();
   const ts=$('tabSide'); ts.hidden=!(groupId&&sideOK()); const lab=side?sideGame(side.game).name:'Side game'; ts.querySelector('span').textContent=lab; ts.setAttribute('aria-label',lab); ts.querySelector('svg').innerHTML=SIDE_ICONS[side&&SIDE_ICONS[side.game]?side.game:'wolf'];
@@ -1936,7 +1970,7 @@ window.__canReload=()=>!queue.length;
    page counts, and a reload is tried once per build — if the page that comes back is still the old one, the CDN
    hasn't caught up; wait a while before trying that build again. */
 (function(){
-  const ME='20261210020431', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
+  const ME='20261210020929', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
   const typing=()=>{ const a=document.activeElement; return a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value&&a.type!=='search'; };
   const safe=()=>!typing()&&(typeof window.__canReload!=='function'||window.__canReload());
   const tried=()=>{ try{ const [b,t]=(sessionStorage.getItem(KEY)||'').split('|'); return b?{build:b,at:+t||0}:null; }catch(_){ return null; } };

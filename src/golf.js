@@ -127,6 +127,7 @@ const CODE_CHARS='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function newCode(ev){ let c; do{ c=Array.from({length:5},()=>CODE_CHARS[Math.floor(Math.random()*CODE_CHARS.length)]).join(''); }while(ev.groups.some(g=>g.code===c)); return c; }
 const slugify=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40)||'event';
 function scoringLink(ev){ return SITE_BASE+'score.html?e='+encodeURIComponent(ev.slug); }
+function rulesLink(ev){ return scoringLink(ev)+'&view=rules'; }   // the rules & pairings page: public, names only, there whether live scoring is on or off
 const gamecastLink=ev=>SITE_BASE+'gamecast.html?e='+encodeURIComponent(ev.slug);   // follow along, no group ID
 function playerIndex(p){ const own=p.index!=null&&String(p.index).trim()!==''?p.index:null; const m=p.memberId?memberById(p.memberId):null; return parseIndex(own!=null?own:(m?m.hcp:null)); }
 /* the index a player plays off in an event: the tournament's partner differential cap (e.g. 10 strokes) pulls the
@@ -148,7 +149,8 @@ function publicEvent(ev){
     groups:ev.groups.map(g=>({id:g.id,label:g.label||'',course:g.course,startHole:+g.startHole||1,teeTime:g.teeTime||'',players:g.players.map(p=>{ const h=playerHcp(ev,g,p); return {id:p.id,name:p.name,tee:p.tee||ev.defaultTee||'White',set:p.set||'M',ch:h.ch,ph:h.ph,flight:ev.flights&&(ev.flights.names||[]).length>1?p.flight||'':'',team:evTeam(ev)?(p.team||ftm.get(p.memberId)||''):''}; })})),
     format:ev.format||'stroke',front:ev.front,back:ev.back,teamSize:ev.teamSize||(isTeamEvent(ev)||ev.format==='match'&&ev.teamSize>=2?2:1),count:ev.count||1,countPattern:ev.countPattern||'',quotaBase:ev.quotaBase||36,cap:ev.cap||'',matchScoring:ev.matchScoring||'holes',matchForm:ev.matchForm||'',matchBy:ev.matchBy||'holes',all918:!!ev.all918,noPar3:!!ev.noPar3,points:ev.points||{},game:ev.game||'',allow:Object.assign({},ev.allow||{}),scoring:ev.scoring||'gross',flights:ev.flights&&(ev.flights.names||[]).length>1?ev.flights.names:[],
     comps:ev.gameId&&typeof gameComps==='function'?gameComps(ev):[],game:ev.gameId&&typeof gameInfo==='function'?gameInfo(ev):null},
-    tt&&tt.teeMix&&tt.teeMix.track&&Array.isArray(tt.teeMix.tees)&&tt.teeMix.tees.length?{teeMix:{per:tt.teeMix.per==='round'?'round':'nine',tees:tt.teeMix.tees.map(x=>({name:x.name,n:+x.n||0})),track:true}}:{});   // the tee box challenge, only when the scoring page tracks it (tee-box-setup.sql)
+    tt&&tt.teeMix&&tt.teeMix.track&&Array.isArray(tt.teeMix.tees)&&tt.teeMix.tees.length?{teeMix:{per:tt.teeMix.per==='round'?'round':'nine',tees:tt.teeMix.tees.map(x=>({name:x.name,n:+x.n||0})),track:true}}:{},   // the tee box challenge, only when the scoring page tracks it (tee-box-setup.sql)
+    tt&&typeof tourneySheet==='function'?(s=>s?{sheet:s}:{})(tourneySheet(tt,ev)):{});   // the rules and the pairings in words, for the page a link in BAND opens (score.html?view=rules)
 }
 
 /* ---------- publishing + scores ---------- */

@@ -5863,6 +5863,7 @@ const CODE_CHARS='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function newCode(ev){ let c; do{ c=Array.from({length:5},()=>CODE_CHARS[Math.floor(Math.random()*CODE_CHARS.length)]).join(''); }while(ev.groups.some(g=>g.code===c)); return c; }
 const slugify=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40)||'event';
 function scoringLink(ev){ return SITE_BASE+'score.html?e='+encodeURIComponent(ev.slug); }
+function rulesLink(ev){ return scoringLink(ev)+'&view=rules'; }   // the rules & pairings page: public, names only, there whether live scoring is on or off
 const gamecastLink=ev=>SITE_BASE+'gamecast.html?e='+encodeURIComponent(ev.slug);   // follow along, no group ID
 function playerIndex(p){ const own=p.index!=null&&String(p.index).trim()!==''?p.index:null; const m=p.memberId?memberById(p.memberId):null; return parseIndex(own!=null?own:(m?m.hcp:null)); }
 /* the index a player plays off in an event: the tournament's partner differential cap (e.g. 10 strokes) pulls the
@@ -5884,7 +5885,8 @@ function publicEvent(ev){
     groups:ev.groups.map(g=>({id:g.id,label:g.label||'',course:g.course,startHole:+g.startHole||1,teeTime:g.teeTime||'',players:g.players.map(p=>{ const h=playerHcp(ev,g,p); return {id:p.id,name:p.name,tee:p.tee||ev.defaultTee||'White',set:p.set||'M',ch:h.ch,ph:h.ph,flight:ev.flights&&(ev.flights.names||[]).length>1?p.flight||'':'',team:evTeam(ev)?(p.team||ftm.get(p.memberId)||''):''}; })})),
     format:ev.format||'stroke',front:ev.front,back:ev.back,teamSize:ev.teamSize||(isTeamEvent(ev)||ev.format==='match'&&ev.teamSize>=2?2:1),count:ev.count||1,countPattern:ev.countPattern||'',quotaBase:ev.quotaBase||36,cap:ev.cap||'',matchScoring:ev.matchScoring||'holes',matchForm:ev.matchForm||'',matchBy:ev.matchBy||'holes',all918:!!ev.all918,noPar3:!!ev.noPar3,points:ev.points||{},game:ev.game||'',allow:Object.assign({},ev.allow||{}),scoring:ev.scoring||'gross',flights:ev.flights&&(ev.flights.names||[]).length>1?ev.flights.names:[],
     comps:ev.gameId&&typeof gameComps==='function'?gameComps(ev):[],game:ev.gameId&&typeof gameInfo==='function'?gameInfo(ev):null},
-    tt&&tt.teeMix&&tt.teeMix.track&&Array.isArray(tt.teeMix.tees)&&tt.teeMix.tees.length?{teeMix:{per:tt.teeMix.per==='round'?'round':'nine',tees:tt.teeMix.tees.map(x=>({name:x.name,n:+x.n||0})),track:true}}:{});   // the tee box challenge, only when the scoring page tracks it (tee-box-setup.sql)
+    tt&&tt.teeMix&&tt.teeMix.track&&Array.isArray(tt.teeMix.tees)&&tt.teeMix.tees.length?{teeMix:{per:tt.teeMix.per==='round'?'round':'nine',tees:tt.teeMix.tees.map(x=>({name:x.name,n:+x.n||0})),track:true}}:{},   // the tee box challenge, only when the scoring page tracks it (tee-box-setup.sql)
+    tt&&typeof tourneySheet==='function'?(s=>s?{sheet:s}:{})(tourneySheet(tt,ev)):{});   // the rules and the pairings in words, for the page a link in BAND opens (score.html?view=rules)
 }
 
 /* ---------- publishing + scores ---------- */
@@ -13074,8 +13076,17 @@ function pairingList(ev){ const rows=ev.groups.filter(g=>g.players.length).map(g
    button calls: a two-line menu under the button — PDF, or Image. rulesSheetImage renders the very same document page by page (pdf.js, scale 3, the empty
    foot cut off) and hands the PNGs over through deliverImages: a download on a desktop, the share sheet on a phone. */
 function sheetAsk(btn,t,opt){ opt=opt||{}; if(!t){ toast('This event is not part of a tournament'); return; }
-  const what=opt.pairings&&opt.rules===false?'Pairings sheet':'Rules sheet';
-  popMenu(btn,[{k:'pdf',t:what+' — PDF (print or e-mail)',run:()=>rulesSheetPDF(t,opt)},{k:'img',t:what+' — image (to post on BAND)',run:()=>rulesSheetImage(t,opt)}]); }
+  const what=opt.pairings&&opt.rules===false?'Pairings sheet':'Rules sheet', ev=sheetEvent(t,opt.ev);
+  popMenu(btn,[{k:'pdf',t:what+' — PDF (print or e-mail)',run:()=>rulesSheetPDF(t,opt)},{k:'img',t:what+' — image (to post on BAND)',run:()=>rulesSheetImage(t,opt)}]
+    .concat(ev?[{k:'link',t:'Copy the link — rules & pairings page',run:()=>{ publishIfChanged(ev); copyText(rulesLink(ev),'Link copied — it opens the rules and the pairings'); }}]:[])); }
+/* The rules & pairings PAGE (the owner, Dec 10, 2026: "a rules and pairings link that could be posted in band"): score.html?e=<slug>&view=rules. The hub publishes
+   what the page shows with the round's event — publicEvent().sheet = tourneySheet(t,ev): the format rows, the tee box challenge, the rule sheet's sections and every
+   group in starting order (names only, as the printed pairings sheet) — so the page reads the copy the phones already read and follows every change in the hub. */
+const sheetEvent=(t,ev)=>ev||tournamentRounds(t).slice().sort((a,b)=>a.day-b.day).map(roundEvent).filter(Boolean).sort((a,b)=>(b.groups.some(g=>g.players.length)?1:0)-(a.groups.some(g=>g.players.length)?1:0))[0]||null;
+function tourneySheet(t,ev){ try{ const mix=teeMixOf(t), c=courseById(t.course||ev.defaultCourse||homeCourseId()), list=pairingList(ev), sg=[...new Set(list.map(x=>x.sg).filter(Boolean))];
+    return {title:t.name,org:orgName(),course:c?c.name:'',format:rulesFormatRows(t),mix:mix?{per:mix.per==='round'?'round':'nine',tees:mix.tees.map(x=>({name:x.name,n:+x.n||0}))}:null,blocks:ruleBlocks(t.rules),
+      start:list.length?(sg.length===1?'Shotgun at '+fmtTime(sg[0]):list.some(x=>x.time)?'Tee times':'Shotgun start'):'',
+      pairs:list.map(x=>({where:x.where,course:x.multi?x.course:'',code:x.g.code||'',teams:x.teams.map(tm=>({no:tm.no||'',players:tm.players.map(p=>p.name)}))}))}; }catch(_){ return null; } }
 async function rulesSheetImage(t,opt){ opt=Object.assign({rules:true,pairings:false},opt||{});
   const doc=await rulesSheetPDF(t,Object.assign({},opt,{returnDoc:true,image:true})); if(!doc) return;
   toast('Making the image…'); let cvs; try{ cvs=await docCanvases(doc,{scale:opt.scale||3}); }catch(e){ toast(e&&e.message||'Could not make the image'); return; }
@@ -14041,7 +14052,7 @@ if(tourWanted()) setInterval(tourAuto,500);
    page counts, and a reload is tried once per build — if the page that comes back is still the old one, the CDN
    hasn't caught up; wait a while before trying that build again. */
 (function(){
-  const ME='20261210020431', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
+  const ME='20261210020929', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
   const typing=()=>{ const a=document.activeElement; return a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value&&a.type!=='search'; };
   const safe=()=>!typing()&&(typeof window.__canReload!=='function'||window.__canReload());
   const tried=()=>{ try{ const [b,t]=(sessionStorage.getItem(KEY)||'').split('|'); return b?{build:b,at:+t||0}:null; }catch(_){ return null; } };

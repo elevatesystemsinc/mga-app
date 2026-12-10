@@ -324,8 +324,17 @@ function pairingList(ev){ const rows=ev.groups.filter(g=>g.players.length).map(g
    button calls: a two-line menu under the button — PDF, or Image. rulesSheetImage renders the very same document page by page (pdf.js, scale 3, the empty
    foot cut off) and hands the PNGs over through deliverImages: a download on a desktop, the share sheet on a phone. */
 function sheetAsk(btn,t,opt){ opt=opt||{}; if(!t){ toast('This event is not part of a tournament'); return; }
-  const what=opt.pairings&&opt.rules===false?'Pairings sheet':'Rules sheet';
-  popMenu(btn,[{k:'pdf',t:what+' — PDF (print or e-mail)',run:()=>rulesSheetPDF(t,opt)},{k:'img',t:what+' — image (to post on BAND)',run:()=>rulesSheetImage(t,opt)}]); }
+  const what=opt.pairings&&opt.rules===false?'Pairings sheet':'Rules sheet', ev=sheetEvent(t,opt.ev);
+  popMenu(btn,[{k:'pdf',t:what+' — PDF (print or e-mail)',run:()=>rulesSheetPDF(t,opt)},{k:'img',t:what+' — image (to post on BAND)',run:()=>rulesSheetImage(t,opt)}]
+    .concat(ev?[{k:'link',t:'Copy the link — rules & pairings page',run:()=>{ publishIfChanged(ev); copyText(rulesLink(ev),'Link copied — it opens the rules and the pairings'); }}]:[])); }
+/* The rules & pairings PAGE (the owner, Dec 10, 2026: "a rules and pairings link that could be posted in band"): score.html?e=<slug>&view=rules. The hub publishes
+   what the page shows with the round's event — publicEvent().sheet = tourneySheet(t,ev): the format rows, the tee box challenge, the rule sheet's sections and every
+   group in starting order (names only, as the printed pairings sheet) — so the page reads the copy the phones already read and follows every change in the hub. */
+const sheetEvent=(t,ev)=>ev||tournamentRounds(t).slice().sort((a,b)=>a.day-b.day).map(roundEvent).filter(Boolean).sort((a,b)=>(b.groups.some(g=>g.players.length)?1:0)-(a.groups.some(g=>g.players.length)?1:0))[0]||null;
+function tourneySheet(t,ev){ try{ const mix=teeMixOf(t), c=courseById(t.course||ev.defaultCourse||homeCourseId()), list=pairingList(ev), sg=[...new Set(list.map(x=>x.sg).filter(Boolean))];
+    return {title:t.name,org:orgName(),course:c?c.name:'',format:rulesFormatRows(t),mix:mix?{per:mix.per==='round'?'round':'nine',tees:mix.tees.map(x=>({name:x.name,n:+x.n||0}))}:null,blocks:ruleBlocks(t.rules),
+      start:list.length?(sg.length===1?'Shotgun at '+fmtTime(sg[0]):list.some(x=>x.time)?'Tee times':'Shotgun start'):'',
+      pairs:list.map(x=>({where:x.where,course:x.multi?x.course:'',code:x.g.code||'',teams:x.teams.map(tm=>({no:tm.no||'',players:tm.players.map(p=>p.name)}))}))}; }catch(_){ return null; } }
 async function rulesSheetImage(t,opt){ opt=Object.assign({rules:true,pairings:false},opt||{});
   const doc=await rulesSheetPDF(t,Object.assign({},opt,{returnDoc:true,image:true})); if(!doc) return;
   toast('Making the image…'); let cvs; try{ cvs=await docCanvases(doc,{scale:opt.scale||3}); }catch(e){ toast(e&&e.message||'Could not make the image'); return; }

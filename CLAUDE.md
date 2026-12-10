@@ -1006,6 +1006,15 @@ flight positions (lots matched by member id or name). **Results sheet (PDF)** = 
   the rules instead of sitting at the foot of the page), every page rendered through pdf.js at scale 3 and cut to its content (`docCanvases(doc)` in games.js, with the game
   sheet's `cropBlank`), handed over by `deliverImages(list, title)` — a desktop downloads `<tournament>-rules.png` / `-pairings.png` (`-1`, `-2`… when a sheet runs to more pages), a
   phone gets the share sheet (Save Image / BAND), else the press-and-hold viewer. `tests/test_rules.py` §6b. Not built: an image of the e-mail's rules-and-pairings pair in one tap.
+- **The rules & pairings page — a link for BAND** (the owner, Dec 10, 2026: "it would also be good to have a rules and pairings link that could be posted in band"):
+  `score.html?e=<slug>&view=rules` (`rulesLink(ev)` in golf.js; the scoring page's `SHEET` / `renderSheet` / `sheetPairs`, `.sh-*`). `publicEvent(ev)` of a tournament round carries
+  **`sheet`** = `tourneySheet(t, ev)` (rounds.js): `{title, org, course, format (rulesFormatRows), mix {per, tees} | null, blocks (ruleBlocks), start ("Shotgun at 10:00 AM"), pairs
+  [{where, course, code, teams:[{no, players:[names]}]}]}` (pairingList — names only, lowest index first, as the printed pairings sheet), so the page reads the copy the phones
+  already read and `publishIfChanged` carries every later change to it. The page: the band, Tournament format, the tee box challenge tiles, the rule sheet's sections and
+  sign-off, then Pairings & hole assignments with **Find your name** (only `#shPairs` repaints), each group with its hole / tee time, team number and group ID, and links to Live
+  scoring and the Leaderboard. **It is there whether live scoring is on or off** (`render()` tests `SHEET` before the off notice) and never joins a group or loads a score. The
+  hub: the third line of every `sheetAsk` menu, **Copy the link — rules & pairings page** (`sheetEvent(t, ev)` = the round asked for, else the first round with groups).
+  `tests/test_scoringoff.py` §2b. Not built: the link in the pairings e-mail, a QR of it on the printed sheet, one page for a multi-round tournament (the link is per round).
 - **Tee boxes played, marked on the scoring page** (the owner, Dec 9, 2026, on the same challenge: "on live scoring i would like to make it where they have to tell us what box they
   played and keep them from picking a box more times than what is allowed… make that also a toggle for similar events"). `tee-box-setup.sql` (applied), `tests/test_teebox.py`.
   **The switch**: Tournament details → *Tee boxes on live scoring* (`#eMixTrack`, under the challenge) → `t.teeMix.track`; on for a challenge typed for the first time, a challenge from

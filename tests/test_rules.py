@@ -95,7 +95,7 @@ async def main():
     # ---- 6b. PDF or image: BAND takes no PDF
     r=await pg.evaluate("""async()=>{ document.getElementById('ggRules').click(); const m1=[...document.querySelectorAll('.pmenu button')].map(x=>x.textContent); closePopMenu();
       document.getElementById('ggPair').click(); const m2=[...document.querySelectorAll('.pmenu button')].map(x=>x.textContent); closePopMenu(); return {m1,m2}; }""")
-    check('Rules sheet and Pairings sheet each ask: PDF or image',r['m1']==['Rules sheet — PDF (print or e-mail)','Rules sheet — image (to post on BAND)'] and r['m2']==['Pairings sheet — PDF (print or e-mail)','Pairings sheet — image (to post on BAND)'],json.dumps(r))
+    check('Rules sheet and Pairings sheet each ask: PDF, image, or copy the link to the rules & pairings page',r['m1']==['Rules sheet — PDF (print or e-mail)','Rules sheet — image (to post on BAND)','Copy the link — rules & pairings page'] and r['m2']==['Pairings sheet — PDF (print or e-mail)','Pairings sheet — image (to post on BAND)','Copy the link — rules & pairings page'],json.dumps(r))
     r=await pg.evaluate("async()=>{ "+T+""" try{ const a=await rulesSheetImage(t,{returnCanvases:true}), b=await rulesSheetImage(t,{rules:false,pairings:true,ev,returnCanvases:true}); const o=l=>l.map(x=>[x.name,x.cv.width,x.cv.height]); return {a:o(a),b:o(b)}; }catch(e){ return {err:String(e&&e.message||e)}; } }""")
     full=792*3
     check('the images: one PNG each at three times the page, cut down to the content (no empty foot)',not r.get('err') and len(r['a'])==1 and len(r['b'])==1 and r['a'][0][0]=='fall-bash-rules.png' and r['b'][0][0]=='fall-bash-pairings.png' and r['a'][0][1]==612*3 and 600<r['a'][0][2]<full and 300<r['b'][0][2]<full,json.dumps(r))
