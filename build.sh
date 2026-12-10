@@ -37,7 +37,7 @@ og='''<title>Rules &amp; pairings · Flagstick</title>
 <meta property="og:description" content="The tournament format and rules, and every group's starting hole — find your name.">
 <meta property="og:image" content="https://app.flagstickhub.com/og-rules.png">
 <meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
+<meta property="og:image:height" content="420">
 <meta name="twitter:card" content="summary_large_image">'''
 out,n=re.subn(r'<title>Live Scoring · Flagstick</title>\n<!--OG.*?<!--/OG-->',lambda m:og,s,flags=re.S)
 assert n==1,'score_src.html: the OG block is missing'

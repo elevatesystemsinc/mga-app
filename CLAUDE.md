@@ -1022,7 +1022,17 @@ flight positions (lots matched by member id or name). **Results sheet (PDF)** = 
   (`SHEET` by pathname; `SCORE_PATH` for its Live scoring / Leaderboard buttons), `rulesLink(ev)` = `rules.html?e=<slug>`, and `score.html?…&view=rules` still opens it. The
   pictures are `src/static/og-rules.png` / `og-scoring.png` (1200 × 630, navy, the crest, made once with Playwright from the brand fonts in `pdffonts.js`), named by the absolute
   address `https://app.flagstickhub.com/…` because scrapers want one. Naming the tournament in the preview needs a server in front of the page (`server/site-server.js` could
-  rewrite the tags from `golf_event`, as it does for an organization's own domain) — not built; the Flagstick hosts are Render static sites.
+  rewrite the tags from `golf_event`, as it does for an organization's own domain) — not built; the Flagstick hosts are Render static sites. **The second cut, the same day** (the owner, a screenshot of the new card filling the post: "Now it's huge. downsize a lil and use the association logo"): BAND draws a link's
+  picture full width, so the pictures are **1200 × 420** now (`og:image:height` 420 in `score_src.html` and `build.sh`; the two PNGs regenerated). **The association's logo comes from the
+  site server, on the organization's own domain**: `server/site-server.js` `EVENT_PAGES` (rules.html · score.html · gamecast.html) → `eventPage(html, site, host, page, ev, search)` when
+  the host is an organization's (`site_by_host`) — it reads the event through the `golf_event` RPC (`restEvent` / `eventFor`, cached a minute; `o.event` is the tests' stub), drops the
+  file's own preview block and writes the title "<tournament> — Rules & pairings", the description "<weekday, date> · <course>. …", `og:site_name` = the organization and the picture
+  `/site-strip.png` = **`doc.strip`**, the brand logo on a navy 1200 × 420 JPEG that site.js paints beside the icon (`SITE_ICON.strip`, `siteStrip(logo)`, published by `sitePub()`); an
+  organization whose hub has not published a strip yet gets its square `/site-icon.png` (a small `summary` card). `ownSiteBase()` (site.js) = `https://<the website's first host>/` while
+  the website is on and has a domain, and **`rulesLink(ev)` uses it**, so the MGA's copied link is `https://www.wcccmga.org/rules.html?e=…` (www forwards to the bare domain with the path
+  kept). A Flagstick host still serves the static file with the generic Flagstick picture — a static site cannot know the organization. `doc.card` stays null when a secondary logo exists
+  (the website's own preview is unchanged). `tests/test_site_server.py` (the event pages), `tests/test_site.py` (the strip and the link). Not built: the same branding for the scoring
+  link, GameCast link and group links the hub hands out (they still point at the Flagstick host; the site server would brand them the same way), a strip for a client without a website.
 - **Tee boxes played, marked on the scoring page** (the owner, Dec 9, 2026, on the same challenge: "on live scoring i would like to make it where they have to tell us what box they
   played and keep them from picking a box more times than what is allowed… make that also a toggle for similar events"). `tee-box-setup.sql` (applied), `tests/test_teebox.py`.
   **The switch**: Tournament details → *Tee boxes on live scoring* (`#eMixTrack`, under the challenge) → `t.teeMix.track`; on for a challenge typed for the first time, a challenge from

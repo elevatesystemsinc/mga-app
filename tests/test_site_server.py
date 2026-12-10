@@ -4,10 +4,13 @@ preview reads), /site-icon.png is the hub's logo, a Flagstick host gets the page
 app (the static site's rewrite), and version.json is served as a file. Run: python3 tests/test_site_server.py"""
 import subprocess,sys,os,json,time,urllib.request,base64
 ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+JPG=base64.b64encode(bytes.fromhex('ffd8ffe000104a46494600010100000100010000ffd9')).decode()
 PNG=base64.b64encode(bytes.fromhex('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8cfc0f01f0005fe02fe0d7f2a5d0000000049454e44ae426082')).decode()
 STUB=f"""const {{createServer}}=require('{ROOT}/server/site-server.js');
-const site={{tenant:'wccc',org:'mga',status:'on',doc:{{org:{{name:'Men’s Golf Association',short:'MGA'}},club:'Walnut Creek Country Club',tagline:'Golf, friends and a full season.',brand:'data:image/png;base64,{PNG}',icon:'data:image/png;base64,{PNG}',card:'data:image/png;base64,{PNG}'}}}};
-createServer({{lookup:async h=>(h==='wcccmga.org'||h==='www.wcccmga.org')?site:null}}).listen(10077,()=>console.log('up'));"""
+const site={{tenant:'wccc',org:'mga',status:'on',doc:{{org:{{name:'Men’s Golf Association',short:'MGA'}},club:'Walnut Creek Country Club',tagline:'Golf, friends and a full season.',brand:'data:image/png;base64,{PNG}',icon:'data:image/png;base64,{PNG}',card:'data:image/png;base64,{PNG}',strip:'data:image/jpeg;base64,{JPG}'}}}};
+const bare={{tenant:'ccc',org:'lga',status:'on',doc:{{org:{{name:'Ladies Golf Association'}},icon:'data:image/png;base64,{PNG}'}}}};
+createServer({{lookup:async h=>(h==='wcccmga.org'||h==='www.wcccmga.org')?site:h==='www.ccclga.org'?bare:null,
+  event:async(t,slug)=>t==='wccc'&&slug==='fall-bash-2026-d1'?{{name:'Fall Bash · Saturday',date:'2026-12-12',sheet:{{title:'2026 MGA Top 50/Fall Bash',course:'Pecan Course'}}}}:null}}).listen(10077,()=>console.log('up'));"""
 def check(label,ok,r):
     print(('OK  ' if ok else 'FAIL'),label,r); return 0 if ok else 1
 def get(path,host):
@@ -30,6 +33,18 @@ try:
     except urllib.error.HTTPError as e: bad+=check('no icon for a stranger host',e.code==404,e.code)
     st,ct,b=get('/version.json','wcccmga.org'); bad+=check('version.json is served as the file',st==200 and 'application/json' in ct and json.loads(b).get('build'),(st,ct))
     st,ct,b=get('/register.html','wcccmga.org'); bad+=check('another page of the site is served as itself',st==200 and '<!doctype html>' in b.decode().lower() and 'Men’s Golf Association</title>' not in b.decode(),(st,))
+    # a tournament's public pages on the organization's own host: the preview names the tournament and carries the association's logo, on a short strip
+    st,ct,b=get('/rules.html?e=fall-bash-2026-d1','wcccmga.org'); h=b.decode()
+    bad+=check('wcccmga.org/rules.html?e=…: the title and og:title name the tournament, the description says the day and the course, the picture is the association’s strip (1200×420), the page itself is intact',
+        st==200 and '<title>2026 MGA Top 50/Fall Bash — Rules &amp; pairings</title>' in h and '<meta property="og:title" content="2026 MGA Top 50/Fall Bash — Rules &amp; pairings">' in h and 'content="Saturday, December 12 · Pecan Course. The format and rules' in h and '<meta property="og:site_name" content="Men’s Golf Association">' in h
+        and '<meta property="og:image" content="https://wcccmga.org/site-strip.png">' in h and 'og:image:height" content="420"' in h and h.count('og:image" content')==1 and 'og-rules.png' not in h and 'Flagstick</title>' not in h and 'renderSheet' in h and h.rstrip().endswith('</html>'),(st,h[h.find('<title>'):h.find('<title>')+700]))
+    st,ct,b=get('/site-strip.png','wcccmga.org'); bad+=check('/site-strip.png is the strip the hub published, served as the JPEG it is',st==200 and ct=='image/jpeg' and b[:2]==b'\xff\xd8',(st,ct))
+    st,ct,b=get('/score.html?e=fall-bash-2026-d1','www.wcccmga.org'); h=b.decode(); bad+=check('the scoring page the same way: “… — Live scoring”',st==200 and '<title>2026 MGA Top 50/Fall Bash — Live scoring</title>' in h and 'site-strip.png' in h,(st,))
+    st,ct,b=get('/rules.html?e=nobody-knows','wcccmga.org'); h=b.decode(); bad+=check('an unknown event still reads as the association’s page, never “Flagstick”',st==200 and '<title>Men’s Golf Association — Rules &amp; pairings</title>' in h,(st,))
+    st,ct,b=get('/rules.html?e=x','www.ccclga.org'); h=b.decode(); bad+=check('an organization with no strip yet falls back to its square icon (a small card)',st==200 and 'https://www.ccclga.org/site-icon.png' in h and 'og:image:height" content="512"' in h and 'twitter:card" content="summary"' in h,(st,))
+    try: get('/site-strip.png','www.ccclga.org'); bad+=check('…and has no strip to serve',False,'200')
+    except urllib.error.HTTPError as e: bad+=check('…and has no strip to serve',e.code==404,e.code)
+    st,ct,b=get('/rules.html?e=fall-bash-2026-d1','wccc.flagstickhub.com'); h=b.decode(); bad+=check('on a Flagstick host the file is served as built: the generic Rules & pairings preview',st==200 and '<title>Rules &amp; pairings · Flagstick</title>' in h and 'https://app.flagstickhub.com/og-rules.png' in h and 'og:image:height" content="420"' in h,(st,))
     try: get('/../CLAUDE.md','wcccmga.org'); r='served'
     except urllib.error.HTTPError as e: r=e.code
     bad+=check('a path with .. cannot leave public/',r=='served' or r in (403,404),r)

@@ -102,6 +102,10 @@ async def main():
     r=await P.evaluate("()=>[document.documentElement.scrollWidth, window.innerWidth, getComputedStyle(document.querySelector('.st-hero-in')).flexDirection]")
     bad+=check('at 390 px: no horizontal overflow, the hero stacks',r[0]<=r[1] and r[2]=='column',r)
     # ---- 3. members on → names only; the board's e-mails on request; off → not published
+    doc=next(x for x in fdb._rows('org_sites') if x['org']=='mga')['doc']
+    r=await p1.evaluate("()=>[rulesLink({slug:'fall-bash-d1'}), ownSiteBase()]")
+    bad+=check('the website publishes a link-preview strip of the logo (a JPEG, 1200 × 420), and the rules & pairings link is on the organization’s own domain while the website is on',
+        str(doc.get('strip') or '').startswith('data:image/jpeg;base64,') and r==['https://www.wcccmga.org/rules.html?e=fall-bash-d1','https://www.wcccmga.org/'],(str(doc.get('strip'))[:40],r))
     await p1.evaluate("()=>{ view.stab='site'; go('settings'); }"); await p1.wait_for_timeout(300)
     await p1.evaluate("()=>{ document.getElementById('stSecMembers').checked=true; document.getElementById('stBoardEmails').checked=true; document.getElementById('stSave').click(); }"); await p1.wait_for_timeout(600)
     doc=next(x for x in fdb._rows('org_sites') if x['org']=='mga')['doc']
