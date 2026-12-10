@@ -454,7 +454,32 @@ class FakeDB:
         # the public scoring page's functions, as in golf-setup.sql, over the golf_events / golf_scores tables
         if fn=='golf_event':
             r=next((r for r in self._rows('golf_events') if str(r.get('slug','')).lower()==str(a.get('p_slug','')).strip().lower()),None)
-            return json.dumps({'data':dict(copy.deepcopy(r['public']),id=r['id'],wrap=copy.deepcopy(r.get('wrap'))) if r else None,'error':None})
+            return json.dumps({'data':dict(copy.deepcopy(r['public']),id=r['id'],wrap=copy.deepcopy(r.get('wrap')),teePicks=copy.deepcopy(r.get('tee_picks') or {})) if r else None,'error':None})
+        # tee-box-setup.sql: the tee box a team played on a hole, never more often than the challenge allows on that nine
+        if fn=='golf_tee':
+            perr=lambda m:json.dumps({'data':None,'error':{'message':m,'code':'P0001'}})
+            e=next((r for r in self._rows('golf_events') if r['id']==a.get('p_event')),None)
+            if not e: return perr('Unknown event')
+            gid=(e.get('codes') or {}).get(str(a.get('p_code','')).strip().upper())
+            if not gid: return perr('Unknown group ID')
+            if e['public'].get('status')!='live' or 'closedAt' in (e.get('wrap') or {}): return perr('Scoring is closed for this event')
+            mix=e['public'].get('teeMix')
+            if not mix or not isinstance(mix.get('tees'),list) or mix.get('track') is not True: return perr('Tee boxes are not tracked for this event')
+            h=a.get('p_hole'); unit=a.get('p_unit')
+            if not isinstance(h,int) or h<1 or h>18: return perr('Hole must be 1–18')
+            g=next((g for g in e['public'].get('groups',[]) if g['id']==gid),{})
+            if not any((p.get('team') or ('solo:'+p['id']))==unit for p in g.get('players',[])): return perr('That team is not in this group')
+            picks=e.setdefault('tee_picks',{}); mine=dict(picks.get(unit) or {}); tee=(a.get('p_tee') or '').strip()
+            if not tee: mine.pop(str(h),None)
+            else:
+                x=next((x for x in mix['tees'] if x['name'].lower()==tee.lower()),None)
+                if not x: return perr('That tee box is not part of this event')
+                lo,hi=(1,18) if mix.get('per')=='round' else ((1,9) if h<=9 else (10,18))
+                used=sum(1 for k,v in mine.items() if lo<=int(k)<=hi and int(k)!=h and str(v).lower()==x['name'].lower())
+                if used>=int(x.get('n') or 0): return perr('No %s tee boxes left %s'%(x['name'],'in the round' if (lo,hi)==(1,18) else 'on the front nine' if lo==1 else 'on the back nine'))
+                mine[str(h)]=x['name']
+            picks[unit]=mine; self.writes['tee:'+e['id']]+=1
+            return json.dumps({'data':copy.deepcopy(mine),'error':None})
         # wrap-setup.sql: the wrap-up from the course, compare-and-swap on wrap.v
         if fn=='golf_wrap':
             e=next((r for r in self._rows('golf_events') if r['id']==a.get('p_event')),None)

@@ -272,6 +272,9 @@ const WC_CSS=`
 .wc tr.wc-fmt td,.wc tr.wc-fmt th{background:#F6ECCF;color:#6B4F12;font-weight:800;font-size:11.5px;height:24px;letter-spacing:.02em}
 .wc tr.wc-p td.wc-x,.wc td.wc-x{background:repeating-linear-gradient(135deg,#F1EEE6 0 6px,#E7E2D6 6px 7px)}
 .wc-key .wc-xk{display:inline-block;width:16px;height:12px;margin-right:4px;vertical-align:middle;background:repeating-linear-gradient(135deg,#F1EEE6 0 4px,#E7E2D6 4px 5px);border:1px solid #C9C2B2}
+.wc tr.wc-tb th,.wc tr.wc-tb td{background:#FBFAF5;height:26px;font-size:11.5px;color:#56626A}
+.wc .wc-tee{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 3px;border-radius:5px;font-size:10.5px;font-weight:800;line-height:1;border:1px solid rgba(20,34,43,.35);box-sizing:border-box}
+.wc-key .wc-tee{margin:0 3px 0 6px;vertical-align:middle}
 .wc-sign{display:flex;justify-content:space-between;padding:8px 18px 12px;font-size:12px;color:#56626A;border-top:1px solid var(--wc-line)}
 `;
 function ensureCardCSS(){ if(typeof document==='undefined'||document.getElementById('wc-css')) return; const s=document.createElement('style'); s.id='wc-css'; s.textContent=WC_CSS; document.head.appendChild(s); }
@@ -291,6 +294,7 @@ function scorecardHTML(pub,g,scores,opt){
   const teesUsed=[...new Set(ps.map(p=>p.tee))].filter(t=>c.tees&&t in c.tees);
   const anyW=ps.some(p=>p.set==='W');
   const teams=TEAM?groupTeams(g):[];
+  const TRACK=teeTrackOn(pub), MIX=pub.teeMix, PICKS=opt.teePicks||pub.teePicks||{};
   const TH={}, counted=new Set();
   teams.forEach(t=>{ TH[t.key]={}; for(let h=1;h<=18;h++){ const r=teamHole(pub,c,t,h,scores); if(r){ TH[t.key][h]=r; if(r.by) counted.add(r.by+'|'+h); } } });
   const short=n=>{ const w=String(n).trim().split(/\s+/); return opt.split&&w.length>1?w[0][0]+'. '+w.slice(1).join(' '):n; };
@@ -327,11 +331,14 @@ function scorecardHTML(pub,g,scores,opt){
       const oneFmt=eventFormats(pub).find(f=>(FORMATS[f]||{}).entry==='team'), tph=oneFmt?teamPH(pub,oneFmt,t.members):null;
       const lab=split?'Team':oneFmt?'Team score':ptsMode?'Team points':'Team';
       return `<tr class="wc-t"><th>${opt.split?'Team':lab}${basisNet&&!ptsMode?' net':''}<small>${E(t.members.map(p=>p.name.split(' ').slice(-1)[0]).join(' & '))}</small></th>${cells}${endCols?`<td class="wc-tot">${ptsMode?pts:(basisNet?net:gross)}</td><td class="wc-tot">${tph!=null?phTxt(tph):''}</td><td class="wc-tot wc-net">${ptsMode?'':net}</td>`:''}</tr>`; };
-    const body=TEAM?teams.map(t=>t.members.map(pRow).join('')+tRow(t)).join(''):ps.map(pRow).join('');
+    const teeRow=(key,who)=>{ if(!TRACK) return ''; const mine=PICKS[key]||{};
+      const cells=nines.map(([x,y])=>range(x,y).map(h=>{ const v=mine[h]; if(!v) return '<td></td>'; const c2=teeHue(v); return `<td title="${E(v)} tee"><span class="wc-tee" style="background:${c2[0]};color:${c2[1]}">${E(teeAbbr(MIX,v))}</span></td>`; }).join('')+`<td class="wc-tot">${range(x,y).filter(h=>mine[h]).length||''}</td>`).join('');
+      return `<tr class="wc-tb"><th>Tee box${who?`<small>${E(who)}</small>`:''}</th>${cells}${endCols?`<td class="wc-tot">${range(1,18).filter(h=>mine[h]).length||''}</td><td class="wc-tot"></td><td class="wc-tot"></td>`:''}</tr>`; };
+    const body=TEAM?teams.map(t=>t.members.map(pRow).join('')+tRow(t)+teeRow(t.key,'')).join(''):ps.map(p=>pRow(p)+teeRow(teamKey(p),'')).join('');
     return `<div class="wc-wrap"><table>${fmtRow}${head}${tees}${hcpM}${parRow}${body}${hcpW}</table></div>`;
   }).join(opt.split?'<div style="height:8px"></div>':'');
   const status=pub.status==='final'?'<span class="wc-final">FINAL</span>':'';
-  const key=`<div class="wc-key"><span><span class="wc-s b">3</span>Birdie</span><span><span class="wc-s e">2</span>Eagle</span><span><span class="wc-s o">5</span>Bogey</span><span><span class="wc-s d">6</span>Double+</span><span><em>3</em>Net where a stroke is given</span>${TEAM&&eventFormats(pub).some(f=>(FORMATS[f]||{}).entry==='player')?`<span><i></i>Ball that counted</span>`:''}${eventFormats(pub).some(f=>(FORMATS[f]||{}).entry==='team')?'<span><b class="wc-xk"></b>Team plays one ball</span>':''}</div>`;
+  const key=`<div class="wc-key"><span><span class="wc-s b">3</span>Birdie</span><span><span class="wc-s e">2</span>Eagle</span><span><span class="wc-s o">5</span>Bogey</span><span><span class="wc-s d">6</span>Double+</span><span><em>3</em>Net where a stroke is given</span>${TEAM&&eventFormats(pub).some(f=>(FORMATS[f]||{}).entry==='player')?`<span><i></i>Ball that counted</span>`:''}${eventFormats(pub).some(f=>(FORMATS[f]||{}).entry==='team')?'<span><b class="wc-xk"></b>Team plays one ball</span>':''}${TRACK?`<span>Tee box played: ${MIX.tees.map(t=>{ const c2=teeHue(t.name); return `<span class="wc-tee" style="background:${c2[0]};color:${c2[1]}">${E(teeAbbr(MIX,t.name))}</span>${E(t.name)} × ${t.n}`; }).join(' ')} ${MIX.per==='round'?'in the round':'a nine'}</span>`:''}</div>`;
   return `<div class="wc" style="--wc-accent:${accent}"><div class="wc-top"><div><div class="nm">${E(c.name)}</div><small>${E([c.club,[c.city,c.state].filter(Boolean).join(', ')].filter(Boolean).join(' · ')||'')}</small></div><div class="ev"><b>${E(pub.name)}</b>${E([pub.date?new Date(pub.date+'T12:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'',g.label,formatSummary(pub)].filter(Boolean).join(' · '))}<br>${status}</div></div>${tables}${key}<div class="wc-sign"><span>Scorer ________________</span><span>Attest ________________</span></div></div>`;
 }
 
@@ -499,6 +506,19 @@ const yellowIdx=(h,size)=>(h-1)%size;
 function teamKey(p){ return p.team||('solo:'+p.id); }
 /* teams in playing order; the first player listed carries the team's score on one-ball holes */
 function groupTeams(g){ const m=new Map(); for(const p of g.players||[]){ const k=teamKey(p); if(!m.has(k)) m.set(k,[]); m.get(k).push(p); } return [...m.entries()].map(([k,ms])=>({key:k,members:ms,captain:ms[0]})); }
+/* ---------- tee boxes played (tee-box-setup.sql) ----------
+   pub.teeMix = {per:'nine'|'round', tees:[{name,n}], track:true} — the tee box challenge, and whether the scoring page asks for the
+   box on every hole. Picks = {unit:{hole:tee}}, unit = a team's key (teamKey). A box is never picked more often than n on its nine. */
+const teeTrackOn=pub=>!!(pub&&pub.teeMix&&pub.teeMix.track&&Array.isArray(pub.teeMix.tees)&&pub.teeMix.tees.length);
+const teeSpan=(mix,h)=>mix.per==='round'?[1,18]:h<=9?[1,9]:[10,18];
+const teeSame=(a,b)=>String(a||'').toLowerCase()===String(b||'').toLowerCase();
+/* one unit on hole h: each tee of the challenge with what is left on that nine (this hole not counted) and the holes that used it */
+function teeLeft(mix,mine,h){ const [lo,hi]=teeSpan(mix,h); mine=mine||{};
+  return mix.tees.map(t=>{ const on=[]; for(let x=lo;x<=hi;x++) if(x!==h&&teeSame(mine[x],t.name)) on.push(x); return {name:t.name,n:+t.n||0,used:on,left:Math.max(0,(+t.n||0)-on.length),picked:teeSame(mine[h],t.name)}; }); }
+const teePickOf=(picks,unit,h)=>((picks||{})[unit]||{})[h]||'';
+const teeAbbr=(mix,name)=>{ const n=String(name||''), dup=(mix&&mix.tees||[]).filter(t=>t.name[0]&&n[0]&&t.name[0].toLowerCase()===n[0].toLowerCase()).length>1; return (dup?n.slice(0,2):n.slice(0,1)).replace(/^./,c=>c.toUpperCase()); };
+const TEE_HUE={gold:['#C7B350','#2B2410'],blue:['#1F3552','#fff'],white:['#fff','#14222B'],red:['#B9434A','#fff'],green:['#444C48','#fff'],black:['#16191B','#fff'],silver:['#B8BCC0','#14222B'],yellow:['#E3C94A','#2B2410'],orange:['#D9822B','#fff'],purple:['#5B3A7A','#fff']};
+const teeHue=n=>TEE_HUE[String(n||'').toLowerCase().split(/[^a-z]/)[0]]||['#E9E4D6','#14222B'];
 /* one team's result on one hole: {gross, net, par, pts, by, bys, fmt}; by/bys = the ball(s) that counted */
 function teamHole(pub,c,t,h,scores){
   const fmt=holeFormat(pub,h), F=FORMATS[fmt]||FORMATS.stroke, hcpOf=p=>(c.hcp[p.set||'M']||c.hcp.M)[h-1], parOf=p=>(c.par[p.set||'M']||c.par.M)[h-1];
@@ -1132,7 +1152,7 @@ window.__canReload=()=>true;
    page counts, and a reload is tried once per build — if the page that comes back is still the old one, the CDN
    hasn't caught up; wait a while before trying that build again. */
 (function(){
-  const ME='20261209234329', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
+  const ME='20261209235755', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
   const typing=()=>{ const a=document.activeElement; return a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value&&a.type!=='search'; };
   const safe=()=>!typing()&&(typeof window.__canReload!=='function'||window.__canReload());
   const tried=()=>{ try{ const [b,t]=(sessionStorage.getItem(KEY)||'').split('|'); return b?{build:b,at:+t||0}:null; }catch(_){ return null; } };

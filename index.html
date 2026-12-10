@@ -1773,6 +1773,7 @@ function editTournament(t){
       `<div class="fld"><label class="lbl" for="eCourse">Course</label><select class="inp" id="eCourse">${courseOptionsHTML(t.course||homeCourseId())}</select><p class="hint">Where it is played: new rounds and flights start on this course (any flight or group can still differ). <b>Other course…</b> reaches the whole library — a tournament away from home.</p></div>`+
       field('Tees for handicaps','eHcpTee',tee0,{type:'select',options:teeNamesFor([t.course||homeCourseId()],tee0),hint:'Every player’s course handicap, in every round, is figured from this tee — whatever tee box a team plays on a hole. One player can differ on the round’s Field step.'})+
       pair(field('Tee box challenge','eMix',teeMixText(teeMixOf(t)),{ph:'e.g. 1 Gold, 3 Red, 3 White, 2 Blue',hint:'Optional: how many holes a team must play from each tee box. A rule, not a handicap — it prints on the rules sheet and the scorecards then show every tee’s yardages.'}),field('Counted','eMixPer',(teeMixOf(t)||{}).per||'nine',{type:'select',options:[['nine','On each nine'],['round','Over the round']]}))+
+      field('Tee boxes on live scoring','eMixTrack',teeMixOf(t)?(t.teeMix.track?'on':'off'):'on',{type:'select',options:[['on','Teams mark the tee box played on every hole — a box can’t be picked more often than the challenge allows'],['off','Not asked — the challenge is on the honor system']],hint:'Only with a tee box challenge. On: the scoring page asks for the tee box before a hole takes a score, shows what is left on the nine, and the scorecard carries a tee box row.'})+
       pair(field('Entry fee per player','eFee',t.entryFee,{type:'number'}),field('Skins / day money per player','eSkins',t.skinsFee,{type:'number'}))+
       field('Budget player count from','eBasis',t.budgetBasis,{type:'select',options:[['planned','Planned count'],['field',`The field (${fieldSeats(t)} players now)`]],hint:'Switch to the field once signups close.'})+pair(field('Planned players','ePlayers',t.plannedPlayers,{type:'number'}),field('Players per team','eTeam',t.teamSize,{type:'select',options:[[1,'Individual'],[2,'2-person teams'],[3,'3-person teams'],[4,'4-person teams'],[5,'5-person teams'],[6,'6-person teams']]}))+
       pair(field('Status','eStatus',t.status,{type:'select',options:['Planning','Open for signups','Complete']}),field('Sponsorship goal','eGoal',t.goal,{type:'number'}))+
@@ -1786,7 +1787,9 @@ function editTournament(t){
     save:()=>{ const mixT=parseTeeMix(fv('eMix'),[fv('eCourse')||t.course||homeCourseId()]), mixN=mixT.reduce((a,x)=>a+x.n,0), per=fv('eMixPer')==='round'?'round':'nine';
       if(fv('eMix').trim()&&!mixT.length){ toast('Write the tee box challenge as “1 Gold, 3 Red, 3 White, 2 Blue”'); return false; }
       if(mixT.length&&mixN!==(per==='round'?18:9)){ toast(`Those tee boxes add up to ${mixN} holes — ${per==='round'?'a round is 18':'a nine is 9'}`); return false; }
-      if(mixT.length) t.teeMix={per,tees:mixT}; else delete t.teeMix;
+      const mixWas=JSON.stringify(t.teeMix||null);
+      if(mixT.length){ t.teeMix={per,tees:mixT}; if(fv('eMixTrack')==='on') t.teeMix.track=true; } else delete t.teeMix;
+      if(JSON.stringify(t.teeMix||null)!==mixWas) setTimeout(()=>hcpTeeEvents(null,t).forEach(e=>publishEvent(e)),0);   // the phones read the challenge from the published copy
       { const ht=fv('eHcpTee'); if(ht){ if(ht!==tee0) setHcpTee(null,ht,t); else { t.hcpTee=ht; hcpTeeEvents(null,t).forEach(e=>{ e.defaultTee=ht; }); } } }
       Object.assign(t,{name:fv('eName')||t.name,days:+$('eDays').dataset.val||t.days,startDate:fv('eStart'),venue:fv('eVenue'),course:fv('eCourse')||t.course||'',entryFee:fnum('eFee'),skinsFee:fnum('eSkins'),
       plannedPlayers:fnum('ePlayers'),budgetBasis:fv('eBasis'),teamSize:+fv('eTeam'),status:fv('eStatus'),goal:fnum('eGoal'),ggEvent:fv('eGG'),notes:fv('eNotes'),features:readFeatures('ef'),hcpDiff:+fv('eDiff')||0,placesPaid:fnum('ePlaces'),payoutNote:fv('ePayHow'),rules:fv('eRules'),tbdSeats:fv('eTbd')==='tbd'}); if($('ePoints')) t.points=fv('ePoints')===''?null:fnum('ePoints'); setFieldQuestions(t,fv('eQs')); if(isClub()&&/^\d{4}-/.test(t.startDate)) t.season=t.startDate.slice(0,4); toast('Saved'); },
@@ -5013,6 +5016,9 @@ const WC_CSS=`
 .wc tr.wc-fmt td,.wc tr.wc-fmt th{background:#F6ECCF;color:#6B4F12;font-weight:800;font-size:11.5px;height:24px;letter-spacing:.02em}
 .wc tr.wc-p td.wc-x,.wc td.wc-x{background:repeating-linear-gradient(135deg,#F1EEE6 0 6px,#E7E2D6 6px 7px)}
 .wc-key .wc-xk{display:inline-block;width:16px;height:12px;margin-right:4px;vertical-align:middle;background:repeating-linear-gradient(135deg,#F1EEE6 0 4px,#E7E2D6 4px 5px);border:1px solid #C9C2B2}
+.wc tr.wc-tb th,.wc tr.wc-tb td{background:#FBFAF5;height:26px;font-size:11.5px;color:#56626A}
+.wc .wc-tee{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 3px;border-radius:5px;font-size:10.5px;font-weight:800;line-height:1;border:1px solid rgba(20,34,43,.35);box-sizing:border-box}
+.wc-key .wc-tee{margin:0 3px 0 6px;vertical-align:middle}
 .wc-sign{display:flex;justify-content:space-between;padding:8px 18px 12px;font-size:12px;color:#56626A;border-top:1px solid var(--wc-line)}
 `;
 function ensureCardCSS(){ if(typeof document==='undefined'||document.getElementById('wc-css')) return; const s=document.createElement('style'); s.id='wc-css'; s.textContent=WC_CSS; document.head.appendChild(s); }
@@ -5032,6 +5038,7 @@ function scorecardHTML(pub,g,scores,opt){
   const teesUsed=[...new Set(ps.map(p=>p.tee))].filter(t=>c.tees&&t in c.tees);
   const anyW=ps.some(p=>p.set==='W');
   const teams=TEAM?groupTeams(g):[];
+  const TRACK=teeTrackOn(pub), MIX=pub.teeMix, PICKS=opt.teePicks||pub.teePicks||{};
   const TH={}, counted=new Set();
   teams.forEach(t=>{ TH[t.key]={}; for(let h=1;h<=18;h++){ const r=teamHole(pub,c,t,h,scores); if(r){ TH[t.key][h]=r; if(r.by) counted.add(r.by+'|'+h); } } });
   const short=n=>{ const w=String(n).trim().split(/\s+/); return opt.split&&w.length>1?w[0][0]+'. '+w.slice(1).join(' '):n; };
@@ -5068,11 +5075,14 @@ function scorecardHTML(pub,g,scores,opt){
       const oneFmt=eventFormats(pub).find(f=>(FORMATS[f]||{}).entry==='team'), tph=oneFmt?teamPH(pub,oneFmt,t.members):null;
       const lab=split?'Team':oneFmt?'Team score':ptsMode?'Team points':'Team';
       return `<tr class="wc-t"><th>${opt.split?'Team':lab}${basisNet&&!ptsMode?' net':''}<small>${E(t.members.map(p=>p.name.split(' ').slice(-1)[0]).join(' & '))}</small></th>${cells}${endCols?`<td class="wc-tot">${ptsMode?pts:(basisNet?net:gross)}</td><td class="wc-tot">${tph!=null?phTxt(tph):''}</td><td class="wc-tot wc-net">${ptsMode?'':net}</td>`:''}</tr>`; };
-    const body=TEAM?teams.map(t=>t.members.map(pRow).join('')+tRow(t)).join(''):ps.map(pRow).join('');
+    const teeRow=(key,who)=>{ if(!TRACK) return ''; const mine=PICKS[key]||{};
+      const cells=nines.map(([x,y])=>range(x,y).map(h=>{ const v=mine[h]; if(!v) return '<td></td>'; const c2=teeHue(v); return `<td title="${E(v)} tee"><span class="wc-tee" style="background:${c2[0]};color:${c2[1]}">${E(teeAbbr(MIX,v))}</span></td>`; }).join('')+`<td class="wc-tot">${range(x,y).filter(h=>mine[h]).length||''}</td>`).join('');
+      return `<tr class="wc-tb"><th>Tee box${who?`<small>${E(who)}</small>`:''}</th>${cells}${endCols?`<td class="wc-tot">${range(1,18).filter(h=>mine[h]).length||''}</td><td class="wc-tot"></td><td class="wc-tot"></td>`:''}</tr>`; };
+    const body=TEAM?teams.map(t=>t.members.map(pRow).join('')+tRow(t)+teeRow(t.key,'')).join(''):ps.map(p=>pRow(p)+teeRow(teamKey(p),'')).join('');
     return `<div class="wc-wrap"><table>${fmtRow}${head}${tees}${hcpM}${parRow}${body}${hcpW}</table></div>`;
   }).join(opt.split?'<div style="height:8px"></div>':'');
   const status=pub.status==='final'?'<span class="wc-final">FINAL</span>':'';
-  const key=`<div class="wc-key"><span><span class="wc-s b">3</span>Birdie</span><span><span class="wc-s e">2</span>Eagle</span><span><span class="wc-s o">5</span>Bogey</span><span><span class="wc-s d">6</span>Double+</span><span><em>3</em>Net where a stroke is given</span>${TEAM&&eventFormats(pub).some(f=>(FORMATS[f]||{}).entry==='player')?`<span><i></i>Ball that counted</span>`:''}${eventFormats(pub).some(f=>(FORMATS[f]||{}).entry==='team')?'<span><b class="wc-xk"></b>Team plays one ball</span>':''}</div>`;
+  const key=`<div class="wc-key"><span><span class="wc-s b">3</span>Birdie</span><span><span class="wc-s e">2</span>Eagle</span><span><span class="wc-s o">5</span>Bogey</span><span><span class="wc-s d">6</span>Double+</span><span><em>3</em>Net where a stroke is given</span>${TEAM&&eventFormats(pub).some(f=>(FORMATS[f]||{}).entry==='player')?`<span><i></i>Ball that counted</span>`:''}${eventFormats(pub).some(f=>(FORMATS[f]||{}).entry==='team')?'<span><b class="wc-xk"></b>Team plays one ball</span>':''}${TRACK?`<span>Tee box played: ${MIX.tees.map(t=>{ const c2=teeHue(t.name); return `<span class="wc-tee" style="background:${c2[0]};color:${c2[1]}">${E(teeAbbr(MIX,t.name))}</span>${E(t.name)} × ${t.n}`; }).join(' ')} ${MIX.per==='round'?'in the round':'a nine'}</span>`:''}</div>`;
   return `<div class="wc" style="--wc-accent:${accent}"><div class="wc-top"><div><div class="nm">${E(c.name)}</div><small>${E([c.club,[c.city,c.state].filter(Boolean).join(', ')].filter(Boolean).join(' · ')||'')}</small></div><div class="ev"><b>${E(pub.name)}</b>${E([pub.date?new Date(pub.date+'T12:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'',g.label,formatSummary(pub)].filter(Boolean).join(' · '))}<br>${status}</div></div>${tables}${key}<div class="wc-sign"><span>Scorer ________________</span><span>Attest ________________</span></div></div>`;
 }
 
@@ -5240,6 +5250,19 @@ const yellowIdx=(h,size)=>(h-1)%size;
 function teamKey(p){ return p.team||('solo:'+p.id); }
 /* teams in playing order; the first player listed carries the team's score on one-ball holes */
 function groupTeams(g){ const m=new Map(); for(const p of g.players||[]){ const k=teamKey(p); if(!m.has(k)) m.set(k,[]); m.get(k).push(p); } return [...m.entries()].map(([k,ms])=>({key:k,members:ms,captain:ms[0]})); }
+/* ---------- tee boxes played (tee-box-setup.sql) ----------
+   pub.teeMix = {per:'nine'|'round', tees:[{name,n}], track:true} — the tee box challenge, and whether the scoring page asks for the
+   box on every hole. Picks = {unit:{hole:tee}}, unit = a team's key (teamKey). A box is never picked more often than n on its nine. */
+const teeTrackOn=pub=>!!(pub&&pub.teeMix&&pub.teeMix.track&&Array.isArray(pub.teeMix.tees)&&pub.teeMix.tees.length);
+const teeSpan=(mix,h)=>mix.per==='round'?[1,18]:h<=9?[1,9]:[10,18];
+const teeSame=(a,b)=>String(a||'').toLowerCase()===String(b||'').toLowerCase();
+/* one unit on hole h: each tee of the challenge with what is left on that nine (this hole not counted) and the holes that used it */
+function teeLeft(mix,mine,h){ const [lo,hi]=teeSpan(mix,h); mine=mine||{};
+  return mix.tees.map(t=>{ const on=[]; for(let x=lo;x<=hi;x++) if(x!==h&&teeSame(mine[x],t.name)) on.push(x); return {name:t.name,n:+t.n||0,used:on,left:Math.max(0,(+t.n||0)-on.length),picked:teeSame(mine[h],t.name)}; }); }
+const teePickOf=(picks,unit,h)=>((picks||{})[unit]||{})[h]||'';
+const teeAbbr=(mix,name)=>{ const n=String(name||''), dup=(mix&&mix.tees||[]).filter(t=>t.name[0]&&n[0]&&t.name[0].toLowerCase()===n[0].toLowerCase()).length>1; return (dup?n.slice(0,2):n.slice(0,1)).replace(/^./,c=>c.toUpperCase()); };
+const TEE_HUE={gold:['#C7B350','#2B2410'],blue:['#1F3552','#fff'],white:['#fff','#14222B'],red:['#B9434A','#fff'],green:['#444C48','#fff'],black:['#16191B','#fff'],silver:['#B8BCC0','#14222B'],yellow:['#E3C94A','#2B2410'],orange:['#D9822B','#fff'],purple:['#5B3A7A','#fff']};
+const teeHue=n=>TEE_HUE[String(n||'').toLowerCase().split(/[^a-z]/)[0]]||['#E9E4D6','#14222B'];
 /* one team's result on one hole: {gross, net, par, pts, by, bys, fmt}; by/bys = the ball(s) that counted */
 function teamHole(pub,c,t,h,scores){
   const fmt=holeFormat(pub,h), F=FORMATS[fmt]||FORMATS.stroke, hcpOf=p=>(c.hcp[p.set||'M']||c.hcp.M)[h-1], parOf=p=>(c.par[p.set||'M']||c.par.M)[h-1];
@@ -5853,10 +5876,11 @@ const hcpOf=(ev,p,grp)=>playerHcp(ev,{course:courseFor(ev,p,grp)},p);
 function publicEvent(ev){
   const courses={}; const tt=db.tournaments.find(x=>x.id===ev.tournamentId); const ftm=new Map(tt?tt.field.map(p=>[p.memberId,'T'+(p.team||0)]):[]);
   for(const g of ev.groups){ if(!courses[g.course]){ const c=courseById(g.course); if(c) courses[g.course]=Object.assign({name:c.name,par:c.par,hcp:c.hcp,tees:Object.fromEntries(c.tees.map(t=>[t.name,t.yards||null]))},c.geo?{geo:c.geo}:{}); } }
-  return {slug:ev.slug,name:ev.name,date:ev.date,status:ev.status,club:(CLUB&&CLUB.name)||CLUB_META.name,org:ORG_ID,courses,
+  return Object.assign({slug:ev.slug,name:ev.name,date:ev.date,status:ev.status,club:(CLUB&&CLUB.name)||CLUB_META.name,org:ORG_ID,courses,
     groups:ev.groups.map(g=>({id:g.id,label:g.label||'',course:g.course,startHole:+g.startHole||1,teeTime:g.teeTime||'',players:g.players.map(p=>{ const h=playerHcp(ev,g,p); return {id:p.id,name:p.name,tee:p.tee||ev.defaultTee||'White',set:p.set||'M',ch:h.ch,ph:h.ph,flight:ev.flights&&(ev.flights.names||[]).length>1?p.flight||'':'',team:evTeam(ev)?(p.team||ftm.get(p.memberId)||''):''}; })})),
     format:ev.format||'stroke',front:ev.front,back:ev.back,teamSize:ev.teamSize||(isTeamEvent(ev)||ev.format==='match'&&ev.teamSize>=2?2:1),count:ev.count||1,countPattern:ev.countPattern||'',quotaBase:ev.quotaBase||36,cap:ev.cap||'',matchScoring:ev.matchScoring||'holes',matchForm:ev.matchForm||'',matchBy:ev.matchBy||'holes',all918:!!ev.all918,noPar3:!!ev.noPar3,points:ev.points||{},game:ev.game||'',allow:Object.assign({},ev.allow||{}),scoring:ev.scoring||'gross',flights:ev.flights&&(ev.flights.names||[]).length>1?ev.flights.names:[],
-    comps:ev.gameId&&typeof gameComps==='function'?gameComps(ev):[],game:ev.gameId&&typeof gameInfo==='function'?gameInfo(ev):null};
+    comps:ev.gameId&&typeof gameComps==='function'?gameComps(ev):[],game:ev.gameId&&typeof gameInfo==='function'?gameInfo(ev):null},
+    tt&&tt.teeMix&&tt.teeMix.track&&Array.isArray(tt.teeMix.tees)&&tt.teeMix.tees.length?{teeMix:{per:tt.teeMix.per==='round'?'round':'nine',tees:tt.teeMix.tees.map(x=>({name:x.name,n:+x.n||0})),track:true}}:{});   // the tee box challenge, only when the scoring page tracks it (tee-box-setup.sql)
 }
 
 /* ---------- publishing + scores ---------- */
@@ -5907,8 +5931,16 @@ async function fetchScores(ev){
   const {data,error}=await selectAll(sb.from('golf_scores').select('player_id,hole,strokes').eq('event_id',ev.id));
   if(error) return false;
   const m={}; for(const r of data||[]) (m[r.player_id]=m[r.player_id]||{})[r.hole]=r.strokes;
-  const changed=JSON.stringify(m)!==JSON.stringify(golfScores[ev.id]||null); golfScores[ev.id]=m; return changed;
+  const changed=JSON.stringify(m)!==JSON.stringify(golfScores[ev.id]||null); golfScores[ev.id]=m; const tch=await fetchTees(ev); return changed||tch;
 }
+/* the tee boxes the teams marked on their phones (golf_events.tee_picks, tee-box-setup.sql) — read with the scores, shown on the hub's scorecard */
+const golfTees={};
+const teeTrackEv=ev=>{ const t=evTourney(ev); return !!(t&&teeMixOf(t)&&t.teeMix.track); };
+async function fetchTees(ev){ if(!teeTrackEv(ev)) return false; let m=null;
+  try{ if(KEYMODE){ const r=await sb.rpc('golf_event',Object.assign({p_slug:ev.slug.toLowerCase()},typeof TENANT!=='undefined'&&TENANT?{p_tenant:TENANT}:{})); m=r&&r.data&&r.data.teePicks; }
+    else { const r=await sb.from('golf_events').select('tee_picks').eq('id',ev.id).maybeSingle(); m=r&&r.data&&r.data.tee_picks; } }catch(_){}
+  if(!m||typeof m!=='object') return false; const ch=JSON.stringify(m)!==JSON.stringify(golfTees[ev.id]||null); golfTees[ev.id]=m; return ch; }
+function clearTees(ev){ delete golfTees[ev.id]; if(!CLOUD||!sessionOK||KEYMODE) return; sb.from('golf_events').update({tee_picks:{}}).eq('id',ev.id).then(()=>{},()=>{}); }
 async function loadScores(ev){
   if(!CLOUD||!sessionOK) return;
   await fetchScores(ev);
@@ -6533,7 +6565,7 @@ function doResetSetup(t,ev,o){
     evs.forEach(e=>{ evPlayers(e).forEach(x=>dropPlayerScores(e,x.p.id)); e.groups=[]; e.pool=[]; e.flights={count:0,names:[]}; delete e.draw; delete e.teamsBuilt; });
     if(t){ t.field=t.field.filter(f=>f.tbd); delete t.flights; delete t.teamsBuilt; (t.sponsors||[]).forEach(sp=>{ if(typeof sponsorTeamSync==='function') sponsorTeamSync(t,sp); }); }
     o={players:true}; }
-  if(o.scores) evs.forEach(e=>evPlayers(e).forEach(x=>dropPlayerScores(e,x.p.id)));
+  if(o.scores) evs.forEach(e=>{ evPlayers(e).forEach(x=>dropPlayerScores(e,x.p.id)); clearTees(e); });
   if(o.groups) evs.forEach(e=>{ e.pool=evPlayers(e).map(x=>x.p); e.groups=[]; if(e.flights) delete e.flights.holes; });
   if(o.flights){ if(t) delete t.flights; evs.forEach(e=>{ e.flights={count:0,names:[]}; evPlayers(e).forEach(x=>{ x.p.flight=''; }); }); }
   if(o.teams){
@@ -6912,8 +6944,8 @@ function buildGroupsFromField(ev){
 function viewCard(ev,grp,highlight){
   const pub=publicEvent(ev), pg=pub.groups.find(x=>x.id===grp.id);
   openDrawer({kicker:ev.name+' · Group '+grp.code,title:'Scorecard',wide:'x',saveLabel:'Correct scores',
-    body:scorecardHTML(pub,pg,scoresFor(ev),{highlight})+`<div class="actions" style="justify-content:flex-end"><button class="btn sm" type="button" id="vcPrint">Print</button></div>`,
-    wire:r=>{ r.querySelector('#vcPrint').onclick=()=>{ const html=(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(ev.name)} · ${esc(grp.code)}</title><style>${WC_CSS} body{margin:24px} .wc th:first-child,.wc td:first-child{position:static} @page{size:landscape;margin:12mm}</style></head><body>${scorecardHTML(pub,pg,scoresFor(ev),{})}<script>setTimeout(()=>print(),400)<\/script></body></html>`); const w=window.open(URL.createObjectURL(new Blob([html],{type:'text/html'})),'_blank'); if(!w) toast('Allow pop-ups to print'); }; },
+    body:scorecardHTML(pub,pg,scoresFor(ev),{highlight,teePicks:golfTees[ev.id]})+`<div class="actions" style="justify-content:flex-end"><button class="btn sm" type="button" id="vcPrint">Print</button></div>`,
+    wire:r=>{ r.querySelector('#vcPrint').onclick=()=>{ const html=(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(ev.name)} · ${esc(grp.code)}</title><style>${WC_CSS} body{margin:24px} .wc th:first-child,.wc td:first-child{position:static} @page{size:landscape;margin:12mm}</style></head><body>${scorecardHTML(pub,pg,scoresFor(ev),{teePicks:golfTees[ev.id]})}<script>setTimeout(()=>print(),400)<\/script></body></html>`); const w=window.open(URL.createObjectURL(new Blob([html],{type:'text/html'})),'_blank'); if(!w) toast('Allow pop-ups to print'); }; },
     save:()=>{ setTimeout(()=>scoreSheet(ev,grp),0); }});
 }
 
@@ -13915,7 +13947,7 @@ if(tourWanted()) setInterval(tourAuto,500);
    page counts, and a reload is tried once per build — if the page that comes back is still the old one, the CDN
    hasn't caught up; wait a while before trying that build again. */
 (function(){
-  const ME='20261209234329', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
+  const ME='20261209235755', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
   const typing=()=>{ const a=document.activeElement; return a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value&&a.type!=='search'; };
   const safe=()=>!typing()&&(typeof window.__canReload!=='function'||window.__canReload());
   const tried=()=>{ try{ const [b,t]=(sessionStorage.getItem(KEY)||'').split('|'); return b?{build:b,at:+t||0}:null; }catch(_){ return null; } };

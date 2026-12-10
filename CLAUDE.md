@@ -171,6 +171,7 @@ python3 tests/test_packages.py # the four packages and their sub-modules against
 python3 tests/test_allowance.py # spending allowances on a family account against the fake: acctPost's rules, the hub register, the editor and the Family card, a court fee outside the allowance, the holder's / child's / spouse's portals, the hub reading the portal's change, a station check and member_book refused past it
 python3 tests/test_rules.py    # the tee handicaps are figured from (Field step, event details, Tournament details → every player), the tee box challenge, scorecards with every tee's yardages, the rules sheet and the pairings sheet (PDF), the e-mail to the field against the fake
 python3 tests/test_teams.py    # the event builder: Field → Flights → Teams → Groups on a tournament round (one flight, the A-B-C-D snake, by hand, groups one team each, the hole-assignment board dragged with the mouse, the holes a shotgun uses, two flights) and on a Golf event of its own; stroke play has no Teams step
+python3 tests/test_teebox.py   # tee boxes played on the scoring page against the fake: the switch in Tournament details, no score before the tee box, a box used up struck out and refused by the server (a stale phone, another group's ID), the back nine fresh, a pick changed, the Tee box row on the phone's and the hub's scorecard, off, Reset setup → Scores
 git add -A && git commit && git push origin main  # Render deploys main to app.wcccmga.org
 ```
 Tests need `pip install playwright && playwright install chromium` and `cd tests && npm i xlsx@0.18.5`.
@@ -711,6 +712,7 @@ the app (`docs/tenancy.md`): `flagstickhub.com` and `www` point at wherever this
 | `mga_hub` (tenant, id, data jsonb) | one row per organization per tenant: `club`, `mga`, `lga`, `smga`, `<group id>`. The rows `main` (the old MGA Hub's) and `sync:mga` are history, no code reads them. `hub-setup.sql`, `hub-fix-permissions.sql` |
 | `calcutta_share` (tid, token, name, doc, version) + RPC `calcutta_get(p_token)`, `calcutta_put(p_token,p_doc,p_version)` | token links for people without the board login: the **cashier** page (tid = tournament id) and the **registration/check-in** page (tid = tournament id + `:checkin`). `calcutta_put` is version-checked (conflict → retry). `calcutta-setup.sql` |
 | `golf_events` (+ `wrap`), `golf_scores` + RPC `golf_event`, `golf_join`, `golf_submit`, `golf_wrap`, `hub_key_wrap` | public live scoring (`golf-setup.sql`) and the Finish tab's wrap-up (`wrap-setup.sql`). `public.org` names the owning organization. |
+| `golf_events.tee_picks` + RPC `golf_tee(event, code, unit, hole, tee)`; `golf_event` returns `teePicks` | the tee box a team played on each hole, capped by the tournament's tee box challenge (`tee-box-setup.sql`). |
 | `golf_side` (event_id, group_id, tenant, data, v, by) + RPC `golf_side_get(event, code)`, `golf_side_put(event, code, data, rev)` | a group's own side game on the scoring page (`side-setup.sql`): the cart's wolf, CAS on `v`, the hub reads it. |
 | `signup_share` (tid, tenant, org, token, status, doc), `signup_entries` (id, tenant, org, tid, players, need, answers, note, at) + RPC `signup_get(p_token)`, `signup_submit(p_token,p_players,p_need,p_answers,p_note)`, `hub_key_signup`, `hub_key_signup_entries` | player registration (`signup-setup.sql`): the share row is what the page shows (names only); an entry is a team the hub takes into the field and clears. |
 | `member_reg` (tenant, org, status, doc), `member_reg_entries` (id, tenant, org, person_id, data, status, note, at, decided_*) + RPC `mreg_get(tenant, org)`, `mreg_unlock(tenant, org, person, proof)`, `mreg_submit(tenant, org, person, proof, data)`, `mreg_approve(id)` | new member registration (`member-reg-setup.sql`): the page's copy (the roster as names only), the registrations waiting for the board; the proof (e-mail or mobile on file) is checked in SQL, and approval writes the directory in SQL because a board login may not change records itself. |
@@ -977,7 +979,26 @@ flight positions (lots matched by member id or name). **Results sheet (PDF)** = 
   carries the attachment on any sender and its own top block (`fieldMailHTML(t, ev, member)`: *Your start* — course · hole · shotgun time, the team and partners, the group's
   live-scoring ID), then the format, the challenge, the rules and every group's hole; the button opens that group's scoring page. Logged as a notice (`ntSaveRow`, audience
   "<tournament> — the field") so it shows on the Communications hub; **no per-recipient delivery tracking** (that rides the broadcast action). Not built: a text-message version,
-  a "tee played" row on the card for checking the challenge, the challenge on the phones' scoring page or the registration page, a rules image for BAND.
+  a "tee played" row on the printed card, the challenge on the registration page, a rules image for BAND.
+- **Tee boxes played, marked on the scoring page** (the owner, Dec 9, 2026, on the same challenge: "on live scoring i would like to make it where they have to tell us what box they
+  played and keep them from picking a box more times than what is allowed… make that also a toggle for similar events"). `tee-box-setup.sql` (applied), `tests/test_teebox.py`.
+  **The switch**: Tournament details → *Tee boxes on live scoring* (`#eMixTrack`, under the challenge) → `t.teeMix.track`; on for a challenge typed for the first time, a challenge from
+  before the switch stays off until someone turns it on. `publicEvent` publishes `teeMix {per, tees, track:true}` ONLY while it is on (a change republishes every round at once), so the
+  phones, the function and the scorecard all key off the published copy. **Storage**: `golf_events.tee_picks = {unit:{hole:tee}}` — never inside `public`, which the hub rewrites on every
+  publish; unit = the team's key (`teamKey`: `T5`, or `solo:<player id>` for a player on their own); `golf_event()` returns it as `teePicks`. **`golf_tee(event, code, unit, hole, tee)`**
+  (security definer, row lock) is the one writer: a valid group ID, scoring open, the event tracks, the unit plays in THAT group, the tee is in the challenge, and the tee is not already
+  on `n` other holes of the same nine (1–9 / 10–18; the whole round when `per` is 'round') — else "No Gold tee boxes left on the front nine"; a null tee clears the hole. golfcore:
+  `teeTrackOn(pub)`, `teeLeft(mix, mine, h)` (each tee: left, the holes that used it, picked), `teePickOf`, `teeAbbr`, `teeHue`. **The phone** (score_src.html): a *Tee box played* block
+  (`#tbx`, `.tbx-*`) between the hole header and the scores, one row of boxes per team — the tee's colour, its yardage on this hole, "2 of 3 left" / "This hole" / struck out "Used on 2, 3, 4".
+  **A hole takes no score until its box is picked**: − / + and All par are disabled (`.pl.lock`), Save & next stays on the hole and shakes the block (`teeWarn`), the arrows and the
+  strip still browse; the header reads the picked tee's yardage; the strip counts a hole done only with its box. A pick is changed by tapping another box (that frees the first).
+  Picks queue like scores (`tq`, localStorage `mga_teeq_<slug>`, `setTee` / `flushTees`, retried every 15 s and on coming back online; `teePicks()` = the server's with this phone's
+  pending on top); the server has the last word — a refusal (a second phone in the cart got there first) takes the pick off and the hole says why (`teeNote`). The Card tab lists scored
+  holes with no box (`#teeMiss`). **Scorecards** (`scorecardHTML`, `opt.teePicks || pub.teePicks`): a *Tee box* row under each team (`tr.wc-tb`, a coloured letter per hole, the count per
+  nine) and the challenge in the key — the phone's card, GameCast and the hub's scorecard drawer (`golfTees[ev.id]`, read by `fetchTees` with every `fetchScores`). Reset setup → Scores
+  clears them (`clearTees`). **Found on the way**: a team re-joining a scramble round always landed on hole 1 (`join` counted every player's score on holes where only the team's first
+  player carries one). Not built: correcting a pick from the hub (a group's phone does it while scoring is open), a board or report of who has not met the challenge, the challenge
+  for a Golf event that is not a tournament round.
 
 ### Calcutta (`calccore.js`, `calcutta.js`, `payouts.js`)
 Sub-tabs: Lots · Bidders · Buyers & shares · Money · Results · Payouts · Setup.

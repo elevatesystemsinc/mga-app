@@ -144,10 +144,11 @@ const hcpOf=(ev,p,grp)=>playerHcp(ev,{course:courseFor(ev,p,grp)},p);
 function publicEvent(ev){
   const courses={}; const tt=db.tournaments.find(x=>x.id===ev.tournamentId); const ftm=new Map(tt?tt.field.map(p=>[p.memberId,'T'+(p.team||0)]):[]);
   for(const g of ev.groups){ if(!courses[g.course]){ const c=courseById(g.course); if(c) courses[g.course]=Object.assign({name:c.name,par:c.par,hcp:c.hcp,tees:Object.fromEntries(c.tees.map(t=>[t.name,t.yards||null]))},c.geo?{geo:c.geo}:{}); } }
-  return {slug:ev.slug,name:ev.name,date:ev.date,status:ev.status,club:(CLUB&&CLUB.name)||CLUB_META.name,org:ORG_ID,courses,
+  return Object.assign({slug:ev.slug,name:ev.name,date:ev.date,status:ev.status,club:(CLUB&&CLUB.name)||CLUB_META.name,org:ORG_ID,courses,
     groups:ev.groups.map(g=>({id:g.id,label:g.label||'',course:g.course,startHole:+g.startHole||1,teeTime:g.teeTime||'',players:g.players.map(p=>{ const h=playerHcp(ev,g,p); return {id:p.id,name:p.name,tee:p.tee||ev.defaultTee||'White',set:p.set||'M',ch:h.ch,ph:h.ph,flight:ev.flights&&(ev.flights.names||[]).length>1?p.flight||'':'',team:evTeam(ev)?(p.team||ftm.get(p.memberId)||''):''}; })})),
     format:ev.format||'stroke',front:ev.front,back:ev.back,teamSize:ev.teamSize||(isTeamEvent(ev)||ev.format==='match'&&ev.teamSize>=2?2:1),count:ev.count||1,countPattern:ev.countPattern||'',quotaBase:ev.quotaBase||36,cap:ev.cap||'',matchScoring:ev.matchScoring||'holes',matchForm:ev.matchForm||'',matchBy:ev.matchBy||'holes',all918:!!ev.all918,noPar3:!!ev.noPar3,points:ev.points||{},game:ev.game||'',allow:Object.assign({},ev.allow||{}),scoring:ev.scoring||'gross',flights:ev.flights&&(ev.flights.names||[]).length>1?ev.flights.names:[],
-    comps:ev.gameId&&typeof gameComps==='function'?gameComps(ev):[],game:ev.gameId&&typeof gameInfo==='function'?gameInfo(ev):null};
+    comps:ev.gameId&&typeof gameComps==='function'?gameComps(ev):[],game:ev.gameId&&typeof gameInfo==='function'?gameInfo(ev):null},
+    tt&&tt.teeMix&&tt.teeMix.track&&Array.isArray(tt.teeMix.tees)&&tt.teeMix.tees.length?{teeMix:{per:tt.teeMix.per==='round'?'round':'nine',tees:tt.teeMix.tees.map(x=>({name:x.name,n:+x.n||0})),track:true}}:{});   // the tee box challenge, only when the scoring page tracks it (tee-box-setup.sql)
 }
 
 /* ---------- publishing + scores ---------- */
@@ -198,8 +199,16 @@ async function fetchScores(ev){
   const {data,error}=await selectAll(sb.from('golf_scores').select('player_id,hole,strokes').eq('event_id',ev.id));
   if(error) return false;
   const m={}; for(const r of data||[]) (m[r.player_id]=m[r.player_id]||{})[r.hole]=r.strokes;
-  const changed=JSON.stringify(m)!==JSON.stringify(golfScores[ev.id]||null); golfScores[ev.id]=m; return changed;
+  const changed=JSON.stringify(m)!==JSON.stringify(golfScores[ev.id]||null); golfScores[ev.id]=m; const tch=await fetchTees(ev); return changed||tch;
 }
+/* the tee boxes the teams marked on their phones (golf_events.tee_picks, tee-box-setup.sql) — read with the scores, shown on the hub's scorecard */
+const golfTees={};
+const teeTrackEv=ev=>{ const t=evTourney(ev); return !!(t&&teeMixOf(t)&&t.teeMix.track); };
+async function fetchTees(ev){ if(!teeTrackEv(ev)) return false; let m=null;
+  try{ if(KEYMODE){ const r=await sb.rpc('golf_event',Object.assign({p_slug:ev.slug.toLowerCase()},typeof TENANT!=='undefined'&&TENANT?{p_tenant:TENANT}:{})); m=r&&r.data&&r.data.teePicks; }
+    else { const r=await sb.from('golf_events').select('tee_picks').eq('id',ev.id).maybeSingle(); m=r&&r.data&&r.data.tee_picks; } }catch(_){}
+  if(!m||typeof m!=='object') return false; const ch=JSON.stringify(m)!==JSON.stringify(golfTees[ev.id]||null); golfTees[ev.id]=m; return ch; }
+function clearTees(ev){ delete golfTees[ev.id]; if(!CLOUD||!sessionOK||KEYMODE) return; sb.from('golf_events').update({tee_picks:{}}).eq('id',ev.id).then(()=>{},()=>{}); }
 async function loadScores(ev){
   if(!CLOUD||!sessionOK) return;
   await fetchScores(ev);
@@ -824,7 +833,7 @@ function doResetSetup(t,ev,o){
     evs.forEach(e=>{ evPlayers(e).forEach(x=>dropPlayerScores(e,x.p.id)); e.groups=[]; e.pool=[]; e.flights={count:0,names:[]}; delete e.draw; delete e.teamsBuilt; });
     if(t){ t.field=t.field.filter(f=>f.tbd); delete t.flights; delete t.teamsBuilt; (t.sponsors||[]).forEach(sp=>{ if(typeof sponsorTeamSync==='function') sponsorTeamSync(t,sp); }); }
     o={players:true}; }
-  if(o.scores) evs.forEach(e=>evPlayers(e).forEach(x=>dropPlayerScores(e,x.p.id)));
+  if(o.scores) evs.forEach(e=>{ evPlayers(e).forEach(x=>dropPlayerScores(e,x.p.id)); clearTees(e); });
   if(o.groups) evs.forEach(e=>{ e.pool=evPlayers(e).map(x=>x.p); e.groups=[]; if(e.flights) delete e.flights.holes; });
   if(o.flights){ if(t) delete t.flights; evs.forEach(e=>{ e.flights={count:0,names:[]}; evPlayers(e).forEach(x=>{ x.p.flight=''; }); }); }
   if(o.teams){
@@ -1203,8 +1212,8 @@ function buildGroupsFromField(ev){
 function viewCard(ev,grp,highlight){
   const pub=publicEvent(ev), pg=pub.groups.find(x=>x.id===grp.id);
   openDrawer({kicker:ev.name+' · Group '+grp.code,title:'Scorecard',wide:'x',saveLabel:'Correct scores',
-    body:scorecardHTML(pub,pg,scoresFor(ev),{highlight})+`<div class="actions" style="justify-content:flex-end"><button class="btn sm" type="button" id="vcPrint">Print</button></div>`,
-    wire:r=>{ r.querySelector('#vcPrint').onclick=()=>{ const html=(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(ev.name)} · ${esc(grp.code)}</title><style>${WC_CSS} body{margin:24px} .wc th:first-child,.wc td:first-child{position:static} @page{size:landscape;margin:12mm}</style></head><body>${scorecardHTML(pub,pg,scoresFor(ev),{})}<script>setTimeout(()=>print(),400)<\/script></body></html>`); const w=window.open(URL.createObjectURL(new Blob([html],{type:'text/html'})),'_blank'); if(!w) toast('Allow pop-ups to print'); }; },
+    body:scorecardHTML(pub,pg,scoresFor(ev),{highlight,teePicks:golfTees[ev.id]})+`<div class="actions" style="justify-content:flex-end"><button class="btn sm" type="button" id="vcPrint">Print</button></div>`,
+    wire:r=>{ r.querySelector('#vcPrint').onclick=()=>{ const html=(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(ev.name)} · ${esc(grp.code)}</title><style>${WC_CSS} body{margin:24px} .wc th:first-child,.wc td:first-child{position:static} @page{size:landscape;margin:12mm}</style></head><body>${scorecardHTML(pub,pg,scoresFor(ev),{teePicks:golfTees[ev.id]})}<script>setTimeout(()=>print(),400)<\/script></body></html>`); const w=window.open(URL.createObjectURL(new Blob([html],{type:'text/html'})),'_blank'); if(!w) toast('Allow pop-ups to print'); }; },
     save:()=>{ setTimeout(()=>scoreSheet(ev,grp),0); }});
 }
 
