@@ -66,6 +66,7 @@ function whenText(date: unknown, time: unknown) {
   const t = /^(\d{1,2}):(\d{2})$/.exec(String(time || "")); if (t && +t[1] < 24 && +t[2] < 60) { const h = +t[1]; out += " at " + ((h % 12) || 12) + ":" + t[2] + (h < 12 ? " AM" : " PM"); }
   return out;
 }
+const PROFILE_FIELDS = ["BusinessStreetAddress", "BusinessStreetAddress2", "BusinessCity", "BusinessStateProvinceRegion", "BusinessPostalCode", "BusinessCountry", "BusinessContactFirstName", "BusinessContactLastName", "BusinessContactEmail", "BusinessContactPhone"];
 const STATUS_MAP: Record<string, string> = { TWILIO_APPROVED: "verified", TWILIO_REJECTED: "rejected", PENDING_REVIEW: "pending", IN_REVIEW: "pending", TWILIO_PENDING: "pending" };
 
 Deno.serve(async (req) => {
@@ -182,7 +183,19 @@ Deno.serve(async (req) => {
       if (prev && prev.sid && !edit && String(prev.status) !== "TWILIO_APPROVED") return json({ error: "Twilio is still reviewing the last submission (" + String(prev.status || "pending").toLowerCase().replace(/_/g, " ") + ") — it can be changed once they answer" });
       let out: any;
       try {
-        if (edit) { const ef: Record<string, string | string[]> = { ...form, EditReason: String(f.edit_reason || "Resubmitted with the corrections Twilio asked for.").slice(0, 500) }; delete ef.TollfreePhoneNumberSid; out = await twilio(c, "https://messaging.twilio.com/v1/Tollfree/Verifications/" + prev.sid, ef); }
+        if (edit) {
+          // Twilio: EditReason is 100 characters at most; and once the customer profile is approved its fields (address, contact) may not be
+          // sent again — they are left out, and whatever else Twilio names as a profile field is dropped and the edit sent once more
+          const ef: Record<string, string | string[]> = { ...form, EditReason: String(f.edit_reason || "Resubmitted with the corrections Twilio asked for.").slice(0, 100) }; delete ef.TollfreePhoneNumberSid;
+          if (prev.customer_profile_sid) PROFILE_FIELDS.forEach((k) => delete ef[k]);
+          const target = "https://messaging.twilio.com/v1/Tollfree/Verifications/" + prev.sid;
+          try { out = await twilio(c, target, ef); }
+          catch (e) {
+            const m = /Customer profile fields:\s*([a-z0-9_,\s]+)/i.exec(String((e as Error).message || e)); if (!m) throw e;
+            m[1].split(",").map((k) => k.trim()).filter(Boolean).forEach((k) => delete ef[k.split("_").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join("")]);
+            out = await twilio(c, target, ef);
+          }
+        }
         else out = await twilio(c, "https://messaging.twilio.com/v1/Tollfree/Verifications", form);
       } catch (e) { return json({ error: String((e as Error).message || e) + (edit ? " — Twilio would not take the edit of " + prev.sid : "") }); }
       const status = STATUS_MAP[String(out.status || "")] || "pending";

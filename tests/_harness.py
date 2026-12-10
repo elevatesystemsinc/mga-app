@@ -1021,7 +1021,9 @@ class FakeDB:
             if not f.get('business_name') or not f.get('sample'): return er('Twilio: BusinessName and ProductionMessageSample are required')
             prev=((n.get('verification') or {}).get('twilio') or {}).get('status') if n.get('verification_sid') else None
             if prev in ('PENDING_REVIEW','IN_REVIEW'): return er('Twilio is still reviewing the last submission ('+prev.lower().replace('_',' ')+') — it can be changed once they answer')
-            edit=prev=='TWILIO_REJECTED'; self.tfv_calls=getattr(self,'tfv_calls',[])+[{'edit':edit,'sid':n.get('verification_sid') if edit else None,'form':f}]
+            edit=prev=='TWILIO_REJECTED'
+            if edit and len(str(f.get('edit_reason') or ''))>100: return er('Invalid edit_reason: must be at most 100 characters (error 400) — Twilio would not take the edit of '+str(n.get('verification_sid')))
+            prof=('street','city','state','zip','contact_first','contact_last','contact_email','contact_phone'); self.tfv_calls=getattr(self,'tfv_calls',[])+[{'edit':edit,'sid':n.get('verification_sid') if edit else None,'form':f,'sent':{k:v for k,v in f.items() if not (edit and k in prof)}}]   # an edit never carries the approved profile's fields
             n.update({'status':'pending','verification_sid':'HH'+n['sid'],'verification':{'submitted':f,'at':now,'edited':edit,'twilio':{'sid':'HH'+n['sid'],'status':'PENDING_REVIEW','rejection_reason':None}},'updated_at':now}); return ok({'ok':True,'number':n})
         if act=='status':
             if not (self.admin or (tn and staff)): return er('Not allowed')
