@@ -323,6 +323,50 @@ function pairingList(ev){ const rows=ev.groups.filter(g=>g.players.length).map(g
    Band… when I select download rule sheet, it should ask me if I want a PDF or an image"). sheetAsk(btn,t,opt) is what every Rules sheet / Pairings sheet
    button calls: a two-line menu under the button — PDF, or Image. rulesSheetImage renders the very same document page by page (pdf.js, scale 3, the empty
    foot cut off) and hands the PNGs over through deliverImages: a download on a desktop, the share sheet on a phone. */
+/* Cart signs (the owner, Dec 10, 2026: "a button for cart signs… half of an 8.5x11 sheet cut in half portrait orientation… 8.5x5.5"; then "an option to check the boxes
+   in the group builder that that group needs a cart sign and the cart sign should show hole assignments, tees, and two of the groups players"): a letter page, upright,
+   two signs to a page with a cut line across the middle — each sign 8.5 × 5.5 in. Only the groups ticked in the Groups list (`g.cartSign`) get signs; one sign per cart —
+   two players of a team, in the order of the pairings sheet. On it: the band, the two names large, where they start (hole, or tee time), and the tees (the tee box
+   challenge when the tournament has one, else the tee the two play). Names only — no index, no handicap. */
+function cartSigns(ev){ const out=[]; pairingList(ev).filter(x=>x.g.cartSign).forEach(x=>{
+    x.teams.forEach(t=>{ const n=Math.ceil(t.players.length/2); for(let i=0;i<t.players.length;i+=2){ const ps=t.players.slice(i,i+2);
+      out.push({names:ps.map(p=>p.name),tees:[...new Set(ps.map(p=>p.tee||ev.defaultTee||'').filter(Boolean))],team:t.no||'',cart:n>1?`Cart ${i/2+1} of ${n}`:'',where:x.where,time:x.time,hole:x.hole,course:x.course,multi:x.multi,sg:x.sg,g:x.g}); } }); });
+  return out; }
+async function cartSignsPDF(ev,opt){ opt=opt||{}; const signs=cartSigns(ev); if(!signs.length){ toast(ev.groups.length?'Tick the groups that need a cart sign first — the Cart sign column of the Groups list':'Build groups first'); return; }
+  try{ await loadJsPDF(); }catch(e){ toast(e.message); return; }
+  const crest=await crestPNG().catch(()=>null), doc=new window.jspdf.jsPDF({unit:'pt',format:'letter'});
+  [['ps400','PS-400.ttf','PublicSans','normal'],['ps700','PS-700.ttf','PublicSans','bold'],['ps800','PS-800.ttf','PublicSansXB','normal'],['cg700','CG-700.ttf','Cormorant','bold']].forEach(([k,f,fam,st])=>{ doc.addFileToVFS(f,PDF_FONTS[k]); doc.addFont(f,fam,st); });
+  const NAVY=[15,42,56],GOLD=[199,161,58],GOLDL=[216,183,95],GOLDDK=[126,95,26],IVORY=[251,250,245],INK=[20,34,43],MUTED=[86,98,106],WHITE=[255,255,255];
+  const W=612,SH=396,L=30,R2=582, font=(f,st,z,col)=>{ doc.setFont(f,st); doc.setFontSize(z); doc.setTextColor(...col); };
+  const fit=(txt,f,st,max,from,to)=>{ let z=from; doc.setFont(f,st); for(;z>to;z-=1){ doc.setFontSize(z); if(doc.getTextWidth(txt)<=max) break; } return z; };
+  const t=evTourney(ev), mix=t?teeMixOf(t):null, title=t?t.name:ev.name, org=typeof orgName==='function'?orgName():(db.name||''), d0=parseD(ev.date||(t&&t.startDate)), when=d0?d0.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'}):'';
+  const sign=(s,oy)=>{ const bandY=oy+26, bandH=70;
+    doc.setFillColor(...GOLD); doc.roundedRect(L,bandY,R2-L,bandH+4,8,8,'F'); doc.setFillColor(...NAVY); doc.roundedRect(L,bandY,R2-L,bandH,8,8,'F'); doc.rect(L,bandY+bandH-12,R2-L,8,'F');
+    const cw=drawCrest(doc,crest,L+16,bandY+11,48), TX=L+16+(cw||40)+14, maxT=R2-16-TX;
+    font('PublicSansXB','normal',6.8,GOLDL); doc.text(`${String(org||'').toUpperCase()}${CLUB&&CLUB.name&&CLUB.name!==org?' · '+CLUB.name.toUpperCase():''}`,TX,bandY+22,{charSpace:1.2});
+    font('Cormorant','bold',fit(title,'Cormorant','bold',maxT,25,14),WHITE); doc.text(title,TX,bandY+45);
+    font('PublicSans','normal',9,GOLDL); doc.text([when,s.course].filter(Boolean).join('  ·  '),TX,bandY+60);
+    // where they start: the box on the right
+    const bx=R2-168, by=oy+116, bw=168, bh=176, tee=!!s.time, big=tee?fmtTime(s.time).replace(/\s?[AP]M$/,''):s.where.replace(/^Hole\s*/,'');
+    doc.setFillColor(...IVORY); doc.setDrawColor(...GOLD); doc.setLineWidth(1.4); doc.roundedRect(bx,by,bw,bh,10,10,'FD');
+    font('PublicSansXB','normal',8,GOLDDK); doc.text(tee?'TEE TIME':'STARTING HOLE',bx+bw/2,by+26,{align:'center',charSpace:1.4});
+    font('Cormorant','bold',fit(big,'Cormorant','bold',bw-28,tee?70:104,40),NAVY); doc.text(big,bx+bw/2,by+(tee?106:116),{align:'center'});
+    font('PublicSans','bold',10.5,INK); doc.text(tee?(fmtTime(s.time).match(/[AP]M$/)||[''])[0]+(s.hole!==1?' · hole '+s.hole:''):(s.sg?'Shotgun · '+fmtTime(s.sg):'Shotgun start'),bx+bw/2,by+bh-34,{align:'center'});
+    if(s.course){ font('PublicSans','normal',9,MUTED); doc.text(s.course,bx+bw/2,by+bh-18,{align:'center'}); }
+    // the two names
+    const nx=L+8, nw=bx-22-nx, n=s.names.length, z=Math.min(...s.names.map(x=>fit(x,'Cormorant','bold',nw,52,18))), gap=z*1.34, blockH=gap*(n-1), mid=by+bh/2+10;
+    const lab=[s.team?'TEAM '+s.team:'',s.cart.toUpperCase()].filter(Boolean).join('   ·   ');
+    let y=mid-blockH/2+z*0.32; if(lab){ font('PublicSansXB','normal',8.5,GOLDDK); doc.text(lab,nx,Math.max(by+12,y-z*0.9-8),{charSpace:1.4}); }
+    s.names.forEach(x=>{ font('Cormorant','bold',z,NAVY); doc.text(x,nx,y); y+=gap; });
+    // the tees
+    const fy=oy+SH-72; doc.setDrawColor(...GOLD); doc.setLineWidth(0.8); doc.line(L,fy,R2,fy);
+    font('PublicSansXB','normal',7.8,GOLDDK); doc.text(mix?'TEE BOXES · '+(mix.per==='round'?'OVER THE ROUND':'ON EACH NINE'):'TEES',nx,fy+22,{charSpace:1.3});
+    const tv=mix?teeMixText(mix,'   ·   '):(s.tees.join(' · ')||'—'); font('PublicSans','bold',fit(tv,'PublicSans','bold',R2-nx-8,15,9),INK); doc.text(tv,nx,fy+41);
+    if(mix){ font('PublicSans','normal',8.4,MUTED); doc.text('Your choice of holes.',nx,fy+54); } };
+  signs.forEach((s,i)=>{ if(i&&i%2===0) doc.addPage(); sign(s,(i%2)*SH);
+    if(i%2===1||i===signs.length-1){ doc.setDrawColor(150,150,150); doc.setLineWidth(0.6); doc.setLineDashPattern([4,4],0); doc.line(0,SH,W,SH); doc.setLineDashPattern([],0); } });
+  if(opt.returnDoc) return doc;
+  doc.save(`${slugify(title)}-cart-signs.pdf`); toast(`${signs.length} cart sign${signs.length===1?'':'s'} downloaded — print upright on letter paper and cut across the middle`); }
 function sheetAsk(btn,t,opt){ opt=opt||{}; if(!t){ toast('This event is not part of a tournament'); return; }
   const what=opt.pairings&&opt.rules===false?'Pairings sheet':'Rules sheet', ev=sheetEvent(t,opt.ev);
   popMenu(btn,[{k:'pdf',t:what+' — PDF (print or e-mail)',run:()=>rulesSheetPDF(t,opt)},{k:'img',t:what+' — image (to post on BAND)',run:()=>rulesSheetImage(t,opt)}]

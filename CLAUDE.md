@@ -172,6 +172,7 @@ python3 tests/test_allowance.py # spending allowances on a family account agains
 python3 tests/test_rules.py    # the tee handicaps are figured from (Field step, event details, Tournament details → every player), the tee box challenge, scorecards with every tee's yardages, the rules sheet and the pairings sheet (PDF), the e-mail to the field against the fake
 python3 tests/test_teams.py    # the event builder: Field → Flights → Teams → Groups on a tournament round (one flight, the A-B-C-D snake, by hand, groups one team each, the hole-assignment board dragged with the mouse, the holes a shotgun uses, two flights) and on a Golf event of its own; stroke play has no Teams step
 python3 tests/test_scoringoff.py # live scoring off: a round starts off, every link (a group's own, the plain one, the leaderboard screen, GameCast) reads the one sentence, the server refuses a join and a score, the hub's switch on the Rounds tab / event page / dashboard, waiting phones open when it is turned on, off mid-round holds a phone's score, a closed round put back to off
+python3 tests/test_cartsigns.py # cart signs: the Cart sign column of the Groups list, nothing ticked, two groups → four half-letter signs on two pages (two players a cart, lowest index first, the hole, the tee, no index), tick all / clear, the download
 python3 tests/test_skins.py    # other competitions on a round: Event details → Add a competition (skins only on a scramble nine; net, a set pot), the published copy without the pot, a net stroke / a tied hole / a team only leading, the pot to the cent on the hub's card and by team, the phone's chip with no money, gross, hidden, removed; a best-ball round with a stroke play and a best ball beside it
 python3 tests/test_teebox.py   # tee boxes played on the scoring page against the fake: the switch in Tournament details, no score before the tee box, a box used up struck out and refused by the server (a stale phone, another group's ID), the back nine fresh, a pick changed, the Tee box row on the phone's and the hub's scorecard, off, Reset setup → Scores
 git add -A && git commit && git push origin main  # Render deploys main to app.wcccmga.org
@@ -1093,6 +1094,17 @@ flight positions (lots matched by member id or name). **Results sheet (PDF)** = 
   hole — the shotgun's default — so the save tests for it). A round with such a hole is not own-ball on all 18 (`evOwnBall`), so it takes skins only; `compPub` clears the list
   for a competition cut out of an event. Not built: a different handicap for those holes (they use the one-ball format's team handicap), the players view on a round with no
   one-ball format of its own, the other special holes (one club, worst drive, three cups — they change how the hole is played, not what is recorded).
+  **Cart signs** (the owner, the same day: "I need a button for cart signs. The should print on half of an 8.5x11 sheet cut in half portrat orientation. so the sheet will be
+  8.5x5.5"; then "an option to check the boxes in the group builder that that group needs a cart sign and the cart sign should show hole assignments, tees, and two of the
+  groups players"). `tests/test_cartsigns.py`. The Groups step's **List** has a **Cart sign** column — a box per group (`[data-ggcs]` → `g.cartSign`, kept on the group, never
+  published; a rebuilt group starts unticked) and a header box that ticks or clears them all (`#ggCsAll`) — and the toolbar a **Cart signs** button (`#ggCart`, "· n groups"
+  once any is ticked; with none ticked it says to tick them). rounds.js `cartSigns(ev)` = one sign per CART of every ticked group: two players of a team in the order of the
+  pairings sheet (lowest index first; a team of four is two carts, "Cart 1 of 2"), with `where` / `time` / `hole` / `sg` from `pairingList` and the tee the two play.
+  `cartSignsPDF(ev, {returnDoc})` (jsPDF, the brand fonts): an upright letter page, **two signs a page, a dashed cut line across the middle — each 8.5 × 5.5 in**: the navy
+  band (logo, organization, tournament, date · course), the two names in Cormorant (sized to fit), TEAM n · CART i OF k, the gold-ruled box at the right with **STARTING HOLE**
+  and the hole large ("7A" when two groups share it) with the shotgun time — or TEE TIME for a group on tee times —, and at the foot **TEES** (the tee the two play) or, when
+  the tournament has a tee box challenge, **TEE BOXES · ON EACH NINE — 1 Gold · 3 Red · 3 White · 2 Blue**. Names only. Not built: choosing who rides with whom, a sign per
+  group, the live-scoring ID or QR on the sign, an image version.
   **Scorecards, the same day** (the owner: "i asked you to remove the lines under attest and scorer… not remove scorer and attest. put those back just without the ______"):
   the foot of EVERY printed card reads **Scorer** and **Attest** (9px, bold, no rule) — a team card used to list its players' names and "Marker" there instead.
 
