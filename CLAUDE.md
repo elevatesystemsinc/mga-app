@@ -172,6 +172,7 @@ python3 tests/test_allowance.py # spending allowances on a family account agains
 python3 tests/test_rules.py    # the tee handicaps are figured from (Field step, event details, Tournament details → every player), the tee box challenge, scorecards with every tee's yardages, the rules sheet and the pairings sheet (PDF), the e-mail to the field against the fake
 python3 tests/test_teams.py    # the event builder: Field → Flights → Teams → Groups on a tournament round (one flight, the A-B-C-D snake, by hand, groups one team each, the hole-assignment board dragged with the mouse, the holes a shotgun uses, two flights) and on a Golf event of its own; stroke play has no Teams step
 python3 tests/test_scoringoff.py # live scoring off: a round starts off, every link (a group's own, the plain one, the leaderboard screen, GameCast) reads the one sentence, the server refuses a join and a score, the hub's switch on the Rounds tab / event page / dashboard, waiting phones open when it is turned on, off mid-round holds a phone's score, a closed round put back to off
+python3 tests/test_skins.py    # a round's secondary competition: Add skins on the event page (net, a set pot), the published copy without the pot, a net stroke / a tied hole / a team only leading, the pot to the cent on the hub's card and by team, the phone's skins chip with no money, gross, hidden, removed
 python3 tests/test_teebox.py   # tee boxes played on the scoring page against the fake: the switch in Tournament details, no score before the tee box, a box used up struck out and refused by the server (a stale phone, another group's ID), the back nine fresh, a pick changed, the Tee box row on the phone's and the hub's scorecard, off, Reset setup → Scores
 git add -A && git commit && git push origin main  # Render deploys main to app.wcccmga.org
 ```
@@ -1052,6 +1053,27 @@ flight positions (lots matched by member id or name). **Results sheet (PDF)** = 
   clears them (`clearTees`). **Found on the way**: a team re-joining a scramble round always landed on hole 1 (`join` counted every player's score on holes where only the team's first
   player carries one). Not built: correcting a pick from the hub (a group's phone does it while scoring is open), a board or report of who has not met the challenge, the challenge
   for a Golf event that is not a tournament round.
+
+- **Skins on a tournament round — the secondary competition** (the owner, Dec 10, 2026, two days before the Fall Bash: "i need to be able to add a secondary competition. This
+  tournament we are doing a team net skins. There is a set 1000 dollars in the skins pot that will be evenly devided amongst all the skins"). `tests/test_skins.py`. No SQL.
+  **On the event**: `ev.skins = {on, net, pot, live}` — the event page's **Add skins** button beside Details (`#gSkins` → `editSkins(ev)`: on / off, Net | Gross, the pot as one set
+  amount, *Show the skins on the live leaderboard*, Remove skins); never on a small group's game (its pots are the competitions) and never on a match (`evSkins(ev)` → `{net, pot,
+  live, team, name}` or null; the name is "Team net skins" / "Net skins" by the round's format). A chip in the header ("Team net skins · $1,000 pot") and on the Rounds tab's row.
+  **The units are the round's own** (teams in a team format, players otherwise) and **every one is in**. golfcore `unitSkins(pub, scores, {net})`: a hole's figure is the unit's
+  score by the round's format through `teamHole` (the scramble ball with the team handicap on a scramble nine; the counting balls, summed, on a shamble / best-ball nine — a team
+  with fewer balls in than count is not on the hole yet), the outright low takes the skin, **a tied hole is nobody's — no carry-over** — and a hole is *leading* until every unit
+  that has started has played it (a shotgun reaches the holes in every order, so most skins settle late); → `{wins [{hole, pid (team key), label "Team 6", name, members,
+  groupId, score, net, status won | lead, open}], ties, per, total, leading, waitingOn, notStarted}`. `skinsPurse(pot, wins)` splits the pot over the skins WON to the cent
+  (the odd cents to the earliest holes) → `{each, by {hole}, units {team key}}`. **The hub**: the Leaderboard tab's card under the board (`skinsCardHTML` / `wireSkinsCard`,
+  `#skCard`): every skin by hole with the score (net beside it), Won / Leading · n to play, what it is worth, then *By team* with skins and what each is paid; a row opens the
+  scorecard; the amounts move until the round is final. **The phones**: `publicEvent` publishes **`sides`** (`evSides`: `[{id:'skins', kind:'skins', unit:'round', name,
+  skins:{net}, live}]`) — **the pot is never published and no dollar figure is on the phones**; `comps` stays the small groups' (so `isGame()` and the Finish tab are untouched).
+  The scoring page's `liveComps()` = comps + sides; a tournament round opens on its own board with the chips **Leaderboard · Team net skins** (`gameBoards()`; a game still opens
+  on its first competition) and `renderUnitSkins` lists the skins by hole (team, last names, score, ✓ or ▲ leading), a tap opens the card. Not built: the skins on GameCast and on
+  the leaderboard screen (`?view=board` shows the round's board only), the skins on the rules sheet / the rules page, a printed or PDF skins sheet, an entry-fee pot (the pot is
+  the amount typed), validation or carry-overs, skins for some of the field only, any other kind of secondary competition.
+  **Scorecards, the same day** (the owner: "i asked you to remove the lines under attest and scorer… not remove scorer and attest. put those back just without the ______"):
+  the foot of EVERY printed card reads **Scorer** and **Attest** (9px, bold, no rule) — a team card used to list its players' names and "Marker" there instead.
 
 ### Calcutta (`calccore.js`, `calcutta.js`, `payouts.js`)
 Sub-tabs: Lots · Bidders · Buyers & shares · Money · Results · Payouts · Setup.

@@ -4961,6 +4961,33 @@ function skinsResult(pub,scores,rules,playerIds){
   return {wins,per,total:wins.filter(w=>w.status==='won').reduce((a,w)=>a+w.count,0),carried,lost,incomplete,pending:wins.filter(w=>w.status==='pending').length,leading:wins.filter(w=>w.status==='lead').length,players:pl.length,started:started.length,notStarted,waitingOn};
 }
 
+/* ---------- skins between the round's own units — a tournament round's secondary competition ----------
+   The units are the round's: teams in a team format, players otherwise. A hole's figure is the unit's own score on it by
+   the round's format (the scramble ball, the counting balls of a shamble or best ball), net or gross; the outright low
+   takes the skin, a tied hole is nobody's (no carry-over), and one pot is split evenly over the skins won. A hole is
+   reckoned from the cards in so far: the low LEADS until every unit that has started has played it, then it is won. */
+const unitLabel=k=>{ const m=/^[TD](\d+)$/.exec(String(k||'')); return m?'Team '+m[1]:''; };
+function unitSkins(pub,scores,rules){ rules=rules||{}; const P=Object.assign({},pub,{scoring:rules.net?'net':'gross'}), ts=eventTeams(P);
+  const at=(t,h)=>{ const r=teamHole(P,t.c,t,h,scores); if(!r) return null; const F=FORMATS[r.fmt]||FORMATS.stroke;
+    if(F.entry!=='team'){ const par1=(t.c.par[t.captain.set||'M']||t.c.par.M)[h-1], need=Math.min(t.members.length,countOn(P,r.fmt,h,t.members.length,par1)); if(r.bys.length<need) return null; }   // not every counting ball is in yet
+    return {gross:r.gross,net:r.net==null?r.gross:r.net,v:rules.net&&r.net!=null?r.net:r.gross}; };
+  const started=ts.filter(t=>t.members.some(p=>Object.values(scores[p.id]||{}).some(v=>+v>0))), nameOf=t=>t.members.map(p=>p.name).join(' / ');
+  const notStarted=ts.filter(t=>!started.includes(t)).map(t=>unitLabel(t.key)||nameOf(t));
+  const wins=[], ties=[], per={}; let incomplete=0, waitingOn=null;
+  for(let h=1;h<=18;h++){ const rows=started.map(t=>({t,r:at(t,h)})), have=rows.filter(x=>x.r), missing=rows.filter(x=>!x.r);
+    if(!have.length){ incomplete++; continue; }   // nobody has played it yet (a shotgun gets to the holes in every order): nothing is waiting
+    const open=missing.length; if(open&&!waitingOn) waitingOn={hole:h,names:missing.map(x=>unitLabel(x.t.key)||nameOf(x.t))};
+    const low=Math.min(...have.map(x=>x.r.v)), lows=have.filter(x=>x.r.v===low);
+    if(lows.length!==1){ ties.push({hole:h,n:lows.length,v:low,open}); continue; }
+    const {t,r}=lows[0]; wins.push({hole:h,pid:t.key,label:unitLabel(t.key),name:nameOf(t),members:t.members.map(p=>p.id),groupId:(t.groups[0]||{}).id||'',score:r.gross,net:r.net,count:1,status:open?'lead':'won',open});
+    if(!open) per[t.key]=(per[t.key]||0)+1; }
+  return {wins,ties,per,total:wins.filter(w=>w.status==='won').length,leading:wins.filter(w=>w.status==='lead').length,incomplete,units:ts.length,started:started.length,notStarted,waitingOn}; }
+/* one pot over the skins won, to the cent: every skin the same share, the odd cents to the earliest holes */
+function skinsPurse(pot,wins){ const won=(wins||[]).filter(w=>w.status==='won'), c=Math.round((+pot||0)*100), out={}; if(!won.length||c<=0) return {each:0,by:out,units:{}};
+  const base=Math.floor(c/won.length); let rem=c-base*won.length; const units={};
+  won.slice().sort((a,b)=>a.hole-b.hole).forEach(w=>{ const v=(base+(rem>0?1:0))/100; if(rem>0) rem--; out[w.hole]=v; units[w.pid]=Math.round(((units[w.pid]||0)+v)*100)/100; });
+  return {each:base/100,by:out,units}; }
+
 /* ---------- WCCC-style scorecard ----------
    Styled after the club's printed card: course header, tee rows in their colors, par and
    handicap rows, then players. Gross in every cell; where a player gets a stroke the net
@@ -5878,13 +5905,45 @@ function playerHcp(ev,grp,p){ const c=courseById(grp.course); const e=effIndex(e
 function evPlayers(ev){ return ev.groups.flatMap(grp=>grp.players.map(p=>({p,grp}))).concat((ev.pool||[]).map(p=>({p,grp:null}))); }
 function courseFor(ev,p,grp){ if(grp) return grp.course; const F=ev.flights||{}; return (F.courseOf&&F.courseOf[p.flight])||(F.courses&&F.courses!=='split'?F.courses:'')||ev.defaultCourse||homeCourseId(); }
 const hcpOf=(ev,p,grp)=>playerHcp(ev,{course:courseFor(ev,p,grp)},p);
+/* A round's secondary competition: skins between the round's own units (teams in a team format, players otherwise) for
+   one set pot, split evenly over the skins won. Kept on the event (`ev.skins` {on, net, pot, live}); never on a small
+   group's game (its pots are the competitions) and never on a match. The phones get `sides` — the pot is not published. */
+function evSkins(ev){ const k=ev&&ev.skins; if(!k||!k.on||ev.gameId||isMatchEvent(ev)) return null; const net=k.net!==false, team=evTeam(ev);
+  return {net,pot:Math.max(0,+k.pot||0),live:k.live!==false,team,name:(team?'Team ':'')+(team?(net?'net':'gross'):(net?'Net':'Gross'))+' skins'}; }
+function evSides(ev){ const k=evSkins(ev); return k?[{id:'skins',kind:'skins',unit:'round',name:k.name,skins:{net:k.net},live:k.live}]:[]; }
+function evSkinsRule(ev){ const k=evSkins(ev)||{net:true,team:evTeam(ev)}, fs=evFormats(ev), F=f=>FORMATS[f]||FORMATS.stroke, one=f=>F(f).entry==='team'?'the team’s one ball':F(f).count?`the team’s counting ball${(ev.count||1)>1?'s':''}`:'the team’s score';
+  const what=!k.team?'A skin goes to the player with the outright lowest '+(k.net?'net ':'')+'score on a hole.'
+    :'A skin goes to the team with the outright lowest '+(k.net?'net ':'')+'team score on a hole — '+(ev.format==='split'?`${one(ev.front)} on the front nine, ${one(ev.back)} on the back`:one(fs[0]))+'.';
+  return what+' A tied hole is nobody’s. The pot is split evenly over the skins won.'; }
+function editSkins(ev){ const k=ev.skins||{}, on=!!k.on;
+  openDrawer({kicker:ev.name,title:'Skins — a secondary competition',
+    body:`<label class="check" style="margin-bottom:12px"><input type="checkbox" id="skOn" ${on||!ev.skins?'checked':''}><span>Play skins on this round</span></label>`+
+      pair(field('Scored','skNet',k.net===false?'gross':'net',{type:'select',options:[['net','Net (handicaps)'],['gross','Gross']]}),field('Pot','skPot',k.pot||'',{type:'number',ph:'$',hint:'One set amount, split evenly over the skins won.'}))+
+      `<label class="check" style="margin:4px 0 12px"><input type="checkbox" id="skLive" ${k.live===false?'':'checked'}><span>Show the skins on the live leaderboard</span></label><p class="hint">${esc(evSkinsRule(ev))} ${evTeam(ev)?'Every team in the round is in.':'Every player in the round is in.'} The dollar amounts show here in the hub only.</p>`,
+    save:()=>{ const pot=Math.max(0,fnum('skPot')||0); if($('skOn').checked&&!pot&&!confirm('No pot entered — the skins will be counted without a dollar amount. Save anyway?')) return false;
+      ev.skins={on:$('skOn').checked,net:fv('skNet')!=='gross',pot,live:$('skLive').checked}; golfSave(ev); },
+    del:ev.skins?()=>{ delete ev.skins; golfSave(ev); }:null,delLabel:'Remove skins'});
+}
+/* the skins card under the hub's leaderboard: every skin by hole, what each is worth, and the money by team */
+function skinsCardHTML(ev,pub){ const k=evSkins(ev); if(!k) return ''; const R=unitSkins(pub,scoresFor(ev),{net:k.net}), M=skinsPurse(k.pot,R.wins), won=R.wins.filter(w=>w.status==='won');
+  const cols='grid-template-columns:56px minmax(0,1fr) 110px 110px 90px', who=w=>w.label?`<b class="trunc">${esc(w.label)}</b><small class="trunc">${esc(w.name)}</small>`:`<b class="trunc">${esc(w.name)}</b>`;
+  const by=Object.entries(R.per).map(([key,n])=>({key,n,w:R.wins.find(x=>x.pid===key),amt:M.units[key]||0})).sort((a,b)=>b.n-a.n||String(a.w.label||a.w.name).localeCompare(String(b.w.label||b.w.name),undefined,{numeric:true}));
+  const wait=R.waitingOn?`hole ${R.waitingOn.hole} waits on ${R.waitingOn.names.length<=3?R.waitingOn.names.join(', '):R.waitingOn.names.length+(k.team?' teams':' players')}`:'';
+  return `<div class="card" id="skCard" style="overflow:hidden"><div class="cardhead"><div><h2 class="h2">${esc(k.name)}</h2><p class="muted" style="margin:4px 0 0;font-size:13px">${k.pot?`${fmt2(k.pot)} pot · `:''}${won.length} skin${won.length===1?'':'s'} won${k.pot&&won.length?` · ${fmt2(M.each)} each`:''}${R.leading?` · ${R.leading} leading`:''}${R.ties.length?` · ${R.ties.length} hole${R.ties.length===1?'':'s'} tied`:''}${ev.status==='final'?' · final':''}</p></div><button class="btn sm" id="skEdit">${I.edit}Skins</button></div>
+    ${R.wins.length?`<div class="t"><div class="tr th" style="${cols}"><span>Hole</span><span>${k.team?'Team':'Player'}</span><span class="r">Score</span><span class="r">Skin</span><span class="r">Worth</span></div>
+      ${R.wins.map(w=>`<div class="tr num${w.groupId?' click':''}" data-skg="${esc(w.groupId)}" data-skp="${esc(w.members[0]||'')}" style="${cols}"><b>${w.hole}</b><div class="cell2">${who(w)}</div><span class="r">${w.score}${k.net&&w.net!==w.score?` <small class="muted">(net ${w.net})</small>`:''}</span><span class="r">${w.status==='won'?'<span class="chip ok">Won</span>':`<span class="chip" title="${w.open} still to play this hole">Leading · ${w.open} to play</span>`}</span><b class="r">${w.status==='won'&&k.pot?fmt2(M.by[w.hole]):'<span class="muted">—</span>'}</b></div>`).join('')}</div>`
+      :`<div class="empty"><b>No skins yet</b><span>${esc(evSkinsRule(ev))}</span></div>`}
+    ${by.length?`<div class="t" style="border-top:1px solid var(--line)"><div class="tr th" style="grid-template-columns:minmax(0,1fr) 90px 110px"><span>${k.team?'By team':'By player'}</span><span class="r">Skins</span><span class="r">Pays</span></div>
+      ${by.map(x=>`<div class="tr num" data-skpay="${esc(x.key)}" style="grid-template-columns:minmax(0,1fr) 90px 110px"><div class="cell2">${who(x.w)}</div><span class="r">${x.n}</span><b class="r">${k.pot?fmt2(x.amt):'—'}</b></div>`).join('')}</div>`:''}
+    <p class="muted" style="margin:0;padding:10px 16px 14px;font-size:12.5px">${esc(evSkinsRule(ev))}${wait?' · '+esc(wait):''}${R.notStarted.length?` · ${R.notStarted.length} not started`:''}${ev.status!=='final'&&won.length?' · the amounts move until the round is final':''}</p></div>`; }
+function wireSkinsCard(el,ev){ const e=el.querySelector('#skEdit'); if(e) e.onclick=()=>editSkins(ev); el.querySelectorAll('[data-skg]').forEach(r=>{ if(r.dataset.skg) r.onclick=()=>viewCard(ev,ev.groups.find(g=>g.id===r.dataset.skg),r.dataset.skp); }); }
 function publicEvent(ev){
   const courses={}; const tt=db.tournaments.find(x=>x.id===ev.tournamentId); const ftm=new Map(tt?tt.field.map(p=>[p.memberId,'T'+(p.team||0)]):[]);
   for(const g of ev.groups){ if(!courses[g.course]){ const c=courseById(g.course); if(c) courses[g.course]=Object.assign({name:c.name,par:c.par,hcp:c.hcp,tees:Object.fromEntries(c.tees.map(t=>[t.name,t.yards||null]))},c.geo?{geo:c.geo}:{}); } }
   return Object.assign({slug:ev.slug,name:ev.name,date:ev.date,status:ev.status,club:(CLUB&&CLUB.name)||CLUB_META.name,org:ORG_ID,courses,
     groups:ev.groups.map(g=>({id:g.id,label:g.label||'',course:g.course,startHole:+g.startHole||1,teeTime:g.teeTime||'',players:g.players.map(p=>{ const h=playerHcp(ev,g,p); return {id:p.id,name:p.name,tee:p.tee||ev.defaultTee||'White',set:p.set||'M',ch:h.ch,ph:h.ph,flight:ev.flights&&(ev.flights.names||[]).length>1?p.flight||'':'',team:evTeam(ev)?(p.team||ftm.get(p.memberId)||''):''}; })})),
     format:ev.format||'stroke',front:ev.front,back:ev.back,teamSize:ev.teamSize||(isTeamEvent(ev)||ev.format==='match'&&ev.teamSize>=2?2:1),count:ev.count||1,countPattern:ev.countPattern||'',quotaBase:ev.quotaBase||36,cap:ev.cap||'',matchScoring:ev.matchScoring||'holes',matchForm:ev.matchForm||'',matchBy:ev.matchBy||'holes',all918:!!ev.all918,noPar3:!!ev.noPar3,points:ev.points||{},game:ev.game||'',allow:Object.assign({},ev.allow||{}),scoring:ev.scoring||'gross',flights:ev.flights&&(ev.flights.names||[]).length>1?ev.flights.names:[],
-    comps:ev.gameId&&typeof gameComps==='function'?gameComps(ev):[],game:ev.gameId&&typeof gameInfo==='function'?gameInfo(ev):null},
+    comps:ev.gameId&&typeof gameComps==='function'?gameComps(ev):[],game:ev.gameId&&typeof gameInfo==='function'?gameInfo(ev):null,sides:evSides(ev)},
     tt&&tt.teeMix&&tt.teeMix.track&&Array.isArray(tt.teeMix.tees)&&tt.teeMix.tees.length?{teeMix:{per:tt.teeMix.per==='round'?'round':'nine',tees:tt.teeMix.tees.map(x=>({name:x.name,n:+x.n||0})),track:true}}:{},   // the tee box challenge, only when the scoring page tracks it (tee-box-setup.sql)
     tt&&typeof tourneySheet==='function'?(s=>s?{sheet:s}:{})(tourneySheet(tt,ev)):{});   // the rules and the pairings in words, for the page a link in BAND opens (score.html?view=rules)
 }
@@ -6115,14 +6174,15 @@ function vGolfEvent(m,ev){
   const pub=publicEvent(ev), lb=leaderboard(pub,scoresFor(ev)), link=scoringLink(ev);
   const t=db.tournaments.find(x=>x.id===ev.tournamentId);
   m.innerHTML=`<div class="crumb"><button id="gBack">Golf</button><span class="muted">/</span><span class="muted">${esc(ev.name)}</span></div>
-  <div class="phead"><div><h1 class="h1">${esc(ev.name)}</h1><div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">${evStatusChip(ev)}<span class="chip">${ev.date?shortDate(ev.date):'Date TBD'}</span><span class="chip">${evSummary(ev)} · ${ev.scoring==='net'?'net':'gross'}</span>${ev.flights.count>1?`<span class="chip gold">${ev.flights.count} flights</span>`:ev.flights.count?`<span class="chip">One flight</span>`:''}${needsTeams(ev)?(()=>{ const U=teamUnits(ev); return U.multi.length?`<span class="chip">${U.multi.length} teams</span>`:''; })():''}<span class="chip">${evPlayers(ev).length} players · ${ev.groups.length} groups</span>${t?`<span class="chip">${esc(t.name)}</span>`:''}</div></div>
-    <div class="actions">${ev.status==='live'?`<button class="btn" id="gOff">Turn live scoring off</button><button class="btn" id="gClose">Close scoring</button>`:ev.status==='final'?`<button class="btn" id="gOff">Turn live scoring off</button><button class="btn pri" id="gOpen">Reopen scoring</button>`:`<button class="btn pri" id="gOpen">Turn live scoring on</button>`}<button class="btn" id="gEdit">${I.edit}Details</button></div></div>
+  <div class="phead"><div><h1 class="h1">${esc(ev.name)}</h1><div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">${evStatusChip(ev)}<span class="chip">${ev.date?shortDate(ev.date):'Date TBD'}</span><span class="chip">${evSummary(ev)} · ${ev.scoring==='net'?'net':'gross'}</span>${ev.flights.count>1?`<span class="chip gold">${ev.flights.count} flights</span>`:ev.flights.count?`<span class="chip">One flight</span>`:''}${needsTeams(ev)?(()=>{ const U=teamUnits(ev); return U.multi.length?`<span class="chip">${U.multi.length} teams</span>`:''; })():''}<span class="chip">${evPlayers(ev).length} players · ${ev.groups.length} groups</span>${t?`<span class="chip">${esc(t.name)}</span>`:''}${evSkins(ev)?`<span class="chip gold" id="gSkChip">${esc(evSkins(ev).name)}${evSkins(ev).pot?' · '+fmt(evSkins(ev).pot)+' pot':''}</span>`:''}</div></div>
+    <div class="actions">${ev.status==='live'?`<button class="btn" id="gOff">Turn live scoring off</button><button class="btn" id="gClose">Close scoring</button>`:ev.status==='final'?`<button class="btn" id="gOff">Turn live scoring off</button><button class="btn pri" id="gOpen">Reopen scoring</button>`:`<button class="btn pri" id="gOpen">Turn live scoring on</button>`}<button class="btn" id="gEdit">${I.edit}Details</button>${ev.gameId||isMatchEvent(ev)?'':`<button class="btn" id="gSkins">${evSkins(ev)?'Skins':I.plus+'Add skins'}</button>`}</div></div>
   <div class="card pad" style="display:flex;gap:12px 20px;align-items:center;flex-wrap:wrap"><div class="cell2" style="flex:1 1 320px;min-width:0"><span class="lbl">Scoring link</span><a href="${esc(link)}" target="_blank" rel="noopener" class="trunc" style="font-weight:600;font-size:15px">${esc(link)}</a><small class="muted" id="gLinkSt">${ev.status==='live'?'Live scoring is on — groups can enter scores now.':ev.status==='final'?'Closed — the leaderboard is final. Scorers can still view it.':'Live scoring is off — anyone who opens this link reads “Live scoring is not active yet for this event.” Turn it on when the round is ready to start.'}</small></div>
     <div class="actions"><button class="btn sm" id="gCopy">Copy link</button><a class="btn sm" href="${esc(link)}" target="_blank" rel="noopener">Open scoring page</a><a class="btn sm" href="${esc(gamecastLink(ev))}" target="_blank" rel="noopener">GameCast</a><a class="btn sm" href="${esc(link)}&view=board" target="_blank" rel="noopener">Leaderboard screen</a></div></div>
   ${!CLOUD||!sessionOK?`<div class="banner">This device isn’t signed in to the cloud, so the public scoring page can’t see this event. Scores you enter here stay on this device.</div>`:''}
   <div class="tabs">${evSteps(ev).map(([k,l])=>`<button class="tab${view.getab===k?' on':''}" data-get="${k}">${l}</button>`).join('')}</div><div id="gebody" style="display:flex;flex-direction:column;gap:16px"></div>`;
   $('gBack').onclick=()=>{ view.geid=null; render(); };
   $('gEdit').onclick=()=>editEvent(ev);
+  { const sk=$('gSkins'); if(sk) sk.onclick=()=>editSkins(ev); }
   const op=$('gOpen'); if(op) op.onclick=()=>{ if(setScoring(ev,true)) render(); };
   const of=$('gOff'); if(of) of.onclick=()=>{ if(setScoring(ev,false)) render(); };
   const cl=$('gClose'); if(cl) cl.onclick=()=>{ ev.status='final'; golfSave(ev); render(); toast('Scoring closed — leaderboard is final'); };
@@ -6204,8 +6264,8 @@ function gBoard(el,ev){
     <span class="muted" style="font-size:13px">${ev.status==='final'?'Final · click any row for the scorecard':(MATCH?'Match status':unit==='points'?(playerFormatOf(pubB)==='quota'?'Points against the quota, pro-rated for holes played':'Points for holes played'):unit==='holes'?'Holes up or down':'To par for holes played')+(courses.length>1?' · both courses':'')+' · live · click a row for the scorecard'}</span><button class="btn sm" id="gbRef" style="margin-left:auto">${I.refresh}Refresh</button></div>
   <div class="card" style="overflow:hidden">${lb.length?`<div class="tw"><div class="t" style="min-width:0"><div class="tr th" style="${cols}"><span>Pos</span><span>${BB&&view.gview==='teams'?'Team':'Player'}</span>${FL?'<span class="r">Flight</span>':''}<span class="r">Thru</span>${MATCH?'<span class="r"></span><span class="r" style="grid-column:span 2">Match</span>':unit!=='strokes'?`<span class="r">Gross</span><span class="r">${unit==='points'?'Points':'Holes'}</span><span></span>`:`<span class="r">Gross</span><span class="r">${net?'Net':'To par'}</span><span class="r">${net?'Net to par':'Net'}</span>`}<span></span></div>
     ${lb.map(r=>`<div class="tr num click" data-lbg="${r.groupId}" data-lbp="${esc(r.team?(r.members||[])[0]:r.id)}" style="${cols}"><b>${r.posTxt}</b><div class="cell2"><b class="trunc">${esc(r.name)}</b><small class="trunc">${esc(r.group||'')}${courses.length>1?' · '+esc(r.courseName.replace(' Course','')):''}</small></div>${FL?`<span class="r muted">${esc(r.flight||'')}</span>`:''}<span class="r">${r.n?r.thru:'—'}</span>${valCols(r)!==null?valCols(r):`<span class="r">${r.n?r.gross+' <small class="muted">('+toParTxt(r.toPar)+')</small>':'—'}</span>`+(net?`<span class="r">${r.n&&r.net!=null?r.net:'—'}</span><b class="r ${r.n&&r.netToPar<0?'pos':''}" style="font-size:15px">${r.n&&r.netToPar!=null?toParTxt(r.netToPar):'—'}</b>`:`<b class="r ${r.n&&r.toPar<0?'pos':''}" style="font-size:15px">${r.n?toParTxt(r.toPar):'—'}</b><span class="r muted">${r.n&&r.netToPar!=null?toParTxt(r.netToPar):'—'}</span>`)}<span class="ib">${I.edit}</span></div>`).join('')}</div></div>`
-    :'<div class="empty"><b>No players yet</b><span>Add groups to see the leaderboard.</span></div>'}</div>`;
-  $('gbRef').onclick=()=>loadScores(ev);
+    :'<div class="empty"><b>No players yet</b><span>Add groups to see the leaderboard.</span></div>'}</div>${skinsCardHTML(ev,pubB)}`;
+  $('gbRef').onclick=()=>loadScores(ev); wireSkinsCard(el,ev);
   el.querySelectorAll('[data-gs]').forEach(b=>b.onclick=()=>{ view.gsort=b.dataset.gs; render(); });
   el.querySelectorAll('[data-gvw]').forEach(b=>b.onclick=()=>{ view.gview=b.dataset.gvw; render(); });
   el.querySelectorAll('[data-gf]').forEach(b=>b.onclick=()=>{ view.gflight=b.dataset.gf; render(); });
@@ -7031,7 +7091,7 @@ function printCardHTML(ev,pub,grp,teamKeyOnly,opt){ opt=opt||{};
     ${anyW?`<tr class="si"><th>Women’s hcp</th>${cells(h=>typeof h==='number'?c.hcp.W[h-1]:'')}<td class="sum"></td><td class="sum"></td></tr>`:''}
   </table>
   <footer><div class="notes"><span><i></i> Stroke received${pg.players.some(p=>typeof p.ph==='number'&&p.ph<0)?' · <i class="plus">+</i> stroke given back':''}${oneBallFmt?' · <b class="xk"></b> team-score hole — one score per team':''} · <b class="stk">▌</b> first hole${net?` · Allowances: ${esc(allowTxt)}`:''}${allT&&mix?` · <b class="mx">Tee boxes ${esc(teeMixPer(mix))}: ${esc(teeMixText(mix,' · '))}</b> — your choice of holes${net&&pg.players[0]?'; strokes are from the '+esc(pg.players[0].tee)+' tees':''}`:''}</span>
-      <div class="sig">${mine?byH(mine.members).map(p=>`<span>${esc(p.name)}</span>`).join('')+'<span>Marker</span>':'<span>Scorer</span><span>Attest</span>'}</div></div>
+      <div class="sig"><span>Scorer</span><span>Attest</span></div></div>
     <div class="qr"><div class="qrc" data-qr="${esc(groupLink(ev,grp))}"></div><div><b>Live scoring</b><span>Scan with your phone camera — opens group ${esc(grp.code)} ready to score.</span></div></div></footer>
 </section>`;
 }
@@ -7087,7 +7147,7 @@ const PRINT_CSS=`
 .pc .notes i{display:inline-block;width:5px;height:5px;border-radius:50%;background:#14222B;vertical-align:1px}
 .pc .notes i.plus{background:none;font-style:normal;font-weight:800;color:#14222B;width:auto;height:auto}
 .pc .notes .stk{color:#C7A13A}
-.pc .sig{display:flex;gap:18px}.pc .sig span{flex:1;padding-top:2px;font-size:8px;margin-top:14px}
+.pc .sig{display:flex;gap:18px}.pc .sig span{flex:1;padding-top:2px;font-size:9px;font-weight:700;color:#14222B;margin-top:14px}
 .pc .qr{display:flex;align-items:center;gap:7px;width:2.1in}
 .pc .qrc{width:.78in;height:.78in;flex-shrink:0}.pc .qrc svg,.pc .qrc img{width:100%;height:100%;display:block}
 .pc .qr b{display:block;font-size:9.5px;color:#0F2A38}.pc .qr span{font-size:7.5px;color:#56626A;line-height:1.25;display:block}
@@ -12861,7 +12921,7 @@ function tRounds(el,t){
   const R=tournamentResults(t,t.resultsBasis||'net');
   rs.forEach(r=>{ const ev=roundEvent(r); if(ev&&CLOUD&&sessionOK&&!golfScores[ev.id]) setTimeout(()=>loadScores(ev),0); publishIfChanged(ev); });
   const rrow=r=>{ const ev=roundEvent(r), n=ev?evPlayers(ev).length:0;
-    return `<div class="tr click" data-rnd="${r.id}" style="grid-template-columns:110px minmax(0,1.6fr) minmax(0,1fr) 120px 40px"><span><b>${esc(dayLabel(t,r.day).split(' · ')[0])}</b><br><small class="muted">${esc(dayShort(t,r.day))}</small></span><div class="cell2"><b class="trunc">${esc(roundLabel(t,r))}</b><small>${esc(formatSummary(r))} · ${r.scoring==='net'?'net':'gross'}${r.onlyQ&&(t.fieldQuestions||[]).some(q=>q.key===r.onlyQ)?' · '+esc((t.fieldQuestions||[]).find(q=>q.key===r.onlyQ).short||qShort((t.fieldQuestions||[]).find(q=>q.key===r.onlyQ).label))+' players only':''}</small></div>
+    return `<div class="tr click" data-rnd="${r.id}" style="grid-template-columns:110px minmax(0,1.6fr) minmax(0,1fr) 120px 40px"><span><b>${esc(dayLabel(t,r.day).split(' · ')[0])}</b><br><small class="muted">${esc(dayShort(t,r.day))}</small></span><div class="cell2"><b class="trunc">${esc(roundLabel(t,r))}</b><small>${esc(formatSummary(r))} · ${r.scoring==='net'?'net':'gross'}${ev&&evSkins(ev)?' · '+esc(evSkins(ev).name.toLowerCase()):''}${r.onlyQ&&(t.fieldQuestions||[]).some(q=>q.key===r.onlyQ)?' · '+esc((t.fieldQuestions||[]).find(q=>q.key===r.onlyQ).short||qShort((t.fieldQuestions||[]).find(q=>q.key===r.onlyQ).label))+' players only':''}</small></div>
       <span class="muted" style="font-size:13px">${ev?`${n} players · ${ev.groups.length} groups${ev.flights&&ev.flights.count?' · '+ev.flights.count+' flights':''}`:'Building the scoring event…'}</span><span>${ev?evStatusChip(ev):'<span class="chip">Building…</span>'}</span><span class="ib">${I.edit}</span></div>`; };
   const firstDay=rs.length?Math.min(...rs.map(x=>x.day)):0;
   const act=r=>{ const ev=roundEvent(r); if(!ev) return ''; const first=rs.find(x=>roundEvent(x)&&x!==r), earlier=rs.some(x=>x.day<r.day&&roundEvent(x)), hasF=t.flights&&t.flights.count;
@@ -14142,7 +14202,7 @@ if(tourWanted()) setInterval(tourAuto,500);
    page counts, and a reload is tried once per build — if the page that comes back is still the old one, the CDN
    hasn't caught up; wait a while before trying that build again. */
 (function(){
-  const ME='20261210083653', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
+  const ME='20261210173134', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
   const typing=()=>{ const a=document.activeElement; return a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value&&a.type!=='search'; };
   const safe=()=>!typing()&&(typeof window.__canReload!=='function'||window.__canReload());
   const tried=()=>{ try{ const [b,t]=(sessionStorage.getItem(KEY)||'').split('|'); return b?{build:b,at:+t||0}:null; }catch(_){ return null; } };

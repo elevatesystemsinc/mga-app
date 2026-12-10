@@ -324,6 +324,33 @@ function skinsResult(pub,scores,rules,playerIds){
   return {wins,per,total:wins.filter(w=>w.status==='won').reduce((a,w)=>a+w.count,0),carried,lost,incomplete,pending:wins.filter(w=>w.status==='pending').length,leading:wins.filter(w=>w.status==='lead').length,players:pl.length,started:started.length,notStarted,waitingOn};
 }
 
+/* ---------- skins between the round's own units — a tournament round's secondary competition ----------
+   The units are the round's: teams in a team format, players otherwise. A hole's figure is the unit's own score on it by
+   the round's format (the scramble ball, the counting balls of a shamble or best ball), net or gross; the outright low
+   takes the skin, a tied hole is nobody's (no carry-over), and one pot is split evenly over the skins won. A hole is
+   reckoned from the cards in so far: the low LEADS until every unit that has started has played it, then it is won. */
+const unitLabel=k=>{ const m=/^[TD](\d+)$/.exec(String(k||'')); return m?'Team '+m[1]:''; };
+function unitSkins(pub,scores,rules){ rules=rules||{}; const P=Object.assign({},pub,{scoring:rules.net?'net':'gross'}), ts=eventTeams(P);
+  const at=(t,h)=>{ const r=teamHole(P,t.c,t,h,scores); if(!r) return null; const F=FORMATS[r.fmt]||FORMATS.stroke;
+    if(F.entry!=='team'){ const par1=(t.c.par[t.captain.set||'M']||t.c.par.M)[h-1], need=Math.min(t.members.length,countOn(P,r.fmt,h,t.members.length,par1)); if(r.bys.length<need) return null; }   // not every counting ball is in yet
+    return {gross:r.gross,net:r.net==null?r.gross:r.net,v:rules.net&&r.net!=null?r.net:r.gross}; };
+  const started=ts.filter(t=>t.members.some(p=>Object.values(scores[p.id]||{}).some(v=>+v>0))), nameOf=t=>t.members.map(p=>p.name).join(' / ');
+  const notStarted=ts.filter(t=>!started.includes(t)).map(t=>unitLabel(t.key)||nameOf(t));
+  const wins=[], ties=[], per={}; let incomplete=0, waitingOn=null;
+  for(let h=1;h<=18;h++){ const rows=started.map(t=>({t,r:at(t,h)})), have=rows.filter(x=>x.r), missing=rows.filter(x=>!x.r);
+    if(!have.length){ incomplete++; continue; }   // nobody has played it yet (a shotgun gets to the holes in every order): nothing is waiting
+    const open=missing.length; if(open&&!waitingOn) waitingOn={hole:h,names:missing.map(x=>unitLabel(x.t.key)||nameOf(x.t))};
+    const low=Math.min(...have.map(x=>x.r.v)), lows=have.filter(x=>x.r.v===low);
+    if(lows.length!==1){ ties.push({hole:h,n:lows.length,v:low,open}); continue; }
+    const {t,r}=lows[0]; wins.push({hole:h,pid:t.key,label:unitLabel(t.key),name:nameOf(t),members:t.members.map(p=>p.id),groupId:(t.groups[0]||{}).id||'',score:r.gross,net:r.net,count:1,status:open?'lead':'won',open});
+    if(!open) per[t.key]=(per[t.key]||0)+1; }
+  return {wins,ties,per,total:wins.filter(w=>w.status==='won').length,leading:wins.filter(w=>w.status==='lead').length,incomplete,units:ts.length,started:started.length,notStarted,waitingOn}; }
+/* one pot over the skins won, to the cent: every skin the same share, the odd cents to the earliest holes */
+function skinsPurse(pot,wins){ const won=(wins||[]).filter(w=>w.status==='won'), c=Math.round((+pot||0)*100), out={}; if(!won.length||c<=0) return {each:0,by:out,units:{}};
+  const base=Math.floor(c/won.length); let rem=c-base*won.length; const units={};
+  won.slice().sort((a,b)=>a.hole-b.hole).forEach(w=>{ const v=(base+(rem>0?1:0))/100; if(rem>0) rem--; out[w.hole]=v; units[w.pid]=Math.round(((units[w.pid]||0)+v)*100)/100; });
+  return {each:base/100,by:out,units}; }
+
 /* ---------- WCCC-style scorecard ----------
    Styled after the club's printed card: course header, tee rows in their colors, par and
    handicap rows, then players. Gross in every cell; where a player gets a stroke the net
@@ -1755,11 +1782,12 @@ function showCardFor(gid,pid){
 }
 /* a small-group game's competitions ride along with the event; each is its own board */
 const chipIntoView=()=>{ const on=document.querySelector('.chips button.on'); if(on&&on.scrollIntoView) try{ on.scrollIntoView({block:'nearest',inline:'center'}); }catch(_){ } };
-const liveComps=()=>(pub.comps||[]).filter(c=>c.live!==false);
+const liveComps=()=>(pub.comps||[]).concat(pub.sides||[]).filter(c=>c.live!==false);   // sides: a tournament round's secondary competition (skins), beside the round's own board
+const gameBoards=()=>(pub.comps||[]).some(c=>c.live!==false);   // a small group's game opens on its first competition; a tournament round opens on its own leaderboard
 /* one chip per live competition, plus the round itself — everyone's own gross and net, whatever the games are (the owner:
    "even if there isn't an individual game") */
 const rawLabel=()=>eventFormats(pub).some(f=>(FORMATS[f]||{}).entry==='team')?'The round':'Individual';
-function compChips(){ const cs=liveComps(); if(!cs.length) return ''; return `<div class="chips">${cs.map(c=>`<button data-comp="${esc(c.id)}" class="${lbComp===c.id?'on':''}">${esc(c.name)}</button>`).join('')}<button data-comp="" class="${lbComp===''?'on':''}">${rawLabel()}</button></div>`; }
+function compChips(){ const cs=liveComps(); if(!cs.length) return ''; const own=`<button data-comp="" class="${lbComp===''?'on':''}">${gameBoards()?rawLabel():'Leaderboard'}</button>`, rest=cs.map(c=>`<button data-comp="${esc(c.id)}" class="${lbComp===c.id?'on':''}">${esc(c.name)}</button>`).join(''); return `<div class="chips">${gameBoards()?rest+own:own+rest}</div>`; }
 const multiCourse=()=>Object.keys(pub.courses||{}).length>1;
 /* the small line under a name: the course only when the field is split across courses, then the other basis — always
    to par, never a total, because groups further along would always carry the higher total */
@@ -1767,6 +1795,19 @@ function matchCell(r){ if(r.segs){ const t=r.segs.find(s=>s.k==='18'); return `<
 function subLine(r,net){ if(r.unit==='match') return r.segs?`<div class="muted" style="font-size:12px">${r.segs.filter(s=>s.k!=='18').map(s=>esc(s.label+' '+s.txt)).join(' · ')}</div>`:''; const bits=[]; if(multiCourse()&&r.courseName) bits.push(r.courseName.replace(' Course','')); if(r.flight&&!lbFlight) bits.push('Flight '+r.flight);
   if(r.n){ if(r.quota!=null) bits.push(ptsLine(r)); else if(net) bits.push('Gross '+toParTxt(r.toPar)); else if(r.netToPar!=null) bits.push('Net '+toParTxt(r.netToPar)); }
   return bits.length?`<div class="muted" style="font-size:12px">${esc(bits.join(' · '))}</div>`:''; }
+/* a round's own skins (a tournament's secondary competition): one skin a hole to the unit — team or player — with the
+   outright low figure; a tied hole is nobody's. No money on the phones. */
+function renderUnitSkins(comp,fromJoin){
+  const sk=comp.skins||{}, r=unitSkins(pub,scores,sk), won=r.wins.filter(w=>w.status==='won'), team=isTeamEvent(pub), mine=new Set((group()||{players:[]}).players.map(p=>p.id));
+  const wait=r.waitingOn?`hole ${r.waitingOn.hole} waits on ${r.waitingOn.names.length<=3?r.waitingOn.names.join(', '):r.waitingOn.names.length+(team?' teams':' players')}`:'';
+  $('main').innerHTML=`${BIG?`<h1 style="font-size:44px;margin:6px 4px 16px">${esc(pub.name)} · ${esc(comp.name)}</h1>`:`<h1 class="ttl">${esc(pub.name)}<small>${esc(comp.name)} · live</small></h1>`}${BIG?'':compChips()}
+   <div class="card" style="overflow:hidden" id="uskins"><div class="lb h sk"><span>Hole</span><span>${team?'Team':'Player'}</span><span class="r"></span></div>
+   ${r.wins.length?r.wins.map(w=>`<div class="lb num sk${w.members.some(id=>mine.has(id))?' me':''}"${w.groupId?` data-card="${esc(w.groupId)}|${esc(w.members[0])}" style="cursor:pointer"`:''}><b>${w.hole}</b><div style="min-width:0"><div style="font-weight:700">${esc(w.label||w.name)}</div><div class="muted" style="font-size:12px">${w.label?esc(w.name.split(' / ').map(n=>n.split(' ').slice(-1)[0]).join(' · '))+'<br>':''}<b style="color:var(--ink,#14222B)">${w.score}${sk.net&&w.net!==w.score?' (net '+w.net+')':''}</b>${w.status==='lead'?` · leading · ${w.open} still to play`:''}</div></div><span class="r ${w.status==='lead'?'muted':'pos'}" style="font-weight:800">${w.status==='lead'?'▲':'✓'}</span></div>`).join(''):'<div class="lb none"><span class="muted">No skins yet — the first one shows here as the cards come in.</span></div>'}
+   </div><p class="muted" style="text-align:center;font-size:12.5px">${won.length} skin${won.length===1?'':'s'}${r.leading?' · '+r.leading+' leading':''}${r.ties.length?' · '+r.ties.length+' hole'+(r.ties.length===1?'':'s')+' tied':''} · ${sk.net?'net':'gross'} · a tied hole is nobody’s · updates live</p>${wait?`<p class="muted" style="text-align:center;font-size:12.5px;margin-top:-6px">${esc(wait)}</p>`:''}${fromJoin?'<p style="text-align:center"><button class="btn" id="backJoin">Back</button></p>':''}`;
+  const bj=$('backJoin'); if(bj) bj.onclick=()=>renderJoin();
+  document.querySelectorAll('[data-comp]').forEach(b=>b.onclick=()=>{ lbComp=b.dataset.comp; renderBoard(fromJoin); }); chipIntoView();
+  if(!BIG) document.querySelectorAll('[data-card]').forEach(x=>x.onclick=()=>{ const [gid,pid]=x.dataset.card.split('|'); showCardFor(gid,pid); });
+}
 function renderSkinsBoard(comp,fromJoin){
   const sk=comp.skins||{}, r=skinsResult(compPub(pub,comp),scores,sk,comp.players), per=sk.mode==='hole', won=r.wins.filter(w=>w.status==='won');
   const txt=sk.validate&&sk.validate!=='none'?{par:'par',netpar:'net par',bogey:'bogey',netbogey:'net bogey'}[sk.validate]||'':'';
@@ -1779,8 +1820,9 @@ function renderSkinsBoard(comp,fromJoin){
   if(!BIG) document.querySelectorAll('[data-card]').forEach(r=>r.onclick=()=>{ const [gid,pid]=r.dataset.card.split('|'); showCardFor(gid,pid); });
 }
 function renderBoard(fromJoin){
-  const cs=liveComps(); if(lbComp==null||(lbComp&&!cs.some(c=>c.id===lbComp))) lbComp=cs.length?cs[0].id:'';
+  const cs=liveComps(); if(lbComp==null||(lbComp&&!cs.some(c=>c.id===lbComp))) lbComp=gameBoards()?cs[0].id:'';
   const comp=cs.find(c=>c.id===lbComp)||null;
+  if(comp&&comp.unit==='round') return renderUnitSkins(comp,fromJoin);
   if(comp&&comp.kind==='skins') return renderSkinsBoard(comp,fromJoin);
   if(comp) return renderCompBoard(comp,fromJoin);
   if(lbSort==null) lbSort=pub.scoring||'gross';
@@ -1981,7 +2023,7 @@ window.__canReload=()=>!queue.length;
    page counts, and a reload is tried once per build — if the page that comes back is still the old one, the CDN
    hasn't caught up; wait a while before trying that build again. */
 (function(){
-  const ME='20261210083653', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
+  const ME='20261210173134', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
   const typing=()=>{ const a=document.activeElement; return a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value&&a.type!=='search'; };
   const safe=()=>!typing()&&(typeof window.__canReload!=='function'||window.__canReload());
   const tried=()=>{ try{ const [b,t]=(sessionStorage.getItem(KEY)||'').split('|'); return b?{build:b,at:+t||0}:null; }catch(_){ return null; } };

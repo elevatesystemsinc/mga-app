@@ -138,6 +138,33 @@ function skinsResult(pub,scores,rules,playerIds){
   return {wins,per,total:wins.filter(w=>w.status==='won').reduce((a,w)=>a+w.count,0),carried,lost,incomplete,pending:wins.filter(w=>w.status==='pending').length,leading:wins.filter(w=>w.status==='lead').length,players:pl.length,started:started.length,notStarted,waitingOn};
 }
 
+/* ---------- skins between the round's own units — a tournament round's secondary competition ----------
+   The units are the round's: teams in a team format, players otherwise. A hole's figure is the unit's own score on it by
+   the round's format (the scramble ball, the counting balls of a shamble or best ball), net or gross; the outright low
+   takes the skin, a tied hole is nobody's (no carry-over), and one pot is split evenly over the skins won. A hole is
+   reckoned from the cards in so far: the low LEADS until every unit that has started has played it, then it is won. */
+const unitLabel=k=>{ const m=/^[TD](\d+)$/.exec(String(k||'')); return m?'Team '+m[1]:''; };
+function unitSkins(pub,scores,rules){ rules=rules||{}; const P=Object.assign({},pub,{scoring:rules.net?'net':'gross'}), ts=eventTeams(P);
+  const at=(t,h)=>{ const r=teamHole(P,t.c,t,h,scores); if(!r) return null; const F=FORMATS[r.fmt]||FORMATS.stroke;
+    if(F.entry!=='team'){ const par1=(t.c.par[t.captain.set||'M']||t.c.par.M)[h-1], need=Math.min(t.members.length,countOn(P,r.fmt,h,t.members.length,par1)); if(r.bys.length<need) return null; }   // not every counting ball is in yet
+    return {gross:r.gross,net:r.net==null?r.gross:r.net,v:rules.net&&r.net!=null?r.net:r.gross}; };
+  const started=ts.filter(t=>t.members.some(p=>Object.values(scores[p.id]||{}).some(v=>+v>0))), nameOf=t=>t.members.map(p=>p.name).join(' / ');
+  const notStarted=ts.filter(t=>!started.includes(t)).map(t=>unitLabel(t.key)||nameOf(t));
+  const wins=[], ties=[], per={}; let incomplete=0, waitingOn=null;
+  for(let h=1;h<=18;h++){ const rows=started.map(t=>({t,r:at(t,h)})), have=rows.filter(x=>x.r), missing=rows.filter(x=>!x.r);
+    if(!have.length){ incomplete++; continue; }   // nobody has played it yet (a shotgun gets to the holes in every order): nothing is waiting
+    const open=missing.length; if(open&&!waitingOn) waitingOn={hole:h,names:missing.map(x=>unitLabel(x.t.key)||nameOf(x.t))};
+    const low=Math.min(...have.map(x=>x.r.v)), lows=have.filter(x=>x.r.v===low);
+    if(lows.length!==1){ ties.push({hole:h,n:lows.length,v:low,open}); continue; }
+    const {t,r}=lows[0]; wins.push({hole:h,pid:t.key,label:unitLabel(t.key),name:nameOf(t),members:t.members.map(p=>p.id),groupId:(t.groups[0]||{}).id||'',score:r.gross,net:r.net,count:1,status:open?'lead':'won',open});
+    if(!open) per[t.key]=(per[t.key]||0)+1; }
+  return {wins,ties,per,total:wins.filter(w=>w.status==='won').length,leading:wins.filter(w=>w.status==='lead').length,incomplete,units:ts.length,started:started.length,notStarted,waitingOn}; }
+/* one pot over the skins won, to the cent: every skin the same share, the odd cents to the earliest holes */
+function skinsPurse(pot,wins){ const won=(wins||[]).filter(w=>w.status==='won'), c=Math.round((+pot||0)*100), out={}; if(!won.length||c<=0) return {each:0,by:out,units:{}};
+  const base=Math.floor(c/won.length); let rem=c-base*won.length; const units={};
+  won.slice().sort((a,b)=>a.hole-b.hole).forEach(w=>{ const v=(base+(rem>0?1:0))/100; if(rem>0) rem--; out[w.hole]=v; units[w.pid]=Math.round(((units[w.pid]||0)+v)*100)/100; });
+  return {each:base/100,by:out,units}; }
+
 /* ---------- WCCC-style scorecard ----------
    Styled after the club's printed card: course header, tee rows in their colors, par and
    handicap rows, then players. Gross in every cell; where a player gets a stroke the net

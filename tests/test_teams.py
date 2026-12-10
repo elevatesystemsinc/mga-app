@@ -334,12 +334,12 @@ async def main():
       view.ggv='list'; render(); const row=document.querySelector('[data-gg] .trunc:last-of-type'); delete view.ggv; view.geid='solo1'; go('golf'); return {n:names.length, ix}; }""")
     check('on the board each team lists its players lowest index first — the A player on top — whatever order they sit in the group',r['n']==6 and r['ix']==sorted(r['ix']) and r['ix'][0]<r['ix'][-1],json.dumps(r))
     r=await pg.evaluate("()=>{ "+six+""" const pub=publicEvent(ev), g=ev.groups[0], seat=g.players.map(p=>playerIndex(p)), d=document.createElement('div');
-      d.innerHTML=printCardHTML(ev,pub,g,g.players[0].team); const tn=[...d.querySelectorAll('tr.pr th b')].map(x=>x.textContent), who=d.querySelector('.who b').textContent.split(' & '), sig=[...d.querySelectorAll('.sig span')].map(x=>x.textContent).slice(0,-1);
+      d.innerHTML=printCardHTML(ev,pub,g,g.players[0].team); const tn=[...d.querySelectorAll('tr.pr th b')].map(x=>x.textContent), who=d.querySelector('.who b').textContent.split(' & '), sig=[...d.querySelectorAll('.sig span')].map(x=>x.textContent);
       d.innerHTML=printCardHTML(ev,pub,g); const gn=[...d.querySelectorAll('tr.pr th b')].map(x=>x.textContent); const ix=n=>playerIndex(g.players.find(p=>p.name===n));
-      return {seat, team:tn.map(ix), who:who.map(ix), sig:sig.map(ix), group:gn.map(ix)}; }""")
+      return {seat, team:tn.map(ix), who:who.map(ix), sig, group:gn.map(ix)}; }""")
     srt=lambda a: a==sorted(a) and len(a)==6
-    check('the printed scorecards list a team lowest index first — the rows, the names up top and the signature lines — on the team card and the group card, though the group seats them the other way',
-      r['seat']!=sorted(r['seat']) and srt(r['team']) and srt(r['who']) and srt(r['sig']) and srt(r['group']),json.dumps(r))
+    check('the printed scorecards list a team lowest index first — the rows and the names up top — on the team card and the group card, though the group seats them the other way; the foot reads Scorer and Attest',
+      r['seat']!=sorted(r['seat']) and srt(r['team']) and srt(r['who']) and r['sig']==['Scorer','Attest'] and srt(r['group']),json.dumps(r))
     # ---- 8m. a front / back round: how many balls count in the shamble
     r=await pg.evaluate("""()=>{ const t=db.tournaments.find(x=>x.name==='Fall Bash'), rd=tournamentRounds(t)[0], ev=roundEvent(rd); go('tournament',{tid:t.id,ttab:'rounds'}); editRound(t,rd);
       const c=document.getElementById('rdCnt'), shown=c.parentElement.style.display!=='none', lbl=c.parentElement.querySelector('.lbl').textContent, open=[...c.options].filter(o=>!o.disabled).map(o=>o.textContent), was=c.value;
