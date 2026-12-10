@@ -820,6 +820,12 @@ async function sheetImage(g,pageNo,opt){ opt=opt||{};
   if(opt.returnCanvas) return cv2;
   await deliverImage(cv2,`${slugify(gameTitle(g))}-${g.date||'game'}-${n===1?'rules':'groups'}.png`,`${gameTitle(g)} — ${n===1?'the game & rules':'groups & tee times'}`);
 }
+/* every page of a jsPDF document as a canvas, each cut down to its content — the tournament's rules sheet and pairings sheet go to BAND this way too */
+async function docCanvases(doc,opt){ opt=opt||{}; await loadPdfJs();
+  const pdf=await window.pdfjsLib.getDocument({data:doc.output('arraybuffer')}).promise, out=[];
+  for(let n=1;n<=pdf.numPages;n++){ const pg=await pdf.getPage(n), vp=pg.getViewport({scale:opt.scale||3}), cv=document.createElement('canvas'); cv.width=Math.round(vp.width); cv.height=Math.round(vp.height);
+    await pg.render({canvasContext:cv.getContext('2d'),viewport:vp}).promise; out.push(cropBlank(cv)); }
+  return out; }
 /* cut a rendered page down to its content: the last row that is not the page's ivory, plus a margin (the footer line stays with it) */
 function cropBlank(cv){ try{ const ctx=cv.getContext('2d'), w=cv.width, h=cv.height, d=ctx.getImageData(0,0,w,h).data, bg=[d[0],d[1],d[2]]; let last=h-1;
     const rowBlank=y=>{ const o=y*w*4; for(let x=0;x<w;x+=2){ const i=o+x*4; if(Math.abs(d[i]-bg[0])+Math.abs(d[i+1]-bg[1])+Math.abs(d[i+2]-bg[2])>24) return false; } return true; };
@@ -828,6 +834,15 @@ function cropBlank(cv){ try{ const ctx=cv.getContext('2d'), w=cv.width, h=cv.hei
 /* get a rendered image onto the device. Phones don't honour a download link from a script (and a home-screen app never
    does), so: the share sheet when the browser offers one (Save Image / BAND / Messages), otherwise an on-screen copy
    you can press-and-hold to save, with a Share button for a fresh tap; desktops simply download. */
+/* several pages at once (list = [{cv,name}]): a desktop downloads each file; a phone gets them all in one share sheet, or one after another in the viewer */
+async function deliverImages(list,title){ list=(list||[]).filter(x=>x&&x.cv); if(!list.length){ toast('Could not make the image'); return; }
+  if(list.length===1) return deliverImage(list[0].cv,list[0].name,title);
+  const touch=matchMedia('(pointer:coarse)').matches||/iPhone|iPad|Android/i.test(navigator.userAgent);
+  const blobs=await Promise.all(list.map(x=>new Promise(r=>x.cv.toBlob(r,'image/png')))); if(blobs.some(b=>!b)){ toast('Could not make the images'); return; }
+  if(!touch){ blobs.forEach((b,i)=>setTimeout(()=>{ const url=URL.createObjectURL(b), a=document.createElement('a'); a.href=url; a.download=list[i].name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),4000); },i*350)); toast(list.length+' images downloaded'); return; }
+  const files=blobs.map((b,i)=>new File([b],list[i].name,{type:'image/png'}));
+  if(navigator.canShare&&navigator.share&&navigator.canShare({files})){ try{ await navigator.share({files,title}); return; }catch(e){ if(e&&e.name==='AbortError') return; } }
+  for(let i=0;i<list.length;i++) await deliverImage(list[i].cv,list[i].name,`${title} — page ${i+1} of ${list.length}`); }
 async function deliverImage(cv,name,title){
   const blob=await new Promise(r=>cv.toBlob(r,'image/png')); if(!blob){ toast('Could not make the image'); return; }
   const file=new File([blob],name,{type:'image/png'}), touch=matchMedia('(pointer:coarse)').matches||/iPhone|iPad|Android/i.test(navigator.userAgent);

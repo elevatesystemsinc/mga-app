@@ -459,14 +459,14 @@ function tOverview(el,t){
   </div>
   <div class="card pad" style="display:flex;flex-direction:column;gap:12px"><div style="display:flex;justify-content:space-between;align-items:center"><h2 class="h2">Open decisions</h2><button class="ib" id="decAdd" aria-label="Add decision">${I.plus}</button></div>
     ${t.decisions.length?t.decisions.map(d=>`<label class="check" style="align-items:flex-start;font-weight:400"><input type="checkbox" data-dec="${d.id}"${d.done?' checked':''}><span style="${d.done?'text-decoration:line-through;color:var(--muted)':''}">${esc(d.text)}</span></label>`).join(''):'<span class="muted">None.</span>'}
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:8px"><span class="lbl">Payouts & rules</span>${typeof rulesSheetPDF==='function'?`<button class="btn sm" id="tRulesPdf">Rules sheet (PDF)</button>`:''}</div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:8px"><span class="lbl">Payouts & rules</span>${typeof rulesSheetPDF==='function'?`<button class="btn sm" id="tRulesPdf">Rules sheet</button>`:''}</div>
     ${t.placesPaid||t.payoutNote?`<p style="margin:0">${t.placesPaid?`<b>${+t.placesPaid} place${+t.placesPaid===1?'':'s'} paid</b>`:''}${t.placesPaid&&t.payoutNote?' · ':''}${esc(t.payoutNote||'')}</p>`:''}
     ${t.hcpTee||teeMixOf(t)?`<p style="margin:0" id="tTeeLine">${t.hcpTee?`Handicaps from the <b>${esc(t.hcpTee)}</b> tees`:''}${t.hcpTee&&teeMixOf(t)?' · ':''}${teeMixOf(t)?`Tee box challenge ${esc(teeMixPer(teeMixOf(t)))}: <b>${esc(teeMixText(teeMixOf(t)))}</b>`:''}</p>`:''}
     ${t.rules?ruleBlocksHTML(t.rules):'<span class="muted" style="font-size:13px">No rules typed yet — Tournament details → Rule sheet. The sheet still prints the format.</span>'}
     ${t.notes?`<div class="lbl" style="margin-top:8px">Notes</div><p style="margin:0;white-space:pre-wrap">${esc(t.notes)}</p>`:''}</div></div>`;
   el.querySelectorAll('[data-sch]').forEach(r=>r.onclick=()=>{const [di,id]=r.dataset.sch.split('|');editSched(t,+di,id);});
   $('schAdd').onclick=()=>editSched(t,0,null);
-  { const rp=$('tRulesPdf'); if(rp) rp.onclick=()=>rulesSheetPDF(t); }
+  { const rp=$('tRulesPdf'); if(rp) rp.onclick=e=>{ e.stopPropagation(); sheetAsk(rp,t); }; }
   el.querySelectorAll('[data-dec]').forEach(cb=>cb.onchange=()=>{t.decisions.find(d=>d.id===cb.dataset.dec).done=cb.checked;persist();render();});
   $('decAdd').onclick=()=>openDrawer({kicker:t.name,title:'Add decision',body:field('Decision to make','decT',''),save:()=>{const v=fv('decT'); if(!v) return false; t.decisions.push({id:uid(),text:v,done:false});}});
 }

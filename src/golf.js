@@ -1088,8 +1088,8 @@ function gGroups(el,ev){
    :`<div class="empty"><b>No groups yet</b><span>${teamsReady?`The ${U.multi.length} teams are set. Build the groups from them — each team plays together${F.count>1?', inside its flight':''} — then put them on their holes.`:F.count>1?'Build the groups from the flights — groups stay inside each flight.':'Build the groups from the field, or add them by hand.'}</span></div>`}</div>`}`;
   $('ggAdd').onclick=()=>editGroup(ev,null); $('ggBuild').onclick=()=>buildGroups(ev);
   const pr=$('ggPrint'); if(pr) pr.onclick=()=>printScorecards(ev);
-  const rl=$('ggRules'); if(rl) rl.onclick=()=>rulesSheetPDF(evTourney(ev));
-  { const a=$('ggPair'); if(a) a.onclick=()=>rulesSheetPDF(evTourney(ev),{rules:false,pairings:true,ev}); const b=$('ggMail'); if(b) b.onclick=()=>emailFieldDrawer(evTourney(ev),ev); }
+  const rl=$('ggRules'); if(rl) rl.onclick=e=>{ e.stopPropagation(); sheetAsk(rl,evTourney(ev)); };
+  { const a=$('ggPair'); if(a) a.onclick=e=>{ e.stopPropagation(); sheetAsk(a,evTourney(ev),{rules:false,pairings:true,ev}); }; const b=$('ggMail'); if(b) b.onclick=()=>emailFieldDrawer(evTourney(ev),ev); }
   const gt=$('ggTeams'); if(gt) gt.onclick=()=>{ view.getab='teams'; render(); };
   el.querySelectorAll('[data-ggv]').forEach(b=>b.onclick=()=>{ view.ggv=b.dataset.ggv; render(); });
   el.querySelectorAll('[data-gg]').forEach(r=>r.onclick=()=>editGroup(ev,ev.groups.find(g=>g.id===r.dataset.gg)));

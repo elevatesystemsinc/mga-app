@@ -999,6 +999,13 @@ flight positions (lots matched by member id or name). **Results sheet (PDF)** = 
   drawer (`#fmOff`: the link will say so until it is on). The e-mail's **Open live scoring** button and the rules sheet's leaderboard QR are now printed whatever the state — they
   used to be left out of a draft event. The link, the group IDs and the QR codes never change with the switch. Not built: a time that turns it on by itself (the owner turns it on),
   the switch on a small group's game page (a game is on from the start; Close / Open scoring there as before).
+- **The rules sheet and the pairings sheet as images** (the owner, Dec 10, 2026: "download images of the T-sheet and the rule sheet to be able to post to Band. Band doesn't allow
+  PDF upload. I need the options for both… when I select download rule sheet, it should ask me if I want a PDF or an image"). Every **Rules sheet** / **Pairings sheet** button
+  (Overview `#tRulesPdf`, Rounds tab `#rndRules`, the Groups step `#ggRules` / `#ggPair`) calls `sheetAsk(btn, t, opt)` (rounds.js): a two-line `popMenu` under the button —
+  *PDF (print or e-mail)* → `rulesSheetPDF`, *image (to post on BAND)* → `rulesSheetImage(t, opt)`: the SAME document built with `image:true` (the Live leaderboard strip then follows
+  the rules instead of sitting at the foot of the page), every page rendered through pdf.js at scale 3 and cut to its content (`docCanvases(doc)` in games.js, with the game
+  sheet's `cropBlank`), handed over by `deliverImages(list, title)` — a desktop downloads `<tournament>-rules.png` / `-pairings.png` (`-1`, `-2`… when a sheet runs to more pages), a
+  phone gets the share sheet (Save Image / BAND), else the press-and-hold viewer. `tests/test_rules.py` §6b. Not built: an image of the e-mail's rules-and-pairings pair in one tap.
 - **Tee boxes played, marked on the scoring page** (the owner, Dec 9, 2026, on the same challenge: "on live scoring i would like to make it where they have to tell us what box they
   played and keep them from picking a box more times than what is allowed… make that also a toggle for similar events"). `tee-box-setup.sql` (applied), `tests/test_teebox.py`.
   **The switch**: Tournament details → *Tee boxes on live scoring* (`#eMixTrack`, under the challenge) → `t.teeMix.track`; on for a challenge typed for the first time, a challenge from

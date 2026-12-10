@@ -40,7 +40,7 @@ function tRounds(el,t){
   const cols=`grid-template-columns:48px minmax(0,1.8fr) 60px repeat(${R.rounds.length},88px) 96px`;
   const cell=(u,r)=>{ const x=u.rounds[r.id]; if(!x||!x.n) return '<span class="r muted">—</span>'; return `<span class="r"${x.groupId?` data-rcard="${r.id}|${esc(x.groupId)}|${esc(x.pid)}" title="Open the scorecard" style="cursor:pointer;text-decoration:underline dotted"`:''}>${esc(x.txt)}${x.complete?'':`<br><small class="muted">thru ${esc(x.thru)}</small>`}</span>`; };
   el.innerHTML=`<div class="card" style="overflow:hidden"><div class="cardhead"><div><h2 class="h2">Rounds</h2><span class="muted">${t.days} day${t.days>1?'s':''} · ${t.teamSize>1?t.teamSize+'-player teams':'individual'} · the field’s ${t.field.length} players</span></div>
-      <div class="actions">${rs.length?'':`<button class="btn" id="rndSuggest">Suggest rounds</button>`}${rs.length?`<button class="btn" id="rndRules">Rules sheet (PDF)</button>`:''}${rs.some(r=>roundEvent(r)&&roundEvent(r).groups.length)?`<button class="btn" id="rndMail">E-mail pairings & rules</button>`:''}<button class="btn" id="rndAdd">${I.plus}Add round</button>${missing.length?`<button class="btn pri" id="rndBuild"${t.field.length?'':' disabled'}>Create scoring event${missing.length>1?'s':''} (${missing.length})</button>`:''}</div></div>
+      <div class="actions">${rs.length?'':`<button class="btn" id="rndSuggest">Suggest rounds</button>`}${rs.length?`<button class="btn" id="rndRules">Rules sheet</button>`:''}${rs.some(r=>roundEvent(r)&&roundEvent(r).groups.length)?`<button class="btn" id="rndMail">E-mail pairings & rules</button>`:''}<button class="btn" id="rndAdd">${I.plus}Add round</button>${missing.length?`<button class="btn pri" id="rndBuild"${t.field.length?'':' disabled'}>Create scoring event${missing.length>1?'s':''} (${missing.length})</button>`:''}</div></div>
     ${rs.length?`<div class="tw"><div class="t" style="min-width:680px">${rs.map(r=>rrow(r)+act(r)).join('')}</div></div>`:`<div class="empty"><b>No rounds yet</b><span>Declare each day’s format — for example Saturday front nine scramble / back nine shamble, Sunday best ball — each gets a live scoring event the moment it exists. Results below total the rounds.</span></div>`}
     ${!t.field.length&&rs.length?'<div class="banner">Every round has its scoring event. Add the field and the players flow into it as they sign up.</div>':''}
     ${(()=>{ const evs=rs.map(roundEvent).filter(Boolean), off=evs.filter(e=>scoringIsOff(e)&&e.groups.length), today=off.filter(e=>isToday(e.date)); if(!off.length) return ''; return `<div class="banner" id="rndOff"${today.length?' style="border-color:#C9A227"':''}>${today.length?`<b>Live scoring is off and ${today.length===1?'this round is':'these rounds are'} today.</b> `:'<b>Live scoring is off.</b> '}Anyone who opens the scoring link reads “Live scoring is not active yet for this event.” Turn it on from the round when it is ready to start — the link, the group IDs and the QR codes stay the same.</div>`; })()}</div>
@@ -61,7 +61,7 @@ function tRounds(el,t){
   el.querySelectorAll('[data-rbs]').forEach(b=>b.onclick=e=>{ e.stopPropagation(); pairByStandings(t,tournamentRounds(t).find(r=>r.id===b.dataset.rbs)); });
   wireFlightsCard(el,t);
   const pdf=$('rndPdf'); if(pdf) pdf.onclick=()=>resultsPDF(t);
-  { const a=$('rndRules'); if(a) a.onclick=()=>rulesSheetPDF(t); const b=$('rndMail'); if(b) b.onclick=()=>emailFieldDrawer(t); }
+  { const a=$('rndRules'); if(a) a.onclick=e=>{ e.stopPropagation(); sheetAsk(a,t); }; const b=$('rndMail'); if(b) b.onclick=()=>emailFieldDrawer(t); }
   el.querySelectorAll('[data-rcg]').forEach(b=>b.onclick=e=>{ e.stopPropagation(); copyRoundSetup(t,tournamentRounds(t).find(r=>r.id===b.dataset.rcg),true); });
   el.querySelectorAll('[data-rb]').forEach(b=>b.onclick=()=>{ t.resultsBasis=b.dataset.rb; persist(); render(); });
   el.querySelectorAll('[data-rf]').forEach(b=>b.onclick=()=>{ view.rflight=b.dataset.rf; render(); });
@@ -319,6 +319,20 @@ function pairingList(ev){ const rows=ev.groups.filter(g=>g.players.length).map(g
     const keys=[...new Set(x.g.players.map(p=>p.team||''))];
     x.teams=keys.map(k=>({key:k,no:k&&typeof teamNo==='function'?teamNo(k):'',players:byIx(x.g.players.filter(p=>(p.team||'')===k))})); });
   return rows; }
+/* The same sheets as pictures, because BAND takes no PDF (the owner, Dec 10, 2026: "download images of the tee sheet and the rule sheet to be able to post to
+   Band… when I select download rule sheet, it should ask me if I want a PDF or an image"). sheetAsk(btn,t,opt) is what every Rules sheet / Pairings sheet
+   button calls: a two-line menu under the button — PDF, or Image. rulesSheetImage renders the very same document page by page (pdf.js, scale 3, the empty
+   foot cut off) and hands the PNGs over through deliverImages: a download on a desktop, the share sheet on a phone. */
+function sheetAsk(btn,t,opt){ opt=opt||{}; if(!t){ toast('This event is not part of a tournament'); return; }
+  const what=opt.pairings&&opt.rules===false?'Pairings sheet':'Rules sheet';
+  popMenu(btn,[{k:'pdf',t:what+' — PDF (print or e-mail)',run:()=>rulesSheetPDF(t,opt)},{k:'img',t:what+' — image (to post on BAND)',run:()=>rulesSheetImage(t,opt)}]); }
+async function rulesSheetImage(t,opt){ opt=Object.assign({rules:true,pairings:false},opt||{});
+  const doc=await rulesSheetPDF(t,Object.assign({},opt,{returnDoc:true,image:true})); if(!doc) return;
+  toast('Making the image…'); let cvs; try{ cvs=await docCanvases(doc,{scale:opt.scale||3}); }catch(e){ toast(e&&e.message||'Could not make the image'); return; }
+  const kind=opt.rules&&opt.pairings?'rules-and-pairings':opt.pairings?'pairings':'rules', base=`${slugify(t.name)}-${kind}`, title=`${t.name} — ${opt.pairings&&!opt.rules?'pairings & hole assignments':'rules'}`;
+  const list=cvs.map((cv,i)=>({cv,name:cvs.length>1?`${base}-${i+1}.png`:`${base}.png`}));
+  if(opt.returnCanvases) return list;
+  await deliverImages(list,title); }
 async function rulesSheetPDF(t,opt){
   opt=Object.assign({rules:true,pairings:false},opt||{}); if(!t){ toast('This event is not part of a tournament'); return; }
   try{ await loadJsPDF(); }catch(e){ toast(e.message); return; }
@@ -369,7 +383,7 @@ async function rulesSheetPDF(t,opt){
       y+=14; });
     if(sign){ need(30); font('PublicSansXB','normal',10,NAVY); doc.text(sign.h.toUpperCase(),W/2,y+4,{align:'center',charSpace:1.6}); const sw=doc.getTextWidth(sign.h.toUpperCase())+sign.h.length*1.6; doc.setDrawColor(...GOLD); doc.setLineWidth(1); doc.line(W/2-sw/2-44,y+.5,W/2-sw/2-12,y+.5); doc.line(W/2+sw/2+12,y+.5,W/2+sw/2+44,y+.5); y+=30; }
     // ---- the live leaderboard: a QR that opens the board and nothing else (the owner, Dec 9: "the qr on the rules sheet should be leaderboard only") — scoring is the scorecard's own QR
-    if(ev0){ const link=scoringLink(ev0)+'&view=board', short=link.replace(/^https?:\/\//,''), h=70; need(h+10); if(y<H-40-h-8) y=H-40-h-8;
+    if(ev0){ const link=scoringLink(ev0)+'&view=board', short=link.replace(/^https?:\/\//,''), h=70; need(h+10); if(!opt.image&&y<H-40-h-8) y=H-40-h-8;   // printed, the strip sits at the foot of the page; as an image it follows the rules, so the page crops to its content
       doc.setFillColor(...WHITE); doc.setDrawColor(...NAVY); doc.setLineWidth(1.3); doc.roundedRect(L,y,R2-L,h,9,9,'FD');
       const qs=50, drew=typeof drawQR==='function'?drawQR(doc,link,L+14,y+10,qs):0, TX=L+14+(drew?qs+16:2);
       font('PublicSansXB','normal',7.8,GOLDDK); doc.text('LIVE LEADERBOARD',TX,y+19,{charSpace:1.4});

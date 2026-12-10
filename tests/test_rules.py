@@ -92,6 +92,21 @@ async def main():
     check('a group lists its players lowest index first whatever order they sit in',r['where']==['Hole 1','Hole 2','Hole 3','Hole 4','Hole 5','Hole 6'] and r['ix']==sorted(r['ix']) and r['seat']!=sorted(r['seat']),json.dumps(r))
     r=await pg.evaluate("()=>{ "+T+""" view.geid=ev.id; view.getab='groups'; go('golf'); return {btns:['ggRules','ggPair','ggMail'].map(i=>!!document.getElementById(i))}; }""")
     check('the Groups step offers Rules sheet, Pairings sheet and E-mail pairings & rules',r['btns']==[True,True,True],json.dumps(r))
+    # ---- 6b. PDF or image: BAND takes no PDF
+    r=await pg.evaluate("""async()=>{ document.getElementById('ggRules').click(); const m1=[...document.querySelectorAll('.pmenu button')].map(x=>x.textContent); closePopMenu();
+      document.getElementById('ggPair').click(); const m2=[...document.querySelectorAll('.pmenu button')].map(x=>x.textContent); closePopMenu(); return {m1,m2}; }""")
+    check('Rules sheet and Pairings sheet each ask: PDF or image',r['m1']==['Rules sheet — PDF (print or e-mail)','Rules sheet — image (to post on BAND)'] and r['m2']==['Pairings sheet — PDF (print or e-mail)','Pairings sheet — image (to post on BAND)'],json.dumps(r))
+    r=await pg.evaluate("async()=>{ "+T+""" try{ const a=await rulesSheetImage(t,{returnCanvases:true}), b=await rulesSheetImage(t,{rules:false,pairings:true,ev,returnCanvases:true}); const o=l=>l.map(x=>[x.name,x.cv.width,x.cv.height]); return {a:o(a),b:o(b)}; }catch(e){ return {err:String(e&&e.message||e)}; } }""")
+    full=792*3
+    check('the images: one PNG each at three times the page, cut down to the content (no empty foot)',not r.get('err') and len(r['a'])==1 and len(r['b'])==1 and r['a'][0][0]=='fall-bash-rules.png' and r['b'][0][0]=='fall-bash-pairings.png' and r['a'][0][1]==612*3 and 600<r['a'][0][2]<full and 300<r['b'][0][2]<full,json.dumps(r))
+    async with pg.expect_download() as dl:
+      await pg.evaluate("()=>{ document.getElementById('ggPair').click(); [...document.querySelectorAll('.pmenu button')][1].click(); }")
+    f=await dl.value
+    check('choosing the image downloads a PNG; choosing the PDF downloads the PDF',f.suggested_filename=='fall-bash-pairings.png',f.suggested_filename)
+    async with pg.expect_download() as dl:
+      await pg.evaluate("()=>{ document.getElementById('ggRules').click(); [...document.querySelectorAll('.pmenu button')][0].click(); }")
+    f=await dl.value
+    check('…and the PDF is still one tap away',f.suggested_filename=='fall-bash-rules.pdf',f.suggested_filename)
     check('no page errors (local)',not errs,str(errs)[:400])
     # ---- 7. the fake: the e-mail to the field
     fdb=FakeDB(); fdb.seed_tenant('wccc','Walnut Creek Country Club',{'golf':True},login_email='pro@wccc.org',plan='golf')
