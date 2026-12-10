@@ -2027,7 +2027,7 @@ groups, printed scorecards — the printed cards include a live-scoring QR that 
   signed up for texts from <Club> and its organizations. Msg & data rates may apply, frequency varies. Reply STOP to opt out, HELP for
   help.", `template 'optin'`, never twice for a phone already in); the portal card and the editor's checkbox carry the disclosure
   (frequency varies, rates may apply, STOP / HELP, never shared). **`site/sms-opt-in.html`** is the hosted opt-in documentation the
-  carriers ask for (the program, the three ways in with screenshots `site/img/sms-portal-*.jpg` / `sms-staff.jpg` from a fictional
+  carriers ask for (the program, the ways in with screenshots `site/img/sms-portal-*.jpg` from a fictional
   club, the confirmation / STOP / HELP texts, privacy); submit it as the opt-in URL on every toll-free verification.
   **Twilio's 30507 on the house number (Dec 8, 2026: "Opt-In Does Not Match Use Case/ Website Details"):** the consent wording named only the club,
   never Flagstick LLC (the verified business), and did not list the message types. Now every opt-in point — the portal card, the registration page's
@@ -2036,6 +2036,30 @@ groups, printed scorecards — the printed cards include a live-scoring QR that 
   a fictional club, captured on the fake — the script is a one-off, re-capture the same way when a screen changes); the house verification drawer
   (`tfvDrawer({house:true})`, `OPTIN_URLS`) is prefilled with the ISV use case, three samples, `use_cases` ACCOUNT_NOTIFICATIONS + CUSTOMER_CARE and
   `optin_urls` = the page plus each screenshot; the site's footers read Flagstick LLC. Resubmit from the portal's Communications page.
+  **The house number is Flagstick Golf's own (Dec 10, 2026).** Twilio rejected the Dec 8 submission with **30474** ("End Business Details Must Be Accurate and
+  Complete") and its support wrote that Flagstick was "operating as an ISV on behalf of the golf clubs… the end business information must correspond to each
+  individual end business… Each business must have its own dedicated TFN". The owner's answer — "the users both golfers and staff are customers of flagstick. We
+  can have the header of the message be Flagstick Golf" — and, after asking support, "They said that should work". The product now IS that model (a submission may
+  never say one thing while the number does another): on the house number (`smsOnHouse()` = no verified number of the club's own) **(1) the sender is Flagstick
+  Golf** — every text opens `Flagstick Golf: ` (`HOUSE_BRAND`, `smsPrefix()`) and names the club in full inside the sentence; **(2) Flagstick writes every message** —
+  `HOUSE_TEMPLATES` (tee · pairings · scoring · reg · results · statement · dues · band; ONE list between `/*HOUSE_TEMPLATES*/` markers in `src/comms.js` and in
+  `supabase/functions/sms/index.ts`, kept identical — test_comms compares them — and read from comms.js by the fake): `send` takes `{template, vars}` and the
+  SERVER writes the text (`houseBody`: the event must be one of the organization's own, the link an https page on flagstickhub.com / the tenant's hosts / its
+  website's hosts — band.us for the BAND invite —, the time formatted server-side); a free `body` is refused (`HOUSE_ONLY`), a typed `reply` is refused, and a golfer
+  who texts the number gets one automatic note a day (`template 'noreply'`, sms-inbound) while the message still lands in the club's inbox; **(3) the golfer opts in
+  themselves, to Flagstick Golf** — the portal card, the registration page's box (`regPub().smsHouse` / `smsFrom` choose the wording) or START; **the office cannot
+  tick Texts OK on the house number** (`smsEditorHTML(mm)` in comms.js is the directory editor's line: off and explained, untick to turn off; the `consent` action
+  refuses a staff "in" with `HOUSE_OPTIN` unless source `registration` matches a `member_reg_entries` row whose member ticked the box). The hub: `housePickHTML` /
+  `houseWire` / `houseVars` / `housePreview` are the picker in Send a text (`smsSendDrawer`) and in the notice composer's Text card (`d.smsT`, kept on the row as
+  `results.sms.pick` for Send again); Templates → `houseTemplatesDrawer` (read-only); the thread drawer's reply box is off. **A club with its own verified number
+  keeps everything as before** (its name in front, its own words and templates, replies, Texts OK by staff). The submission: `tfvDrawer` carries DBA, business
+  type, the opt-in confirmation, the HELP reply, privacy / terms URLs and — on a rejected number — *What changed*; `verify` **edits a `TWILIO_REJECTED`
+  verification** (`POST …/Tollfree/Verifications/{sid}` with `EditReason`, which keeps the place in Twilio's priority queue for 7 days) instead of opening a second
+  one, refuses while one is in review, and `status` keeps `error_code` / `edit_allowed`. On a toll-free number Twilio answers HELP itself ("Reply STOP to
+  unsubscribe. Msg&Data Rates May Apply.") and never forwards it, so that is what the form and the page say. `site/sms-opt-in.html` is rewritten to the same
+  model (every notice listed, three ways in, screenshots `sms-portal-*.jpg`, `sms-register.jpg`, `sms-send.jpg` from the fictional Bushwood on the fake;
+  privacy.html / terms.html follow). **The edit call has not been run against Twilio** (the first resubmission is the proof). Not built: notices that send
+  themselves (a tee-time reminder the night before, pairings on publish) — today a person picks the notice; a per-club count of house texts.
   Not built: notifications to the board when a reply arrives (the inbox shows it), quiet hours.
 - **The Communications hub (Dec 1, 2026; the owner: "a communications hub under membership… any board member to send out notifications, whether it
   be via text message or email… a rich HTML email, just like Outlook… style and add images… go out using the notification template… sign off using

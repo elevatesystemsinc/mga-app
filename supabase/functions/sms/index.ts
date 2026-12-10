@@ -1,8 +1,11 @@
 // Flagstick — text messaging through Twilio. Deploy as the Edge Function `sms` (JWT on).
 //
-// A club texts from its own verified toll-free number, else from Flagstick's house number (tenant null in sms_numbers);
-// every message opens with the organization's name. Consent is per club per phone (sms_consent): nothing goes to a phone
-// without an 'in' row, except a reply to someone who texted us. Credentials (integrations-setup.sql, entered in the software):
+// A club texts from its own verified toll-free number, else from Flagstick's house number (tenant null in sms_numbers).
+// THE HOUSE NUMBER IS FLAGSTICK'S OWN (Twilio, Dec 10, 2026: one number for several clubs is verifiable only when Flagstick is the
+// sender the golfer opted in to and the sole writer of the content): every text from it opens "Flagstick Golf: " and is one of
+// HOUSE_TEMPLATES below, its blanks filled from the hub's own data and checked here; a typed message or a typed reply is refused.
+// A club's own number opens with the organization's name and takes what the club writes. Consent is per club per phone
+// (sms_consent): nothing goes to a phone without an 'in' row, except a reply to someone who texted us. Credentials (integrations-setup.sql, entered in the software):
 // a club's own Twilio account (its 'twilio' row) for its own number, else Flagstick's house account (scope 'flagstick'), else
 // the TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN secrets; a number remembers the account that holds it (sms_numbers.account_sid).
 //
@@ -10,11 +13,11 @@
 //   organization (send / reply / read within its organization), or a member of the club (consent, by the directory e-mail).
 //   house                                   admin: the house number and whether Twilio is configured
 //   buy        {tenant|null}                admin, or staff for their club: buy a toll-free number (SmsUrl → sms-inbound)
-//   verify     {tenant|null, form}          submit the toll-free verification (Twilio Tollfree Verifications)
+//   verify     {tenant|null, form}          submit the toll-free verification (Twilio Tollfree Verifications); a rejected one is EDITED (same Sid, EditReason) so it keeps its place in the resubmission queue
 //   status     {tenant|null}                refresh the verification's status
 //   test       {tenant|null, to}            admin / staff: one test text to one phone from the scope's number, verified or not (Twilio's answer comes back)
-//   send       {tenant, org, to:[{person_id, phone, name}], body, template?, test?}   one text per recipient, consent checked
-//   reply      {message_id, body}           answer an inbound text in its thread (consent not needed: they wrote to us)
+//   send       {tenant, org, to:[{person_id, phone, name}], body, template?, vars?, test?}   one text per recipient, consent checked; on the house number: template (a HOUSE_TEMPLATES id) + vars {event, link, date, time, month, season}, never a body
+//   reply      {message_id, body}           answer an inbound text in its thread (consent not needed: they wrote to us); a club's own number only
 //   consent    {tenant, ok, phone?, person_id?, source?}   a member sets their own (by e-mail); staff set anyone's
 //   my_consent {tenant}                     a member: their phone and whether texts are on
 //   mark_read  {ids}                        staff / board: the inbox
@@ -34,6 +37,33 @@ async function twilio(c: Creds, path: string, form?: Record<string, string | str
   const r = await fetch(url, { method: form ? "POST" : "GET", headers: { Authorization: "Basic " + btoa(c.sid + ":" + c.tok), ...(form ? { "Content-Type": "application/x-www-form-urlencoded" } : {}) }, body });
   const out = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error((out?.message || ("Twilio " + r.status)) + (out?.code ? " (error " + out.code + ")" : ""));
+  return out;
+}
+// The house number's notices. The SAME block (byte for byte, between the markers) is in src/comms.js for the hub's preview and is read
+// by the tests' fake; tests/test_comms.py compares the two. {club} and {org} are filled here from the club document, the rest from vars.
+const HOUSE_BRAND = "Flagstick Golf";
+const HOUSE_OPTIN = "On Flagstick’s number a golfer signs up for texts themselves — in the member portal, on the registration page, or by texting START. The office can turn them off here.";
+const HOUSE_TEMPLATES: { id: string; name: string; text: string; pick?: boolean }[] = /*HOUSE_TEMPLATES*/[
+  {"id":"tee","name":"Tee time reminder","text":"Reminder: your tee time at {club} is {when}."},
+  {"id":"pairings","name":"Pairings posted","text":"Pairings for {event} at {club} are posted: {link}"},
+  {"id":"scoring","name":"Live scoring is open","text":"Live scoring for {event} at {club} is open: {link}"},
+  {"id":"reg","name":"Registration open","text":"Registration for {event} at {club} is open: {link}"},
+  {"id":"results","name":"Results posted","text":"Results for {event} at {club} are posted: {link}"},
+  {"id":"statement","name":"Statement ready","text":"Your {month} statement from {club} is ready in the member portal: {link}"},
+  {"id":"dues","name":"Dues reminder","text":"A reminder from {org} that {season} dues are due. Pay in the member portal or at the golf shop."},
+  {"id":"band","name":"BAND invite","text":"Welcome to {org}. Join the members' group on BAND: {link}","pick":false}
+]/*HOUSE_TEMPLATES*/;
+const HOUSE_ONLY = "Flagstick’s number sends Flagstick’s own notices only — choose a notice, or text from the club’s own number";
+const BASE_DOMAIN = Deno.env.get("BASE_DOMAIN") || "flagstickhub.com";
+const bareHost = (h: string) => String(h || "").toLowerCase().replace(/^www\./, "");
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+// "Saturday, Dec 12 at 10:00 AM" from 2026-12-12 and 10:00: the hub sends a date and a time, never words
+function whenText(date: unknown, time: unknown) {
+  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date || "")); if (!d) return "";
+  const dt = new Date(Date.UTC(+d[1], +d[2] - 1, +d[3])); if (isNaN(dt.getTime())) return "";
+  let out = DAYS[dt.getUTCDay()] + ", " + MONTHS[dt.getUTCMonth()].slice(0, 3) + " " + dt.getUTCDate();
+  const t = /^(\d{1,2}):(\d{2})$/.exec(String(time || "")); if (t && +t[1] < 24 && +t[2] < 60) { const h = +t[1]; out += " at " + ((h % 12) || 12) + ":" + t[2] + (h < 12 ? " AM" : " PM"); }
   return out;
 }
 const STATUS_MAP: Record<string, string> = { TWILIO_APPROVED: "verified", TWILIO_REJECTED: "rejected", PENDING_REVIEW: "pending", IN_REVIEW: "pending", TWILIO_PENDING: "pending" };
@@ -63,6 +93,41 @@ Deno.serve(async (req) => {
     const numberFor = async (t: string | null) => {
       if (t) { const { data } = await admin.from("sms_numbers").select("*").eq("tenant", t).eq("status", "verified").limit(1); if (data && data[0]) return data[0]; }
       const { data: h } = await admin.from("sms_numbers").select("*").is("tenant", null).eq("status", "verified").limit(1); return h && h[0] || null;
+    };
+    // the number a club would text from whatever its status: is it the house number? (the wording at every opt-in point follows it)
+    const isHouse = (n: any) => !n || !n.tenant;
+    const clubLabel = (doc: any) => doc?.name || doc?.short || "your club";   // a house notice names the club in full
+    const houseOrg = (doc: any, o: string) => (o === "club" || !o) ? clubLabel(doc) : `${orgName(doc, o)} at ${clubLabel(doc)}`;
+    // every name the organization's own records give an event: the only words a notice's {event} may carry
+    const eventNames = async (t: string, o: string, club: any) => {
+      const doc = !o || o === "club" ? club : (await admin.from("mga_hub").select("data").eq("tenant", t).eq("id", o).maybeSingle()).data?.data;
+      const out = new Set<string>(); const add = (x: any) => { const v = String(x?.name || "").trim().toLowerCase(); if (v) out.add(v); };
+      (doc?.tournaments || []).forEach(add); (doc?.golf?.events || []).forEach(add); (doc?.games || []).forEach(add); (doc?.events || []).forEach(add); (doc?.fund?.events || []).forEach(add);
+      return out;
+    };
+    // the hosts a notice may link to: Flagstick's own, the club's extra hosts, the domains of its organizations' websites
+    const linkHosts = async (t: string) => {
+      const out = new Set<string>();
+      const { data: tr } = await admin.from("tenants").select("hosts").eq("slug", t).maybeSingle(); (Array.isArray(tr?.hosts) ? tr.hosts : []).forEach((h: any) => out.add(bareHost(String(h))));
+      const { data: sites } = await admin.from("org_sites").select("hosts").eq("tenant", t); (sites || []).forEach((r: any) => (Array.isArray(r.hosts) ? r.hosts : []).forEach((h: any) => out.add(bareHost(String(h)))));
+      return out;
+    };
+    // a house notice: the template, its blanks checked one by one → the words after "Flagstick Golf: ", or why not
+    const houseBody = async (t: string, o: string, doc: any, id: string, vars: any): Promise<{ text?: string; error?: string }> => {
+      const T = HOUSE_TEMPLATES.find((x) => x.id === id); if (!T) return { error: HOUSE_ONLY };
+      const v = vars || {}; const fill: Record<string, string> = { club: clubLabel(doc), org: houseOrg(doc, o) };
+      const need = (k: string) => T.text.includes("{" + k + "}");
+      if (need("event")) { const ev = String(v.event || "").trim().slice(0, 80); if (!ev) return { error: "Choose the event" }; if (!(await eventNames(t, o, doc)).has(ev.toLowerCase())) return { error: "That event is not one of this organization’s — choose it from the list" }; fill.event = ev; }
+      if (need("link")) {
+        let u: URL; try { u = new URL(String(v.link || "")); } catch (_) { return { error: "Choose the link" }; }
+        const h = bareHost(u.hostname); const ours = u.protocol === "https:" && (id === "band" ? (h === "band.us" || h.endsWith(".band.us")) : (h === BASE_DOMAIN || h.endsWith("." + BASE_DOMAIN) || (await linkHosts(t)).has(h)));
+        if (!ours) return { error: id === "band" ? "The BAND invite must be a band.us link" : "A notice can only link to the club’s own Flagstick pages" };
+        fill.link = u.toString();
+      }
+      if (need("when")) { const w = whenText(v.date, v.time); if (!w) return { error: "Choose the day and the time" }; fill.when = w; }
+      if (need("month")) { const m = /^(\d{4})-(\d{2})$/.exec(String(v.month || "")); if (!m || +m[2] < 1 || +m[2] > 12) return { error: "Choose the month" }; fill.month = MONTHS[+m[2] - 1] + " " + m[1]; }
+      if (need("season")) { if (!/^\d{4}$/.test(String(v.season || ""))) return { error: "Choose the season" }; fill.season = String(v.season); }
+      return { text: T.text.replace(/\{(\w+)\}/g, (_m, k) => fill[k] ?? "") };
     };
     const inboundUrl = url + "/functions/v1/sms-inbound";
     // the credentials: a club's own account (integrations, scope = the tenant), Flagstick's house account, else the function's secrets
@@ -105,11 +170,23 @@ Deno.serve(async (req) => {
         BusinessStreetAddress: String(f.street || ""), BusinessCity: String(f.city || ""), BusinessStateProvinceRegion: String(f.state || ""), BusinessPostalCode: String(f.zip || ""), BusinessCountry: "US",
         BusinessContactFirstName: String(f.contact_first || ""), BusinessContactLastName: String(f.contact_last || ""), BusinessContactEmail: String(f.contact_email || email), BusinessContactPhone: e164(f.contact_phone) || "",
         AdditionalInformation: String(f.additional || ""),
+        BusinessType: ["PRIVATE_PROFIT", "PUBLIC_PROFIT", "SOLE_PROPRIETOR", "NON_PROFIT", "GOVERNMENT"].includes(String(f.business_type)) ? String(f.business_type) : "PRIVATE_PROFIT",
+        DoingBusinessAs: String(f.dba || ""), PrivacyPolicyUrl: String(f.privacy_url || ""), TermsAndConditionsUrl: String(f.terms_url || ""),
+        OptInConfirmationMessage: String(f.optin_message || ""), HelpMessageSample: String(f.help_message || ""),
       };
-      if (f.ein) { form.BusinessRegistrationNumber = String(f.ein).replace(/\D/g, ""); form.BusinessRegistrationAuthority = "EIN"; }
-      let out: any; try { out = await twilio(c, "https://messaging.twilio.com/v1/Tollfree/Verifications", form); } catch (e) { return json({ error: String((e as Error).message || e) }); }
+      if (f.ein) { form.BusinessRegistrationNumber = String(f.ein).replace(/\D/g, ""); form.BusinessRegistrationAuthority = "EIN"; form.BusinessRegistrationCountry = "US"; }
+      // a verification Twilio rejected is edited in place (the same Sid, with the reason): inside its edit window that is the prioritized
+      // resubmission; a number with none yet gets a new one
+      let prev: any = null; if (n.verification_sid || n.sid) { try { prev = n.verification_sid ? await twilio(c, "https://messaging.twilio.com/v1/Tollfree/Verifications/" + n.verification_sid) : ((await twilio(c, "https://messaging.twilio.com/v1/Tollfree/Verifications?TollfreePhoneNumberSid=" + encodeURIComponent(n.sid || "") + "&PageSize=20"))?.verifications || []).slice().sort((x: any, y: any) => String(y.date_created || "").localeCompare(String(x.date_created || "")))[0] || null; } catch (_) { prev = null; } }
+      const edit = !!(prev && prev.sid && String(prev.status) === "TWILIO_REJECTED");
+      if (prev && prev.sid && !edit && String(prev.status) !== "TWILIO_APPROVED") return json({ error: "Twilio is still reviewing the last submission (" + String(prev.status || "pending").toLowerCase().replace(/_/g, " ") + ") — it can be changed once they answer" });
+      let out: any;
+      try {
+        if (edit) { const ef: Record<string, string | string[]> = { ...form, EditReason: String(f.edit_reason || "Resubmitted with the corrections Twilio asked for.").slice(0, 500) }; delete ef.TollfreePhoneNumberSid; out = await twilio(c, "https://messaging.twilio.com/v1/Tollfree/Verifications/" + prev.sid, ef); }
+        else out = await twilio(c, "https://messaging.twilio.com/v1/Tollfree/Verifications", form);
+      } catch (e) { return json({ error: String((e as Error).message || e) + (edit ? " — Twilio would not take the edit of " + prev.sid : "") }); }
       const status = STATUS_MAP[String(out.status || "")] || "pending";
-      const patch = { status, verification_sid: out.sid || null, verification: { submitted: f, at: now, by: who, twilio: { sid: out.sid, status: out.status, rejection_reason: out.rejection_reason || null } }, updated_at: now };
+      const patch = { status, verification_sid: out.sid || null, verification: { submitted: f, at: now, by: who, edited: edit, twilio: { sid: out.sid, status: out.status, rejection_reason: out.rejection_reason || null } }, updated_at: now };
       await admin.from("sms_numbers").update(patch).eq("id", n.id);
       return json({ ok: true, number: { ...n, ...patch } });
     }
@@ -129,7 +206,7 @@ Deno.serve(async (req) => {
         }
       } catch (e) { return json({ error: String((e as Error).message || e) }); }
       const status = STATUS_MAP[String(out.status || "")] || n.status;
-      const patch = { status, verification_sid: out.sid || n.verification_sid || null, verification: { ...(n.verification || {}), twilio: { sid: out.sid, status: out.status, rejection_reason: out.rejection_reason || null, edit_expiration: out.edit_expiration || null }, checked: now }, updated_at: now };
+      const patch = { status, verification_sid: out.sid || n.verification_sid || null, verification: { ...(n.verification || {}), twilio: { sid: out.sid, status: out.status, rejection_reason: out.rejection_reason || null, error_code: out.error_code || null, rejection_reasons: out.rejection_reasons || null, edit_allowed: out.edit_allowed ?? null, edit_expiration: out.edit_expiration || null }, checked: now }, updated_at: now };
       await admin.from("sms_numbers").update(patch).eq("id", n.id);
       return json({ ok: true, number: { ...n, ...patch } });
     }
@@ -142,7 +219,7 @@ Deno.serve(async (req) => {
       const { data: houseRows } = await admin.from("sms_numbers").select("*").is("tenant", null).limit(1);
       const n = (ownRows && ownRows[0]) || (houseRows && houseRows[0]); if (!n) return json({ error: "No number to test from yet" });
       const c = await credsForNumber(n); if (!c) return json({ error: "not configured: add the Twilio account under Communications" });
-      const doc = tenant ? await clubDoc(tenant) : null; const name = doc ? (doc.short || doc.name || "Club") : "Flagstick";
+      const doc = tenant ? await clubDoc(tenant) : null; const name = isHouse(n) ? HOUSE_BRAND : (doc ? (doc.short || doc.name || "Club") : "Flagstick");
       const body = name + ": This is a test text from Flagstick — the number " + n.number + " is " + (n.status === "verified" ? "verified and " : "") + "working. Reply STOP to opt out.";
       const row: any = { tenant, org: "club", person_id: null, dir: "out", from_n: n.number, to_n: to, body, status: "queued", template: "test", by: who, created_at: now };
       try { const out = await twilio(c, "/Messages.json", { From: n.number, To: to, Body: body }); row.provider_sid = out.sid; row.status = out.status === "failed" || out.status === "undelivered" ? "failed" : "sent"; row.raw = { sid: out.sid, status: out.status, error_code: out.error_code || null, error_message: out.error_message || null, test: true }; }
@@ -155,9 +232,12 @@ Deno.serve(async (req) => {
     if (action === "send") {
       if (!tenant) return json({ error: "No club" });
       if (!canOrg(org)) return json({ error: "Your login may not text for this organization" }, 403);
-      const doc = await clubDoc(tenant); const prefix = orgName(doc, org) + ": ";
+      const doc = await clubDoc(tenant);
       const n = await numberFor(tenant); if (!n) return json({ error: "No verified number yet — the house number or the club's own must be verified first" });
-      const text = String(b.body || "").trim(); if (!text) return json({ error: "Nothing to send" });
+      const house = isHouse(n); const prefix = (house ? HOUSE_BRAND : orgName(doc, org)) + ": ";
+      let text = String(b.body || "").trim();
+      if (house) { const hb = await houseBody(tenant, org, doc, String(b.template || ""), b.vars); if (hb.error) return json({ error: hb.error }); text = hb.text || ""; }
+      if (!text) return json({ error: "Nothing to send" });
       const to = (Array.isArray(b.to) ? b.to : []).slice(0, 500).map((x: any) => ({ person_id: x.person_id || null, phone: e164(x.phone), name: x.name || "" })).filter((x: any) => x.phone);
       if (!to.length) return json({ error: "No one with a mobile number" });
       const { data: cons } = await admin.from("sms_consent").select("phone,status").eq("tenant", tenant).in("phone", to.map((x: any) => x.phone));
@@ -172,7 +252,7 @@ Deno.serve(async (req) => {
         } else row.status = "sent";   // nothing configured: the row records it (local and test use)
         const { data } = await admin.from("sms_messages").insert(row).select("id,status"); results.push(data?.[0] || row); if (row.status === "failed") failed++; else sent++;
       }
-      return json({ ok: true, sent, skipped, failed, from: n.number, prefix, results });
+      return json({ ok: true, sent, skipped, failed, from: n.number, prefix, house, body: prefix + text, results });
     }
 
     if (action === "reply") {
@@ -187,6 +267,7 @@ Deno.serve(async (req) => {
       const doc = await clubDoc(t); const prefix = orgName(doc, m.org || "club") + ": ";
       const text = String(b.body || "").trim(); if (!text) return json({ error: "Nothing to send" });
       const from = m.dir === "in" ? m.to_n : m.from_n, toN = m.dir === "in" ? m.from_n : m.to_n;
+      { const { data: fr } = await admin.from("sms_numbers").select("tenant").eq("number", from).limit(1); if (!fr?.[0] || isHouse(fr[0])) return json({ error: "Replies cannot be typed on Flagstick’s number — it sends Flagstick’s own notices only. Call or e-mail the member, or text from the club’s own number." }); }
       const row: any = { tenant: t, org: m.org || "club", person_id: m.person_id, dir: "out", from_n: from, to_n: toN, body: prefix + text, status: "queued", reply_to: m.id, by: who, created_at: now };
       const { data: nr } = await admin.from("sms_numbers").select("*").eq("number", from).limit(1); const cr = await credsForNumber(nr?.[0] || { tenant: t });
       if (cr) { try { const out = await twilio(cr, "/Messages.json", { From: from, To: toN, Body: prefix + text }); row.provider_sid = out.sid; row.status = "sent"; row.raw = { sid: out.sid, status: out.status }; } catch (e) { row.status = "failed"; row.raw = { error: String((e as Error).message || e) }; } }
@@ -219,7 +300,9 @@ Deno.serve(async (req) => {
     const confirmOptIn = async (t: string, phone: string, personId: string | null, source: string) => {
       const n = await numberFor(t); if (!n) return;
       const doc = await clubDoc(t); const name = doc?.short || doc?.name || "The club";
-      const body = name + ": You're signed up for texts from Flagstick on behalf of " + name + " and its organizations: tee times, pairings, scoring links, registration confirmations and account notices. Msg & data rates may apply, frequency varies. Reply STOP to opt out, HELP for help.";
+      const body = isHouse(n)
+        ? HOUSE_BRAND + ": You're signed up for Flagstick Golf texts about your golf at " + clubLabel(doc) + ": tee times, pairings, scoring links, registration confirmations and account notices. Msg & data rates may apply, frequency varies. Reply STOP to opt out, HELP for help."
+        : name + ": You're signed up for texts from " + name + " and its organizations: tee times, pairings, scoring links, registration confirmations and account notices. Msg & data rates may apply, frequency varies. Reply STOP to opt out, HELP for help.";
       const row: any = { tenant: t, org: "club", person_id: personId, dir: "out", from_n: n.number, to_n: phone, body, status: "queued", template: "optin", by: source, created_at: now };
       const c = await credsForNumber(n);
       if (c) { try { const out = await twilio(c, "/Messages.json", { From: n.number, To: phone, Body: body }); row.provider_sid = out.sid; row.status = "sent"; row.raw = { sid: out.sid, status: out.status, optin: true }; } catch (e) { row.status = "failed"; row.raw = { error: String((e as Error).message || e), optin: true }; } }
@@ -231,7 +314,8 @@ Deno.serve(async (req) => {
       const doc = await clubDoc(tenant); const m = (doc?.members || []).find((x: any) => String(x.email || "").toLowerCase() === email && email);
       if (!m) return json({ error: "Not a member of this club" }, 403);
       const phone = e164(b.phone || m.phone);
-      if (action === "my_consent") { if (!phone) return json({ ok: true, phone: "", status: null, name: doc?.short || doc?.name }); const { data: c } = await admin.from("sms_consent").select("*").eq("tenant", tenant).eq("phone", phone).maybeSingle(); return json({ ok: true, phone, status: c?.status || null, name: doc?.short || doc?.name }); }
+      if (action === "my_consent") { const { data: ownN } = await admin.from("sms_numbers").select("id").eq("tenant", tenant).eq("status", "verified").limit(1); const house = !(ownN && ownN[0]); const base = { ok: true, name: doc?.short || doc?.name, club: doc?.name || doc?.short, house, sender: house ? HOUSE_BRAND : (doc?.short || doc?.name || "the club") };
+        if (!phone) return json({ ...base, phone: "", status: null }); const { data: c } = await admin.from("sms_consent").select("*").eq("tenant", tenant).eq("phone", phone).maybeSingle(); return json({ ...base, phone, status: c?.status || null }); }
       if (!phone) return json({ error: "Add a mobile number to your record first — ask the office" });
       const { data: before } = await admin.from("sms_consent").select("status").eq("tenant", tenant).eq("phone", phone).maybeSingle();
       const row = { tenant, phone, person_id: m.id, status: b.ok ? "in" : "out", source: "portal", org: "club", at: now };
@@ -244,6 +328,16 @@ Deno.serve(async (req) => {
       if (!tenant || !canOrg(org)) return json({ error: "Not allowed" }, 403);
       const phone = e164(b.phone); if (!phone) return json({ error: "A ten-digit mobile number is needed" });
       const { data: before } = await admin.from("sms_consent").select("status").eq("tenant", tenant).eq("phone", phone).maybeSingle();
+      // On Flagstick's own number the golfer opts in on Flagstick's forms, never by a tick in the office: staff may turn texts off, and the one
+      // staff-side "in" is the board approving a registration on which the member ticked the box themselves (checked against the entry).
+      if (b.ok && before?.status !== "in") {
+        const { data: ownN } = await admin.from("sms_numbers").select("id").eq("tenant", tenant).eq("status", "verified").limit(1);
+        if (!(ownN && ownN[0])) {
+          let fromForm = false;
+          if (String(b.source || "") === "registration") { const { data: ents } = await admin.from("member_reg_entries").select("data").eq("tenant", tenant).order("at", { ascending: false }).limit(400); fromForm = (ents || []).some((x: any) => x.data && x.data.sms === true && e164(x.data.phone) === phone); }
+          if (!fromForm) return json({ error: HOUSE_OPTIN });
+        }
+      }
       const row = { tenant, phone, person_id: b.person_id ? String(b.person_id) : null, status: b.ok ? "in" : "out", source: String(b.source || "staff"), org, at: now };
       const { error } = await admin.from("sms_consent").upsert(row, { onConflict: "tenant,phone" }); if (error) return json({ error: error.message });
       if (row.status === "in" && before?.status !== "in") await confirmOptIn(tenant, phone, row.person_id, row.source);

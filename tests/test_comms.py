@@ -125,22 +125,43 @@ async def main():
     c3=await b.new_context(); await cloud(c3,fdb)
     p3,e3=await open_page(c3,'?org=club&tenant=pines'); p3.on('dialog',lambda d:asyncio.ensure_future(d.accept()))
     await p3.evaluate("()=>{ go('comms'); }"); await p3.wait_for_timeout(900)
-    await p3.evaluate("(pid)=>{ editMember(personById(pid)); }",'q2'); await p3.wait_for_timeout(200); await p3.evaluate("()=>{ document.getElementById('mfSms').checked=true; document.getElementById('dSave').click(); }"); await p3.wait_for_timeout(400)
-    await p3.evaluate("""()=>{ go('comms'); return new Promise(res=>setTimeout(res,600)); }""")
-    await p3.evaluate("""()=>{ document.getElementById('cmSend').click(); smB.value='Frost delay until 9.'; document.getElementById('dSave').click(); }"""); await p3.wait_for_timeout(600)
+    await p3.evaluate("(pid)=>{ editMember(personById(pid)); }",'q2'); await p3.wait_for_timeout(300)
+    r=await p3.evaluate("""async()=>{ const c=document.getElementById('mfSms'), t=document.getElementById('mfSmsBox').textContent.replace(/\\s+/g,' '); const ui={off:!c.checked&&c.disabled, says:/Flagstick Golf/.test(t)&&/START/.test(t)&&/555-0000/.test(t)}; closeDrawer();
+      const x=await smsFn({action:'consent',ok:true,phone:'+18065000009',person_id:'q2',source:'staff'}); return Object.assign(ui,{err:x.error||''}); }""")
+    bad+=check('on Flagstick’s number the office cannot sign a golfer up: the editor’s Texts line is off and says how a golfer signs up (Flagstick’s forms, or START to the number), and the server refuses a staff opt-in',r['off'] and r['says'] and 'signs up' in r['err'] and not [c for c in fdb._rows('sms_consent') if c['tenant']=='pines'],r)
+    fdb.sms_inbound('+18065000009','+18335550000','START')
+    c9=[(c['status'],c['source']) for c in fdb._rows('sms_consent') if c['tenant']=='pines' and c['phone']=='+18065000009']
+    bad+=check('Ed texts START to Flagstick’s number: his consent is recorded for the club that knows his phone, by keyword',c9==[('in','keyword')],c9)
+    await p3.evaluate("""async()=>{ await smsLoad(true); go('comms'); return new Promise(res=>setTimeout(res,600)); }""")
+    r=await p3.evaluate("""()=>{ const kv=[...document.querySelectorAll('.kv')].map(k=>k.textContent.replace(/\\s+/g,' ').trim()); document.getElementById('cmSend').click(); const d=document.querySelector('.drawer')||document.body;
+      return {kv, pick:!!document.getElementById('smHT'), opts:[...document.querySelectorAll('#smHT option')].map(o=>o.value), free:(x=>!x||x.offsetParent===null)(document.getElementById('smB')), blanks:['smHEvF','smHLkF','smHWhF','smHMoF'].map(id=>document.getElementById(id).offsetParent!==null), note:/Flagstick Golf/.test(d.textContent)}; }""")
+    bad+=check('on the house number the page says every text starts “Flagstick Golf:” and Send a text is a pick of Flagstick’s notices — no box to type in, no BAND invite in the list',any('Flagstick Golf:' in x for x in r['kv']) and r['pick'] and r['free'] and r['note'] and r['blanks']==[True,True,False,False] and r['opts']==['tee','pairings','scoring','reg','results','statement','dues'],r)
+    await p3.evaluate("""()=>{ const set=(id,v)=>{ const e=document.getElementById(id); e.value=v; e.dispatchEvent(new Event('change')); }; set('smHT','tee'); set('smHD','2026-12-12'); set('smHTm','10:00'); document.getElementById('dSave').click(); }"""); await p3.wait_for_timeout(700)
     outs=[m for m in fdb._rows('sms_messages') if m['dir']=='out' and m.get('tenant')=='pines' and m.get('template')!='optin']
-    bad+=check('the Pines text from Flagstick’s house number with their own prefix',len(outs)==1 and outs[0]['from_n']=='+18335550000' and outs[0]['body']=='Pines: Frost delay until 9.' and not e3,(outs and (outs[0]['from_n'],outs[0]['body']),e3))
+    bad+=check('the Pines notice goes from Flagstick’s number as Flagstick Golf, in Flagstick’s words, naming the club',len(outs)==1 and outs[0]['from_n']=='+18335550000' and outs[0]['template']=='tee' and outs[0]['body']=='Flagstick Golf: Reminder: your tee time at The Pines Golf Club is Saturday, Dec 12 at 10:00 AM.' and not e3,(outs and (outs[0]['from_n'],outs[0]['body']),e3))
+    r=await p3.evaluate("""async()=>{ const a=await smsFn({action:'send',to:[{phone:'+18065000009',person_id:'q2'}],body:'Frost delay until 9.'}); const b=await smsFn({action:'send',to:[{phone:'+18065000009',person_id:'q2'}],template:'pairings',vars:{event:'Not a real event',link:'https://pines.flagstickhub.com/rules.html?e=x'}});
+      const c=await smsFn({action:'send',to:[{phone:'+18065000009',person_id:'q2'}],template:'statement',vars:{month:'2026-12',link:'https://evil.example.com/pay'}}); return [a.error||'',b.error||'',c.error||'']; }""")
+    n5=len([m for m in fdb._rows('sms_messages') if m['dir']=='out' and m.get('tenant')=='pines' and m.get('template')!='optin'])
+    bad+=check('the server refuses the rest on the house number: a typed message, an event that is not the club’s, a link off the club’s own pages — nothing goes out',all(r) and 'Flagstick' in r[0] and 'event' in r[1] and 'link' in r[2].lower() and n5==1,(r,n5))
     fdb.sms_inbound('+18065000009','+18335550000','Thanks!')
     inb=[m for m in fdb._rows('sms_messages') if m['dir']=='in'][-1]
     bad+=check('a reply on the house number is routed to the club that texted the phone',inb['tenant']=='pines' and inb['person_id']=='q2' and inb['raw'].get('routed')=='thread',inb['raw'])
+    auto=[m for m in fdb._rows('sms_messages') if m.get('template')=='noreply' and m['to_n']=='+18065000009']
+    await p3.evaluate("async()=>{ await smsLoad(true); render(); }"); await p3.wait_for_timeout(300)
+    await p3.evaluate("()=>{ const t=[...document.querySelectorAll('[data-th]')].find(x=>/Ed Eng/.test(x.textContent)); t.click(); }"); await p3.wait_for_timeout(300)
+    r=await p3.evaluate("""async()=>{ const box=document.getElementById('thReply'), btn=document.getElementById('thSend'); const ui={box:!box||box.disabled, btn:!btn||btn.disabled, note:/own number/.test((document.querySelector('.drawer')||document.body).textContent)};
+      const m=SMS.msgs.find(x=>x.dir==='in'&&x.body==='Thanks!'); const x=await smsFn({action:'reply',message_id:m.id,body:'You bet.'}); closeDrawer(); return Object.assign(ui,{err:x.error||''}); }""")
+    bad+=check('the house number takes no typed reply: the member is told once that it only sends notices, the thread’s reply box is off and the server refuses one',len(auto)==1 and auto[0]['body'].startswith('Flagstick Golf:') and 'notices only' in auto[0]['body'] and r['box'] and r['btn'] and r['note'] and r['err'] and not any(m['body'].endswith('You bet.') for m in fdb._rows('sms_messages')),(auto and auto[0]['body'],r))
+    fdb.sms_inbound('+18065000009','+18335550000','One more thing')
+    bad+=check('a second text the same day gets no second automatic note',len([m for m in fdb._rows('sms_messages') if m.get('template')=='noreply' and m['to_n']=='+18065000009'])==1,None)
     twiml=fdb.sms_inbound('+18065550123','+18335550000','Who is this?')
     unk=[m for m in fdb._rows('sms_messages') if m['dir']=='in'][-1]
     bad+=check('an unknown phone on the house number waits in Flagstick’s inbox',unk['tenant'] is None and twiml=='',unk['raw'])
     twiml=fdb.sms_inbound('+18065000005','+18335550000','Hello?')   # Flo is on two directories and nobody has texted her
     amb=[m for m in fdb._rows('sms_messages') if m['dir']=='in'][-1]
-    bad+=check('a phone two clubs know gets the prompt',amb['tenant'] is None and len(amb['raw'].get('candidates',[]))==2 and twiml.startswith('Flagstick: which club is this for? Reply 1 for'),twiml)
+    bad+=check('a phone two clubs know gets the prompt',amb['tenant'] is None and len(amb['raw'].get('candidates',[]))==2 and twiml.startswith('Flagstick Golf: which club is this for? Reply 1 for'),twiml)
     twiml=fdb.sms_inbound('+18065000005','+18335550000','2')
-    bad+=check('a digit routes the waiting text to that club',amb['tenant']==amb['raw']['candidates'][1]['tenant'] and 'went to' in twiml,(amb['tenant'],twiml))
+    bad+=check('a digit routes the waiting text to that club',amb['tenant']==amb['raw']['candidates'][1]['tenant'] and twiml.startswith('Flagstick Golf: Thanks') and 'passed to The Pines Golf Club' in twiml and 'notices only' in twiml,(amb['tenant'],twiml))
     # the Flagstick portal: the unknown one is routed by hand
     fdb.me='u-zach@flagstick.test'; fdb.admin=True
     c4=await b.new_context(); await cloud(c4,fdb)
@@ -214,7 +235,7 @@ async def main():
     await pp.evaluate("()=>{ document.getElementById('cmSmsTest').click(); stTo.value='(806) 500-5222'; document.getElementById('dSave').click(); }"); await pp.wait_for_timeout(500)
     tm=[m for m in fdb._rows('sms_messages') if m.get('template')=='test']
     r2=await pp.evaluate("()=>document.getElementById('stOut').textContent")
-    bad+=check('a test text goes out from the house number to the phone typed, and the drawer reports Twilio’s answer',len(tm)==1 and tm[0]['to_n']=='+18065005222' and tm[0]['from_n']=='+18335550000' and tm[0]['tenant'] is None and 'Flagstick: This is a test text' in tm[0]['body'] and 'Sent' in r2 and 'Twilio took it' in r2,(len(tm),r2))
+    bad+=check('a test text goes out from the house number to the phone typed, and the drawer reports Twilio’s answer',len(tm)==1 and tm[0]['to_n']=='+18065005222' and tm[0]['from_n']=='+18335550000' and tm[0]['tenant'] is None and 'Flagstick Golf: This is a test text' in tm[0]['body'] and 'Sent' in r2 and 'Twilio took it' in r2,(len(tm),r2))
     await pp.evaluate("()=>document.getElementById('dCancel').click()")
     bad+=check('the house mailbox, the Azure ids and the secret (server-side, checked) are in',hm['provider']=='m365' and hm['mailbox']=='noreply@flagstickhub.com' and hm['m365_tenant']=='fs-tenant-guid' and k and k['status']=='ok' and k['data']['secret']=='house-secret-Q7pL' and any('Sent throughFlagstick’s Microsoft 365' in x for x in r) and any('Mailboxnoreply@flagstickhub.com' in x for x in r) and any('Azure appids on file · secret secret ending Q7pL Connected' in x for x in r),(hm,k and k['status'],r))
     # The Pines never set e-mail up: its mail now goes out of Flagstick's Microsoft 365 mailbox
@@ -223,6 +244,22 @@ async def main():
     p8,e8=await open_page(c8,'?org=club&tenant=pines')
     r=await p8.evaluate("async()=>{ go('comms'); await new Promise(r=>setTimeout(r,600)); const m=await sendMail({to:'ed@x.org',subject:'Hi',text:'t'}); return {m, kv:[...document.querySelectorAll('.kv')].map(k=>k.textContent.replace(/\\s+/g,' ').trim())}; }")
     bad+=check('a club on the house setting sends through Flagstick’s Microsoft 365 from the house mailbox, and its page says so',r['m'].get('via')=='m365' and r['m'].get('house') and r['m'].get('from')=='noreply@flagstickhub.com' and fdb.mails[-1]['via']=='m365' and any('Flagstick’s house e-mail (Microsoft 365 · noreply@flagstickhub.com)' in x for x in r['kv']) and not e8,(r['m'],[x for x in r['kv'] if 'Sender' in x],e8))
+    # ---- 9. the house number's verification was rejected (30474): the portal resubmits it as an EDIT of the same verification
+    import re as _re
+    blk=lambda path:_re.sub(r'\s+','',open(path).read().split('/*HOUSE_TEMPLATES*/')[1])
+    bad+=check('the notices are one list: the block in src/comms.js is the block in the sms function',blk('../src/comms.js')==blk('../supabase/functions/sms/index.ts') and len(json.loads(open('../src/comms.js').read().split('/*HOUSE_TEMPLATES*/')[1]))==8,None)
+    fdb.me='u-zach@flagstick.test'; fdb.admin=True; fdb.tfv_calls=[]
+    hn=next(x for x in fdb._rows('sms_numbers') if x.get('tenant') is None); hn.update({'status':'rejected','verification_sid':'HH0','verification':{'twilio':{'sid':'HH0','status':'TWILIO_REJECTED','rejection_reason':'End Business Details Must Be Accurate and Complete','error_code':30474,'edit_allowed':True}}})
+    await pp.evaluate("()=>{ PS.cm.house=null; document.querySelector('[data-pv=comms]').click(); }"); await pp.wait_for_function("()=>PS.cm.house&&PS.cm.keys",timeout=8000); await pp.wait_for_timeout(300)
+    r=await pp.evaluate("""()=>{ const kv=[...document.querySelectorAll('.kv')].map(k=>k.textContent.replace(/\\s+/g,' ').trim()).filter(x=>/555-0000/.test(x)); const btn=document.getElementById('cmTfv'); const label=btn&&btn.textContent.trim(); btn.click();
+      const v=id=>(document.getElementById(id)||{}).value||''; return {kv,label,dba:v('tfDba'),use:v('tfUse'),sample:v('tfSample'),why:v('tfWhy'),conf:v('tfConf'),help:v('tfHelp'),urls:v('tfOptU'),priv:v('tfPriv'),terms:v('tfTerms'),name:v('tfN')}; }""")
+    bad+=check('the portal shows the rejection with Twilio’s code and offers Resubmit; the form is prefilled as Flagstick Golf’s own programme — its name on the texts, its use case, samples that start “Flagstick Golf:”, the confirmation, HELP, the opt-in page, privacy and terms, and what changed',
+      any('Rejected' in x and '30474' in x for x in r['kv']) and r['label']=='Resubmit verification' and r['dba']=='Flagstick Golf' and 'Flagstick Golf' in r['use'] and 'on behalf of' not in r['use'] and all(x.strip().startswith('Flagstick Golf:') for x in r['sample'].split('\n') if x.strip()) and r['conf'].startswith("Flagstick Golf: You're signed up") and 'STOP' in r['help'] and 'sms-opt-in' in r['urls'] and r['priv'].startswith('https://') and r['terms'].startswith('https://') and len(r['why'])>40,r)
+    await pp.evaluate("""()=>{ tfEin.value='99-0000001'; tfA1.value='1 Main St'; tfCity.value='Dallas'; tfSt.value='TX'; tfZip.value='75001'; tfCF.value='Z'; tfCL.value='W'; tfCE.value='ops@flagstick.test'; document.getElementById('dSave').click(); }"""); await pp.wait_for_timeout(700)
+    c=fdb.tfv_calls[-1] if fdb.tfv_calls else {}; f=c.get('form') or {}
+    bad+=check('Submit edits the rejected verification (same sid, with the reason for the edit) instead of opening a second one; the number reads pending again',len(fdb.tfv_calls)==1 and c.get('edit') is True and c.get('sid')=='HH0' and f.get('dba')=='Flagstick Golf' and f.get('edit_reason') and f.get('business_type') and f.get('optin_message') and f.get('help_message') and f.get('privacy_url') and hn['status']=='pending' and hn['verification'].get('edited') is True,(len(fdb.tfv_calls),c.get('edit'),c.get('sid'),hn['status']))
+    r=await pp.evaluate("async()=>{ const {data}=await sb.functions.invoke('sms',{body:{action:'verify',tenant:null,form:{business_name:'Flagstick LLC',sample:'x'}}}); return (data||{}).error||''; }")
+    bad+=check('while Twilio is reviewing it a second submission is refused','still reviewing' in r and len(fdb.tfv_calls)==1,r)
     await b.close()
   print('ALL OK' if not bad else '%d FAILED'%bad); sys.exit(1 if bad else 0)
 asyncio.run(main())

@@ -63,7 +63,7 @@ Deno.serve(async (req) => {
       const { data: pend } = await admin.from("sms_messages").select("*").is("tenant", null).eq("from_n", from).eq("dir", "in").gte("created_at", since).order("created_at", { ascending: false }).limit(1);
       const m = pend?.[0]; const cands = m?.raw?.candidates || [];
       if (m && cands.length) { const c = cands[Number(body) - 1]; if (c) { await admin.from("sms_messages").update({ tenant: c.tenant, org: "club", person_id: c.person_id || null, raw: { ...(m.raw || {}), routed: "prompt" } }).eq("id", m.id);
-          await admin.from("sms_messages").insert({ tenant: c.tenant, org: "club", person_id: c.person_id || null, dir: "in", from_n: from, to_n: to, body, status: "received", provider_sid: p.MessageSid || null, read_at: now, raw: { ...raw, prompt_answer: true }, created_at: now }); return twiml("Thanks — your message went to " + c.club + "."); } }
+          await admin.from("sms_messages").insert({ tenant: c.tenant, org: "club", person_id: c.person_id || null, dir: "in", from_n: from, to_n: to, body, status: "received", provider_sid: p.MessageSid || null, read_at: now, raw: { ...raw, prompt_answer: true }, created_at: now }); return twiml("Flagstick Golf: Thanks — your message was passed to " + c.club + ". This number sends notices only; contact the club for a reply."); } }
     }
 
     // routing
@@ -81,7 +81,15 @@ Deno.serve(async (req) => {
         else if (byT.length > 1) { extra.candidates = byT.map((h) => ({ tenant: h.tenant, person_id: h.person_id, club: h.club })); } }
     }
     await admin.from("sms_messages").insert({ tenant, org, person_id: person, dir: "in", from_n: from, to_n: to, body, media, status: "received", provider_sid: p.MessageSid || null, reply_to, raw: { ...raw, ...extra }, created_at: now });
-    if (extra.candidates) return twiml("Flagstick: which club is this for? " + extra.candidates.map((c: any, i: number) => "Reply " + (i + 1) + " for " + c.club).join(", ") + ".");
+    if (extra.candidates) return twiml("Flagstick Golf: which club is this for? " + extra.candidates.map((c: any, i: number) => "Reply " + (i + 1) + " for " + c.club).join(", ") + ".");
+    // the house number sends Flagstick's own notices and takes no typed reply from a club: say so, once a day per phone
+    if (house && tenant) {
+      const day = new Date(Date.now() - DAY_MS).toISOString();
+      const { data: told } = await admin.from("sms_messages").select("id").eq("to_n", from).eq("from_n", to).eq("template", "noreply").gte("created_at", day).limit(1);
+      if (!(told && told[0])) { const note = "Flagstick Golf: Thanks — your message was passed to your club. This number sends notices only; contact the club for a reply. Reply STOP to opt out.";
+        await admin.from("sms_messages").insert({ tenant, org, person_id: person, dir: "out", from_n: to, to_n: from, body: note, status: "sent", template: "noreply", by: "auto", created_at: now });
+        return twiml(note); }
+    }
     return twiml();
   } catch (e) { return new Response(String((e as Error)?.message || e), { status: 500 }); }
 });
