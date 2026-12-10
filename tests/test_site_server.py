@@ -39,7 +39,7 @@ try:
         bad+=check(f'{path} is not served — only public/ is on the web (the path falls through to the app)',ok,r)
     for name in sorted(os.listdir(os.path.join(ROOT,'public'))):
         st,ct,b=get('/'+name,'wccc.flagstickhub.com'); bad+=check(f'/{name} is served as the file',st==200 and b==open(os.path.join(ROOT,'public',name),'rb').read(),(st,ct))
-    extra=sorted(set(os.listdir(os.path.join(ROOT,'public')))-{f+'.html' for f in 'index cashier checkin score gamecast survey register book auction member pos expo clock proposal'.split()}-{'version.json'}-set(os.listdir(os.path.join(ROOT,'src','static'))))
+    extra=sorted(set(os.listdir(os.path.join(ROOT,'public')))-{f+'.html' for f in 'index cashier checkin score rules gamecast survey register book auction member pos expo clock proposal'.split()}-{'version.json'}-set(os.listdir(os.path.join(ROOT,'src','static'))))
     bad+=check('public/ holds the built pages, version.json and src/static/ — nothing else',not extra,extra)
 finally:
     p.terminate()

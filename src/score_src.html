@@ -5,6 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0F2A38">
 <title>Live Scoring · Flagstick</title>
+<!--OG: what a link preview (BAND, a text message) shows. It is read before any script runs, so it cannot name the tournament; build.sh swaps this block for rules.html-->
+<meta name="description" content="Enter your group's scores and follow the leaderboard as they come in.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Flagstick">
+<meta property="og:title" content="Live scoring &amp; leaderboard">
+<meta property="og:description" content="Enter your group's scores and follow the leaderboard as they come in.">
+<meta property="og:image" content="https://app.flagstickhub.com/og-scoring.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<!--/OG-->
 <link rel="icon" href="favicon.png?v=3">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -163,7 +174,7 @@ h1{font-family:var(--serif);font-weight:700;color:var(--navy);font-size:32px;mar
 </style>
 </head>
 <body>
-<header class="top"><img src="flagstick-crest-light.svg" alt="Flagstick"><div class="t"><b id="evName">Live Scoring</b><small id="evSub">Walnut Creek Country Club</small></div><span class="pill" id="sync" hidden></span></header>
+<header class="top"><img src="flagstick-crest-light.svg" alt="Flagstick"><div class="t"><b id="evName">Live Scoring</b><small id="evSub"></small></div><span class="pill" id="sync" hidden></span></header>
 <main id="main"><div class="card pad"><p class="muted">Loading…</p></div></main>
 <nav class="tabbar" id="tabs" hidden aria-label="Scoring">
 <button data-t="score" aria-label="Score"><svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg><span>Score</span></button>
@@ -178,7 +189,7 @@ h1{font-family:var(--serif);font-weight:700;color:var(--navy);font-size:32px;mar
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const CFG=window.MM_CONFIG||{}; const sb=(CFG.url&&CFG.anonKey&&window.supabase)?window.supabase.createClient(CFG.url,CFG.anonKey,{auth:{persistSession:false}}):null;
-const qs=new URLSearchParams(location.search), SLUG=(qs.get('e')||'').trim(), BIG=qs.get('view')==='board', SHEET=qs.get('view')==='rules';
+const qs=new URLSearchParams(location.search), SLUG=(qs.get('e')||'').trim(), BIG=qs.get('view')==='board', SHEET=qs.get('view')==='rules'||/(^|\/)rules\.html$/.test(location.pathname), SCORE_PATH=location.pathname.replace(/rules\.html$/,'score.html');   // rules.html is this same page under its own address, so a link posted in BAND previews as the rules & pairings
 if(BIG) document.body.classList.add('big');
 let pub=null, wrap=null, scores={}, groupId=null, code='', tab=BIG?'board':'score', holeIdx=0, lbFlight=qs.get('flight')||'', lbSort=null, lbView=qs.get('players')?'players':'teams', lbComp=null;
 const KEY='mga_score_'+SLUG, QKEY='mga_scoreq_'+SLUG;
@@ -349,7 +360,7 @@ function renderSheet(){
     ${last?`<p class="sh-sign">${esc(last.h)}</p>`:''}</div>
   ${(S.pairs||[]).length?`<div class="card pad sh" style="margin-top:14px"><h2 class="sh-h" style="margin-top:0">Pairings &amp; hole assignments</h2><p class="muted" style="margin:0 0 12px;font-size:14px">${esc([S.pairs.length+' groups',n+' players',S.start].filter(Boolean).join(' · '))}</p>
     <input class="sh-q" id="shQ" type="search" placeholder="Find your name" autocomplete="off" value="${esc(sheetQ)}"><div id="shPairs">${sheetPairs()}</div></div>`:`<div class="card pad" style="margin-top:14px;text-align:center"><p class="muted" style="margin:0">The pairings are not posted yet.</p></div>`}
-  <p style="text-align:center;margin:18px 0 0;display:flex;gap:10px;justify-content:center;flex-wrap:wrap"><a class="btn" style="text-decoration:none" href="${esc(location.pathname+'?e='+encodeURIComponent(SLUG))}">Live scoring</a><a class="btn" style="text-decoration:none" href="${esc(location.pathname+'?e='+encodeURIComponent(SLUG)+'&view=board')}">Leaderboard</a></p>
+  <p style="text-align:center;margin:18px 0 0;display:flex;gap:10px;justify-content:center;flex-wrap:wrap"><a class="btn" style="text-decoration:none" href="${esc(SCORE_PATH+'?e='+encodeURIComponent(SLUG))}">Live scoring</a><a class="btn" style="text-decoration:none" href="${esc(SCORE_PATH+'?e='+encodeURIComponent(SLUG)+'&view=board')}">Leaderboard</a></p>
   ${scoringOff(pub)?`<p class="muted" style="text-align:center;font-size:13px;margin:10px 0 0">Live scoring opens when the committee turns it on.</p>`:''}`;
   const q=$('shQ'); if(q) q.oninput=()=>{ sheetQ=q.value; $('shPairs').innerHTML=sheetPairs(); };   // only the groups repaint, so the box keeps its cursor
 }

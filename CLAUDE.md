@@ -36,8 +36,8 @@ Read this file first. Then read `README.md` (user-facing feature guide) as neede
   also copies `public/` to the repository root (`cp -R public/. .` in `build.sh`), because the two static sites still publish the root;
   (2) the owner sets **Publish Directory = `public`** on `mga-app` and `mga-hub` (Render → the site → Settings → Build & Deploy; a
   static site has no block list, and a rewrite rule never applies to a path where a file exists, so there is no stop-gap short of
-  this), then the `cp` line is deleted and the root copies are removed (`git rm` the fourteen `*.html`, `version.json`, `config.js` and the
-  nine images at the root — the originals live in `src/static/`). Until step 2 **commit both `public/` and the root copies**, so
+  this), then the `cp` line is deleted and the root copies are removed (`git rm` the fifteen `*.html`, `version.json`, `config.js` and the
+  eleven images at the root — the originals live in `src/static/`). Until step 2 **commit both `public/` and the root copies**, so
   the two carry the same build stamp whichever folder a site publishes. Check a host with `curl -sI https://<host>/CLAUDE.md`:
   `text/markdown` = still the root, `text/html` (the app) = switched. **Never put anything in `public/` or `src/static/` that should
   not be public**, and remember everything committed before the switch was public.
@@ -110,7 +110,7 @@ src/
   poscore.js           checkTotals: the money on a check (service charge, tax, tip), shared by the hub and the station page   [shared]
   autoupdate.js        version.json polling + safe reload (__BUILD__ placeholder)                     [shared]
   static/              the files served as they are, copied into public/ by the build: config.js, favicon.png, apple-touch-icon.png,
-                       icon-192/512.png, flagstick-icon.svg, flagstick-crest(.svg|.png), flagstick-crest-light(.svg|.png)
+                       icon-192/512.png, flagstick-icon.svg, flagstick-crest(.svg|.png), flagstick-crest-light(.svg|.png), og-rules.png / og-scoring.png (link-preview pictures)
   cashier_src.html     cashier page   (markers /*CALCCORE*/ /*AUTOUPDATE*/)
   checkin_src.html     check-in page  (markers /*CKCORE*/  /*AUTOUPDATE*/)
   score_src.html       live scoring   (markers /*GOLFCORE*/ /*AUTOUPDATE*/)
@@ -123,7 +123,7 @@ src/
   clock_src.html       a time clock kiosk: PIN pad → clock in / out for one department (marker /*AUTOUPDATE*/)
   proposal_src.html    a client's proposal page: the offer, the contract lengths to choose from, the scope, the timeline, Accept, both PDFs
                        (markers /*PDFFONTS*/ /*BILLCORE*/ /*PROPCORE*/ /*AUTOUPDATE*/)
-build.sh               → public/: index.html, cashier.html, checkin.html, score.html, gamecast.html, survey.html, register.html, book.html, auction.html,
+build.sh               → public/: index.html, cashier.html, checkin.html, score.html, rules.html (the scoring page under its own address and link-preview tags), gamecast.html, survey.html, register.html, book.html, auction.html,
                          member.html, pos.html, expo.html, clock.html, proposal.html, version.json + src/static/ (and, until Render publishes public/, the same at the repo root)
 ```
 `index.html` = `head.html` + one `<script>` of the modules **in the order listed in `build.sh`** + `boot();`.
@@ -1007,7 +1007,7 @@ flight positions (lots matched by member id or name). **Results sheet (PDF)** = 
   sheet's `cropBlank`), handed over by `deliverImages(list, title)` — a desktop downloads `<tournament>-rules.png` / `-pairings.png` (`-1`, `-2`… when a sheet runs to more pages), a
   phone gets the share sheet (Save Image / BAND), else the press-and-hold viewer. `tests/test_rules.py` §6b. Not built: an image of the e-mail's rules-and-pairings pair in one tap.
 - **The rules & pairings page — a link for BAND** (the owner, Dec 10, 2026: "it would also be good to have a rules and pairings link that could be posted in band"):
-  `score.html?e=<slug>&view=rules` (`rulesLink(ev)` in golf.js; the scoring page's `SHEET` / `renderSheet` / `sheetPairs`, `.sh-*`). `publicEvent(ev)` of a tournament round carries
+  `rules.html?e=<slug>` (first cut `score.html?e=<slug>&view=rules`, still honoured; `rulesLink(ev)` in golf.js; the scoring page's `SHEET` / `renderSheet` / `sheetPairs`, `.sh-*`). `publicEvent(ev)` of a tournament round carries
   **`sheet`** = `tourneySheet(t, ev)` (rounds.js): `{title, org, course, format (rulesFormatRows), mix {per, tees} | null, blocks (ruleBlocks), start ("Shotgun at 10:00 AM"), pairs
   [{where, course, code, teams:[{no, players:[names]}]}]}` (pairingList — names only, lowest index first, as the printed pairings sheet), so the page reads the copy the phones
   already read and `publishIfChanged` carries every later change to it. The page: the band, Tournament format, the tee box challenge tiles, the rule sheet's sections and
@@ -1015,6 +1015,14 @@ flight positions (lots matched by member id or name). **Results sheet (PDF)** = 
   scoring and the Leaderboard. **It is there whether live scoring is on or off** (`render()` tests `SHEET` before the off notice) and never joins a group or loads a score. The
   hub: the third line of every `sheetAsk` menu, **Copy the link — rules & pairings page** (`sheetEvent(t, ev)` = the round asked for, else the first round with groups).
   `tests/test_scoringoff.py` §2b. Not built: the link in the pairings e-mail, a QR of it on the printed sheet, one page for a multi-round tournament (the link is per round).
+- **A link's preview in BAND** (the owner, Dec 10, 2026, a screenshot of his post: the card read "Live Scoring · Flagstick — Live Scoring Walnut Creek Country Club Loading…"). A
+  preview is read from the file before any script runs, and the hubs are static files, so it can only say what is IN the file — never the tournament's name. What it says now:
+  `score_src.html` carries a description and Open Graph tags between `<!--OG` and `/OG-->` (and no longer hardcodes Walnut Creek in its header), and **`build.sh` writes
+  `rules.html`** — the built scoring page with that block swapped ("Rules, pairings & hole assignments", `og-rules.png`). The page treats the address as `?view=rules`
+  (`SHEET` by pathname; `SCORE_PATH` for its Live scoring / Leaderboard buttons), `rulesLink(ev)` = `rules.html?e=<slug>`, and `score.html?…&view=rules` still opens it. The
+  pictures are `src/static/og-rules.png` / `og-scoring.png` (1200 × 630, navy, the crest, made once with Playwright from the brand fonts in `pdffonts.js`), named by the absolute
+  address `https://app.flagstickhub.com/…` because scrapers want one. Naming the tournament in the preview needs a server in front of the page (`server/site-server.js` could
+  rewrite the tags from `golf_event`, as it does for an organization's own domain) — not built; the Flagstick hosts are Render static sites.
 - **Tee boxes played, marked on the scoring page** (the owner, Dec 9, 2026, on the same challenge: "on live scoring i would like to make it where they have to tell us what box they
   played and keep them from picking a box more times than what is allowed… make that also a toggle for similar events"). `tee-box-setup.sql` (applied), `tests/test_teebox.py`.
   **The switch**: Tournament details → *Tee boxes on live scoring* (`#eMixTrack`, under the challenge) → `t.teeMix.track`; on for a challenge typed for the first time, a challenge from

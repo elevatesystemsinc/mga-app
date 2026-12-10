@@ -63,7 +63,7 @@ async def main():
     # ---- 2b. the rules & pairings page is there all the same: a link for BAND, nothing to score
     P4=await b.new_context(viewport={'width':390,'height':844}); await cloud(P4,fdb,no_session=True)
     rp=await P4.new_page(); e6=[]; rp.on('pageerror',lambda e:e6.append(str(e)))
-    await rp.goto(page('score.html')+'?e='+ev['slug']+'&view=rules'); await rp.wait_for_function("()=>!!pub&&!!document.querySelector('.sh')")
+    await rp.goto(page('rules.html')+'?e='+ev['slug']); await rp.wait_for_function("()=>!!pub&&!!document.querySelector('.sh')")
     r=await rp.evaluate("""()=>({off:!!document.getElementById('offCard'), h1:document.querySelector('.sh h1').textContent, heads:[...document.querySelectorAll('.sh-h')].map(x=>x.textContent), rows:[...document.querySelectorAll('.sh-rows>div')].map(x=>x.querySelector('b').textContent),
       tees:[...document.querySelectorAll('.sh-tees>div')].map(x=>x.querySelector('b').textContent+' '+x.querySelector('span').textContent), li:[...document.querySelectorAll('.sh-ul li')].map(x=>x.textContent), sign:(document.querySelector('.sh-sign')||{}).textContent||'',
       groups:[...document.querySelectorAll('.sh-g')].map(g=>({h:g.querySelector('.sh-gh b').textContent, id:g.querySelector('.sh-gh span').textContent, n:g.querySelectorAll('.sh-t div').length})), text:document.getElementById('main').textContent, code:!!document.getElementById('code'), tabs:document.getElementById('tabs').hidden, wide:document.documentElement.scrollWidth>innerWidth+1})""")
@@ -72,8 +72,14 @@ async def main():
     await rp.fill('#shQ','p05'); await rp.wait_for_timeout(150)
     r=await rp.evaluate("()=>({groups:document.querySelectorAll('.sh-g').length, hit:[...document.querySelectorAll('.sh-t .hit')].map(x=>x.textContent), focus:document.activeElement.id})")
     check('Find your name narrows the groups to yours and keeps the cursor',r=={'groups':1,'hit':['P05 Player'],'focus':'shQ'},json.dumps(r))
+    import re as _re
+    html=open(page('rules.html').replace('file://',''),encoding='utf-8').read(); og=dict(_re.findall(r'<meta property="og:([a-z_:]+)" content="([^"]*)"',html))
+    old=await rp.context.new_page(); await old.goto(page('score.html')+'?e='+ev['slug']+'&view=rules'); await old.wait_for_function("()=>!!pub&&!!document.querySelector('.sh')")
+    lk=await rp.evaluate("()=>[...document.querySelectorAll('#main a.btn')].map(a=>a.getAttribute('href'))")
+    check('the link has its own file so a preview in BAND reads Rules & pairings with a picture, never “Loading…”; the first address still opens the page; its buttons go to the scoring page',
+      og.get('title')=='Rules, pairings &amp; hole assignments' and 'starting hole' in og.get('description','') and og.get('image','').endswith('/og-rules.png') and '<title>Rules &amp; pairings · Flagstick</title>' in html and 'Walnut Creek' not in html[:html.index('<script>',html.index('</style>'))] and all('score.html?e=' in x for x in lk) and len(lk)==2,json.dumps([og,lk]))
     r=await hub.evaluate("()=>{ "+T+""" go('tournament',{tid:t.id,ttab:'rounds'}); document.getElementById('rndRules').click(); const m=[...document.querySelectorAll('.pmenu button')].map(x=>x.textContent); closePopMenu(); return {m, link:rulesLink(ev), sheet:!!publicEvent(ev).sheet}; }""")
-    check('the hub’s Rules sheet menu: PDF, image, and Copy the link',len(r['m'])==3 and r['m'][2]=='Copy the link — rules & pairings page' and r['link'].endswith('score.html?e='+ev['slug']+'&view=rules') and r['sheet'] and bool(row()['public'].get('sheet')),json.dumps(r))
+    check('the hub’s Rules sheet menu: PDF, image, and Copy the link',len(r['m'])==3 and r['m'][2]=='Copy the link — rules & pairings page' and r['link'].endswith('rules.html?e='+ev['slug']) and r['sheet'] and bool(row()['public'].get('sheet')),json.dumps(r))
     # ---- 3. the server refuses whatever a phone sends
     r=await ph2.evaluate("""async()=>{ const pid=pub.groups[0].players[0].id; const j=await sb.rpc('golf_join',{p_slug:SLUG,p_code:'G1XQZ'}), s=await sb.rpc('golf_submit',{p_event:pub.id,p_code:'G1XQZ',p_player:pid,p_hole:1,p_strokes:4});
       const ok=await join('G1XQZ'); pendJoin=''; return {join:j.data, submit:(s.error||{}).message||'ok', ok, groupId}; }""")

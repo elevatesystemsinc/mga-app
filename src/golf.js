@@ -127,7 +127,7 @@ const CODE_CHARS='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function newCode(ev){ let c; do{ c=Array.from({length:5},()=>CODE_CHARS[Math.floor(Math.random()*CODE_CHARS.length)]).join(''); }while(ev.groups.some(g=>g.code===c)); return c; }
 const slugify=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40)||'event';
 function scoringLink(ev){ return SITE_BASE+'score.html?e='+encodeURIComponent(ev.slug); }
-function rulesLink(ev){ return scoringLink(ev)+'&view=rules'; }   // the rules & pairings page: public, names only, there whether live scoring is on or off
+function rulesLink(ev){ return SITE_BASE+'rules.html?e='+encodeURIComponent(ev.slug); }   // the rules & pairings page: public, names only, there whether live scoring is on or off. Its own file (the scoring page under another name) so a link preview reads Rules & pairings; score.html?…&view=rules still opens it
 const gamecastLink=ev=>SITE_BASE+'gamecast.html?e='+encodeURIComponent(ev.slug);   // follow along, no group ID
 function playerIndex(p){ const own=p.index!=null&&String(p.index).trim()!==''?p.index:null; const m=p.memberId?memberById(p.memberId):null; return parseIndex(own!=null?own:(m?m.hcp:null)); }
 /* the index a player plays off in an event: the tournament's partner differential cap (e.g. 10 strokes) pulls the

@@ -24,7 +24,27 @@ for page,core,marker in [('cashier','calccore','/*CALCCORE*/'),('checkin','ckcor
     if '/*POSCORE*/' in s: s=s.replace('/*POSCORE*/',open('src/poscore.js').read().strip('\n'))
     open(f'public/{page}.html','w').write(s.replace('/*AUTOUPDATE*/',au))
 PY
-for f in index cashier checkin score gamecast survey register book auction member pos expo clock proposal; do   # syntax-check every page's script
+# rules.html = the scoring page under its own address, with its own link-preview tags: a link posted in BAND is read before any script runs,
+# so the title, the description and the picture have to be in the file itself (score_src.html, between <!--OG and /OG-->)
+python3 - <<'PY'
+import re
+s=open('public/score.html').read()
+og='''<title>Rules &amp; pairings · Flagstick</title>
+<meta name="description" content="The tournament format and rules, and every group's starting hole — find your name.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Flagstick">
+<meta property="og:title" content="Rules, pairings &amp; hole assignments">
+<meta property="og:description" content="The tournament format and rules, and every group's starting hole — find your name.">
+<meta property="og:image" content="https://app.flagstickhub.com/og-rules.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">'''
+out,n=re.subn(r'<title>Live Scoring · Flagstick</title>\n<!--OG.*?<!--/OG-->',lambda m:og,s,flags=re.S)
+assert n==1,'score_src.html: the OG block is missing'
+out=out.replace('<b id="evName">Live Scoring</b>','<b id="evName">Rules &amp; pairings</b>')
+open('public/rules.html','w').write(out)
+PY
+for f in index cashier checkin score rules gamecast survey register book auction member pos expo clock proposal; do   # syntax-check every page's script
   python3 -c "import re; s=open('public/$f.html').read(); open('/tmp/_chk_$f.js','w').write('\n'.join(re.findall(r'<script>(.*?)</script>',s,flags=re.S)))"
   node --check "/tmp/_chk_$f.js"
 done
