@@ -13,7 +13,7 @@ BUILD="""()=>{ const t=newTournament({season:Y(),name:'Fall Bash',days:1,startDa
   ensureTournamentScoring(t); const ev=roundEvent(t.rounds[0]); ev.allow={shamble2of4:50}; syncRoundEvent(t,ev);
   const byT={}; ev.pool.forEach(p=>{ (byT[p.team]=byT[p.team]||[]).push(p); }); ev.pool=[];
   Object.keys(byT).sort((a,b)=>+a.slice(1)-+b.slice(1)).forEach((k,i)=>{ ev.groups.push({id:uid(),code:'G'+(i+1)+'XQZ',label:'Pecan '+(i+1),course:'pecan',startHole:1,teeTime:'',players:byT[k]}); });
-  golfSave(ev); go('tournament',{tid:t.id,ttab:'overview'}); return {n:evPlayers(ev).length, groups:ev.groups.length, slug:ev.slug, id:ev.id, teams:[...new Set(ev.groups[0].players.map(p=>p.team))]}; }"""
+  ev.status='live'; golfSave(ev); go('tournament',{tid:t.id,ttab:'overview'}); return {n:evPlayers(ev).length, groups:ev.groups.length, slug:ev.slug, id:ev.id, teams:[...new Set(ev.groups[0].players.map(p=>p.team))]}; }"""
 T="const t=db.tournaments.find(x=>x.name==='Fall Bash'), ev=roundEvent(t.rounds[0]);"
 CHIPS="()=>[...document.querySelectorAll('#tbx [data-tee]')].map(b=>({t:b.dataset.tee,on:b.classList.contains('on'),off:b.disabled,txt:b.querySelector('em').textContent,yds:b.querySelector('span').textContent}))"
 async def main():

@@ -104,7 +104,7 @@ async function loadEvent(){ const {data,error}=await sb.rpc('golf_event',evArgs(
   return changed; }
 async function loadScores(){ const {data,error}=await selectAll(sb.from('golf_scores').select('player_id,hole,strokes,updated_at').eq('event_id',pub.id)); if(error) return;
   const m={}; stamps=[]; for(const r of data||[]){ (m[r.player_id]=m[r.player_id]||{})[r.hole]=r.strokes; stamps.push({p:r.player_id,h:r.hole,s:r.strokes,at:r.updated_at||''}); } scores=m; stamps.sort((a,b)=>String(a.at).localeCompare(String(b.at))); }
-function setSync(){ const s=$('sync'); s.hidden=false; s.className='pill'+(pub.status==='live'?'':' off'); s.textContent=pub.status==='live'?'● Live':pub.status==='final'?'Final':'Not open'; }
+function setSync(){ const s=$('sync'); s.hidden=false; s.className='pill'+(pub.status==='live'?'':' off'); s.textContent=pub.status==='live'?'● Live':pub.status==='final'?'Final':'Not active'; }
 
 /* ---- where everyone is ---- */
 const allPlayers=()=>{ const out=[]; for(const g of pub.groups||[]) for(const p of g.players||[]) out.push(Object.assign({},p,{grp:g})); return out; };
@@ -176,6 +176,8 @@ function drawMap(pos,fg,moveTo){
 }
 /* ---- render ---- */
 function render(moveTo){ if(!pub) return; setSync();
+  if(scoringOff(pub)){ const ov=$('cardOv'); if(ov) ov.remove(); const d=pub.date?new Date(pub.date+'T12:00').toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'}):'';   // nothing to follow until the committee turns live scoring on
+    $('main').innerHTML=`<div class="card" id="offCard" style="grid-column:1/-1;text-align:center;padding:38px 22px"><p id="offMsg" style="font-size:19px;font-weight:700;margin:0 0 8px;color:var(--navy,#0F2A38)">${SCORING_OFF_MSG}</p><p class="muted" style="margin:0 auto;max-width:440px">${d?esc(d)+' · ':''}GameCast opens here when the committee turns live scoring on.</p></div>`; return; }
   const groups=pub.groups||[], P=allPlayers(), cs=liveComps(); if(comp==null||(comp&&!cs.some(c=>c.id===comp.id))) comp=cs[0]||false;   // false = the round itself (everyone's own gross / net)
   const c0=pub.courses[(groups[0]||{}).course]||Object.values(pub.courses||{})[0]||{par:{M:[]},hcp:{M:[]},tees:{}};
   const pos=groups.map(g=>Object.assign({g},groupPos(g))), fg=follow?P.find(p=>p.id===follow):null;
@@ -221,7 +223,7 @@ function showCard(gid,pid){ const g=(pub.groups||[]).find(x=>x.id===gid); if(!g)
   let ov=$('cardOv'); if(!ov){ ov=document.createElement('div'); ov.id='cardOv'; ov.className='ovl'; document.body.appendChild(ov); }
   ov.innerHTML=`<div class="card" role="dialog" aria-label="Scorecard"><div class="ch"><h2>${esc(p?p.name:g.label||g.code)}</h2><small>${esc(g.label||('Group '+g.code))} · ${esc((pub.courses[g.course]||{}).name||'')}</small><button class="btn" id="cardClose" style="margin-left:auto">Close</button></div>${scorecardHTML(pub,g,scores,{split:innerWidth<700,highlight:pid})}</div>`;
   ov.onclick=e=>{ if(e.target===ov) ov.remove(); }; $('cardClose').onclick=()=>ov.remove(); }
-async function refresh(){ if(document.visibilityState!=='visible') return; const r=await loadEvent(); if(r==='error'||r==='none') return; await loadScores(); render(); }
+async function refresh(){ if(document.visibilityState!=='visible') return; const r=await loadEvent(); if(r==='error'||r==='none') return; if(scoringOff(pub)){ render(); return; } await loadScores(); render(); }
 async function boot(){
   if(!SLUG) return fail('This link is missing its event. Ask whoever set up the game for the GameCast link.');
   if(!sb) return fail('GameCast isn’t connected yet.');

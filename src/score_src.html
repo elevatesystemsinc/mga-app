@@ -203,7 +203,8 @@ async function flushTees(){
   if(redo){ await loadEvent(); if(groupId&&tab==='score'&&!typing()) render(); }
 }
 const group=()=>pub&&pub.groups.find(g=>g.id===groupId);
-function setSync(){ const s=$('sync'); if(!groupId&&!BIG){ s.hidden=true; return; } s.hidden=false;
+function setSync(){ const s=$('sync'); if(pub&&scoringOff(pub)){ s.hidden=false; s.className='pill off'; s.textContent='Not active'; return; }
+  if(!groupId&&!BIG){ s.hidden=true; return; } s.hidden=false;
   const nq=queue.length+tq.length;
   if(nq){ s.className='pill '+(navigator.onLine?'wait':'off'); s.textContent=navigator.onLine?`Saving ${nq}…`:`Offline · ${nq} waiting`; }
   else { s.className='pill'; s.textContent=pub&&pub.status==='live'?'● Live':pub&&pub.status==='final'?'Final':'Saved'; } }
@@ -244,6 +245,8 @@ const typing=()=>{ const a=document.activeElement; return !!a&&(a.tagName==='INP
 async function refresh(){
   if(document.visibilityState!=='visible') return;
   const changed=await loadEvent(); if(changed==='error'||changed==='none') return;
+  if(scoringOff(pub)){ if(changed||!$('offCard')) render(); return; }
+  if(pendJoin&&!BIG&&!groupId){ const c=pendJoin; pendJoin=''; if(await join(c,true)){ history.replaceState(null,'',location.pathname+'?e='+encodeURIComponent(SLUG)); render(); return; } }   // live scoring was turned on while this phone waited on the notice
   if(BIG||tab==='board'||tab==='finish'){ await loadScores(); if(!document.querySelector('.ov')) render(); }
   else if(groupId&&!typing()){ const before=JSON.stringify(scores); await loadScores(); if(changed||JSON.stringify(scores)!==before) render(); }   // the cart's own card catches a partner's phone too, not only through realtime
   else if(changed&&!typing()) render();
@@ -269,14 +272,17 @@ async function boot(){
   document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') refresh(); });
   const saved=(()=>{ try{ return JSON.parse(localStorage.getItem(KEY)||'null'); }catch(_){ return null; } })();
   const qg=(qs.get('g')||'').trim();
-  if(qg&&!BIG){ const ok=await join(qg,true); if(ok) history.replaceState(null,'',location.pathname+'?e='+encodeURIComponent(SLUG)); }
+  if(scoringOff(pub)) pendJoin=BIG?'':(qg||(saved&&saved.code)||'');   // nobody joins a group while live scoring is off; the code waits for it to be turned on
+  else if(qg&&!BIG){ const ok=await join(qg,true); if(ok) history.replaceState(null,'',location.pathname+'?e='+encodeURIComponent(SLUG)); }
   else if(saved&&saved.code&&!BIG) await join(saved.code,true);
   render(); flush(); flushTees();
 }
 async function join(c,silent){
   c=String(c||'').trim().toUpperCase(); if(!c) return;
+  if(scoringOff(pub)){ pendJoin=c; return false; }
   const {data,error}=await sb.rpc('golf_join',evArgs({p_slug:SLUG,p_code:c}));
-  if(error||!data||!pub.groups.find(g=>g.id===data)){ if(!silent){ $('joinErr').textContent=error?'Couldn’t check that — try again.':'That group ID isn’t in this event.'; } else localStorage.removeItem(KEY); return false; }
+  if(error||!data||!pub.groups.find(g=>g.id===data)){ if(!error&&!data){ await loadEvent(); if(scoringOff(pub)){ pendJoin=c; render(); return false; } }   // turned off since this page loaded
+    if(!silent){ $('joinErr').textContent=error?'Couldn’t check that — try again.':'That group ID isn’t in this event.'; } else localStorage.removeItem(KEY); return false; }
   groupId=data; code=c; try{ localStorage.setItem(KEY,JSON.stringify({code:c})); }catch(_){}
   const g=group(), order=playOrder(g.startHole);
   const caps=groupTeams(g).map(t=>t.captain);   // a scramble hole holds one score per team, on its first player: counting every player sent a team back to hole 1 each time it joined
@@ -293,7 +299,8 @@ async function flush(){
   if(flushing||!queue.length||!code) return; flushing=true;
   while(queue.length){ const q=queue[0];
     const {error}=await sb.rpc('golf_submit',{p_event:pub.id,p_code:code,p_player:q.p,p_hole:q.h,p_strokes:q.s});
-    if(error){ if(/closed/i.test(error.message)){ queue=[]; saveQ(); pub.status='final'; render(); alert('Scoring for this event has been closed by the committee.'); }
+    if(error){ if(/not active/i.test(error.message)){ await loadEvent(); render(); }   // live scoring was turned off: the scores wait on this phone until it is back on
+      else if(/closed/i.test(error.message)){ queue=[]; saveQ(); pub.status='final'; render(); alert('Scoring for this event has been closed by the committee.'); }
       else if(/not in this group|Unknown group/i.test(error.message)){ queue.shift(); saveQ(); continue; }
       break; }
     queue.shift(); saveQ(); }
@@ -301,7 +308,20 @@ async function flush(){
 }
 addEventListener('online',()=>{ flush(); flushTees(); }); setInterval(()=>{ flush(); flushTees(); },15000);
 
+/* live scoring off: one notice, whatever the link — no group ID box, no scores, no leaderboard. The page asks again every 30 s (and on Check again)
+   and opens by itself, joined to its group when the link carried one, the moment the committee turns live scoring on. */
+let pendJoin='';
+function renderOff(){
+  $('tabs').hidden=true; document.querySelectorAll('.ov').forEach(o=>o.remove());
+  const d=pub.date?new Date(pub.date+'T12:00').toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'}):'';
+  $('main').innerHTML=`<div class="card pad" id="offCard" style="text-align:center;padding:34px 22px"><h1>${esc(String(pub.name||'').replace(/\s·\s[A-Z][a-z]{2} \d{1,2}(, \d{4})?$/,''))}</h1>${d?`<p class="muted" style="margin:6px 0 0">${esc(d)}</p>`:''}
+    <p id="offMsg" style="font-size:19px;font-weight:700;margin:22px 0 8px;color:var(--navy,#0F2A38)">${SCORING_OFF_MSG}</p>
+    <p class="muted" style="margin:0 auto 20px;max-width:420px">${BIG?'The leaderboard':'Scoring'} opens here when the committee turns it on${pendJoin?' — this phone will go straight to your group':''}. Keep this page; there is nothing to enter yet.</p>
+    <button class="btn" id="offAgain">Check again</button></div>`;
+  $('offAgain').onclick=async()=>{ const b=$('offAgain'); b.disabled=true; b.textContent='Checking…'; await refresh(); const x=$('offAgain'); if(x){ x.disabled=false; x.textContent='Check again'; } };
+}
 function render(){
+  if(pub&&scoringOff(pub)){ setSync(); return renderOff(); }
   setSync(); const tb=$('tabs'); tb.hidden=BIG||!groupId; $('tabFinish').hidden=!isGame();
   const ts=$('tabSide'); ts.hidden=!(groupId&&sideOK()); const lab=side?sideGame(side.game).name:'Side game'; ts.querySelector('span').textContent=lab; ts.setAttribute('aria-label',lab); ts.querySelector('svg').innerHTML=SIDE_ICONS[side&&SIDE_ICONS[side.game]?side.game:'wolf'];
   tb.querySelectorAll('button').forEach(b=>{ b.classList.toggle('on',b.dataset.t===tab); b.onclick=()=>{ tab=b.dataset.t; if(tab==='board'||tab==='finish') loadScores().then(render); render(); window.scrollTo(0,0); }; });
@@ -313,7 +333,7 @@ function render(){
   renderHole();
 }
 function renderJoin(){
-  $('main').innerHTML=`${pub.status==='final'?'<div class="banner">Scoring is closed. The leaderboard below is final.</div>':pub.status!=='live'?'<div class="banner">Scoring hasn’t opened yet — you can join your group now.</div>':''}
+  $('main').innerHTML=`${pub.status==='final'?'<div class="banner">Scoring is closed. The leaderboard below is final.</div>':''}
   <div class="card pad"><h1>${esc(pub.name)}</h1><p class="muted" style="margin:8px 0 18px">Enter the group ID on your cart or pairing sheet.</p>
   <label for="code" class="muted" style="font-size:13px;font-weight:600">Group ID</label>
   <input class="inp" id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="e.g. K7Q2M" style="margin:6px 0 12px">

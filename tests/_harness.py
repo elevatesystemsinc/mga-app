@@ -462,6 +462,7 @@ class FakeDB:
             if not e: return perr('Unknown event')
             gid=(e.get('codes') or {}).get(str(a.get('p_code','')).strip().upper())
             if not gid: return perr('Unknown group ID')
+            if e['public'].get('status') not in ('live','final'): return perr('Live scoring is not active yet for this event')
             if e['public'].get('status')!='live' or 'closedAt' in (e.get('wrap') or {}): return perr('Scoring is closed for this event')
             mix=e['public'].get('teeMix')
             if not mix or not isinstance(mix.get('tees'),list) or mix.get('track') is not True: return perr('Tee boxes are not tracked for this event')
@@ -486,6 +487,7 @@ class FakeDB:
             if not e: return json.dumps({'data':None,'error':{'message':'Unknown event','code':'P0001'}})
             who=str(a.get('p_code','')).strip().upper()
             if who not in (e.get('codes') or {}): return json.dumps({'data':None,'error':{'message':'Unknown group ID','code':'P0001'}})
+            if e['public'].get('status') not in ('live','final'): return json.dumps({'data':None,'error':{'message':'Live scoring is not active yet for this event','code':'P0001'}})
             w=copy.deepcopy(e.get('wrap') or {}); cur=int(w.get('v') or 0)
             if cur!=(a.get('p_rev') if a.get('p_rev') is not None else -1): return json.dumps({'data':None,'error':{'message':'conflict','code':'P0001'}})
             act=a.get('p_action'); d=a.get('p_data'); now=datetime.datetime.utcnow().isoformat()+'Z'
@@ -514,6 +516,7 @@ class FakeDB:
             rows=self._rows('golf_side'); r=next((x for x in rows if x['event_id']==e['id'] and x['group_id']==gid),None)
             if fn=='golf_side_get':
                 return json.dumps({'data':{'group':gid,'data':copy.deepcopy(r['data']) if r else None,'v':r['v'] if r else 0},'error':None})
+            if e['public'].get('status') not in ('live','final'): return json.dumps({'data':None,'error':{'message':'Live scoring is not active yet for this event','code':'P0001'}})
             cur=r['v'] if r else 0
             if cur!=int(a.get('p_rev') or 0): return json.dumps({'data':None,'error':{'message':'conflict','code':'P0001'}})
             if a.get('p_data') is None:
@@ -525,9 +528,11 @@ class FakeDB:
             return json.dumps({'data':{'group':gid,'data':copy.deepcopy(a['p_data']),'v':nv},'error':None})
         if fn=='golf_join':
             r=next((r for r in self._rows('golf_events') if str(r.get('slug','')).lower()==str(a.get('p_slug','')).strip().lower()),None)
+            if r and (r.get('public') or {}).get('status') not in ('live','final'): return json.dumps({'data':None,'error':None})   # live scoring off: nobody joins
             return json.dumps({'data':(r or {}).get('codes',{}).get(str(a.get('p_code','')).upper()),'error':None})
         if fn=='golf_submit':
             e=next((r for r in self._rows('golf_events') if r['id']==a.get('p_event')),None)
+            if e and e['public'].get('status') not in ('live','final'): return json.dumps({'data':None,'error':{'message':'Live scoring is not active yet for this event','code':'P0001'}})
             if e and (e['public'].get('status')!='live' or 'closedAt' in (e.get('wrap') or {})): return json.dumps({'data':None,'error':{'message':'Scoring is closed for this event','code':'P0001'}})
             rows=self._rows('golf_scores'); rows[:]=[r for r in rows if not(r['event_id']==a['p_event'] and r['player_id']==a['p_player'] and r['hole']==a['p_hole'])]
             if a.get('p_strokes'): rows.append({'event_id':a['p_event'],'player_id':a['p_player'],'hole':a['p_hole'],'strokes':a['p_strokes']})

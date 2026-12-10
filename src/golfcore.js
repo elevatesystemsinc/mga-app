@@ -430,6 +430,10 @@ function groupTeams(g){ const m=new Map(); for(const p of g.players||[]){ const 
 /* ---------- tee boxes played (tee-box-setup.sql) ----------
    pub.teeMix = {per:'nine'|'round', tees:[{name,n}], track:true} — the tee box challenge, and whether the scoring page asks for the
    box on every hole. Picks = {unit:{hole:tee}}, unit = a team's key (teamKey). A box is never picked more often than n on its nine. */
+/* Live scoring is on only while an event's status is 'live'. 'final' = closed, the board is final. Anything else (the stored word is 'draft')
+   is OFF: the scoring link, the leaderboard screen and GameCast say so and offer nothing else (the owner, Dec 10, 2026). */
+const scoringOff=pub=>!!pub&&pub.status!=='live'&&pub.status!=='final';
+const SCORING_OFF_MSG='Live scoring is not active yet for this event.';
 const teeTrackOn=pub=>!!(pub&&pub.teeMix&&pub.teeMix.track&&Array.isArray(pub.teeMix.tees)&&pub.teeMix.tees.length);
 const teeSpan=(mix,h)=>mix.per==='round'?[1,18]:h<=9?[1,9]:[10,18];
 const teeSame=(a,b)=>String(a||'').toLowerCase()===String(b||'').toLowerCase();

@@ -171,6 +171,7 @@ python3 tests/test_packages.py # the four packages and their sub-modules against
 python3 tests/test_allowance.py # spending allowances on a family account against the fake: acctPost's rules, the hub register, the editor and the Family card, a court fee outside the allowance, the holder's / child's / spouse's portals, the hub reading the portal's change, a station check and member_book refused past it
 python3 tests/test_rules.py    # the tee handicaps are figured from (Field step, event details, Tournament details → every player), the tee box challenge, scorecards with every tee's yardages, the rules sheet and the pairings sheet (PDF), the e-mail to the field against the fake
 python3 tests/test_teams.py    # the event builder: Field → Flights → Teams → Groups on a tournament round (one flight, the A-B-C-D snake, by hand, groups one team each, the hole-assignment board dragged with the mouse, the holes a shotgun uses, two flights) and on a Golf event of its own; stroke play has no Teams step
+python3 tests/test_scoringoff.py # live scoring off: a round starts off, every link (a group's own, the plain one, the leaderboard screen, GameCast) reads the one sentence, the server refuses a join and a score, the hub's switch on the Rounds tab / event page / dashboard, waiting phones open when it is turned on, off mid-round holds a phone's score, a closed round put back to off
 python3 tests/test_teebox.py   # tee boxes played on the scoring page against the fake: the switch in Tournament details, no score before the tee box, a box used up struck out and refused by the server (a stale phone, another group's ID), the back nine fresh, a pick changed, the Tee box row on the phone's and the hub's scorecard, off, Reset setup → Scores
 git add -A && git commit && git push origin main  # Render deploys main to app.wcccmga.org
 ```
@@ -712,6 +713,7 @@ the app (`docs/tenancy.md`): `flagstickhub.com` and `www` point at wherever this
 | `mga_hub` (tenant, id, data jsonb) | one row per organization per tenant: `club`, `mga`, `lga`, `smga`, `<group id>`. The rows `main` (the old MGA Hub's) and `sync:mga` are history, no code reads them. `hub-setup.sql`, `hub-fix-permissions.sql` |
 | `calcutta_share` (tid, token, name, doc, version) + RPC `calcutta_get(p_token)`, `calcutta_put(p_token,p_doc,p_version)` | token links for people without the board login: the **cashier** page (tid = tournament id) and the **registration/check-in** page (tid = tournament id + `:checkin`). `calcutta_put` is version-checked (conflict → retry). `calcutta-setup.sql` |
 | `golf_events` (+ `wrap`), `golf_scores` + RPC `golf_event`, `golf_join`, `golf_submit`, `golf_wrap`, `hub_key_wrap` | public live scoring (`golf-setup.sql`) and the Finish tab's wrap-up (`wrap-setup.sql`). `public.org` names the owning organization. |
+| `golf_off(public)` + the guards in `golf_join` / `golf_submit` / `golf_tee` / `golf_side_put` / `golf_wrap` | live scoring off (`scoring-off-setup.sql`): a status that is neither `live` nor `final` joins nobody and takes nothing — "Live scoring is not active yet for this event". |
 | `golf_events.tee_picks` + RPC `golf_tee(event, code, unit, hole, tee)`; `golf_event` returns `teePicks` | the tee box a team played on each hole, capped by the tournament's tee box challenge (`tee-box-setup.sql`). |
 | `golf_side` (event_id, group_id, tenant, data, v, by) + RPC `golf_side_get(event, code)`, `golf_side_put(event, code, data, rev)` | a group's own side game on the scoring page (`side-setup.sql`): the cart's wolf, CAS on `v`, the hub reads it. |
 | `signup_share` (tid, tenant, org, token, status, doc), `signup_entries` (id, tenant, org, tid, players, need, answers, note, at) + RPC `signup_get(p_token)`, `signup_submit(p_token,p_players,p_need,p_answers,p_note)`, `hub_key_signup`, `hub_key_signup_entries` | player registration (`signup-setup.sql`): the share row is what the page shows (names only); an entry is a team the hub takes into the field and clears. |
@@ -784,13 +786,13 @@ Overview, Field, Check-in and Rounds & results are always on; tournaments from b
 
 ### Rounds & results (`rounds.js`)
 `t.rounds` = one or more rounds per day, each with the full format fields (e.g. Saturday split scramble/shamble,
-Sunday best ball). **Live scoring is never optional:** `ensureTournamentScoring(t)` runs on every render of a
+Sunday best ball). **Every round always has its scoring event** (and since Dec 10, 2026 the event starts with live scoring OFF — see *Live scoring is a switch* below): `ensureTournamentScoring(t)` runs on every render of a
 tournament (vTournament) — it creates default rounds for a tournament that has none (unless it is already past),
-builds the missing round events (`buildRoundEvent`, status `live`) and syncs the field into every event
+builds the missing round events (`buildRoundEvent`, status `draft` = off) and syncs the field into every event
 (`syncRoundEvent`: new field players join the pool with their team code, codes follow the field, players who left
 the field leave the event unless they have scores). Small-group games do the same through `ensureGameEvent(g)`
-(games.js: created with the game, synced when players are added/removed, lazily on vGame). New Golf events start
-`live` too. `liveEvents()` (nav links, dashboard leaderboard) = open events dated yesterday → tomorrow or undated
+(games.js: created with the game, synced when players are added/removed, lazily on vGame; a game's event is born `live`). New Golf events start
+off like a round. `liveEvents()` (nav links, dashboard leaderboard) = open events dated yesterday → tomorrow or undated
 (`isLiveNow`). Teams → `T<n>`; later days copy the first day's flights; groups copy on request. `tournamentResults(t, basis)` totals the rounds per team
 (or player) in the rounds' unit — strokes to par (gross/net basis), points, holes, match points — ranked overall and
 per flight, marked Final when every event is closed. **Send finishes to Calcutta** writes each lot's `place` from the
@@ -980,6 +982,23 @@ flight positions (lots matched by member id or name). **Results sheet (PDF)** = 
   live-scoring ID), then the format, the challenge, the rules and every group's hole; the button opens that group's scoring page. Logged as a notice (`ntSaveRow`, audience
   "<tournament> — the field") so it shows on the Communications hub; **no per-recipient delivery tracking** (that rides the broadcast action). Not built: a text-message version,
   a "tee played" row on the printed card, the challenge on the registration page, a rules image for BAND.
+- **Live scoring is a switch, and the link does nothing while it is off** (the owner, Dec 10, 2026, about to e-mail the Fall Bash its pairings two days early — he had pressed
+  Close scoring to stop the link working, which only made it read "final": "I need to make sure that the live scoring link does not work unless live scoring is turned on… if
+  someone clicks the live scoring link, it should say live scoring is not active yet for this event"). `scoring-off-setup.sql` (applied), `tests/test_scoringoff.py`.
+  **Three states on `ev.status`**: `draft` = OFF, `live` = ON, `final` = closed. golfcore: `scoringOff(pub)` (neither live nor final) and `SCORING_OFF_MSG`. **A tournament round and a
+  Golf event START OFF** (`buildRoundEvent`, the New scoring event drawer); a small group's game still starts on (made on the day it is played). **Off, every link reads the one
+  sentence and nothing else**: the scoring page (`renderOff`, `#offCard` / `#offMsg`; `render()` goes there first whatever the tab — no group ID box, no scores, no leaderboard, no
+  tabs; pill "Not active"), the leaderboard screen (`?view=board`, the rules sheet's QR) and GameCast. A link that carried a group (`?g=`, the scorecard QR, the e-mail button) or a
+  phone that had joined before keeps the code in `pendJoin`; the 30 s `refresh` (and **Check again**) opens the page the moment it is turned on, straight to that group. A phone that
+  had not heard yet gets its score refused ("not active" — never the "closed by the committee" alert), shows the sentence and KEEPS the score queued until it is back on. **The
+  server** (`golf_off(public)`): `golf_join` answers nothing, `golf_submit` / `golf_tee` / `golf_side_put` / `golf_wrap` raise the sentence. **The hub** — one writer,
+  `setScoring(ev, on)` (golf.js; on needs groups; off with scores in asks first and keeps them; reopening a game's event resets its wrap): the event page's header (off → **Turn live
+  scoring on**; live → **Turn live scoring off** + Close scoring; final → Turn live scoring off + Reopen scoring — a round closed by mistake goes back to off) and its Scoring link
+  line (`#gLinkSt`), the Rounds tab (a button per round `data-rlive`, the chip reads **Scoring off** — `evStatusChip` no longer says Draft —, the `#rndOff` banner, louder when the
+  round is today), the dashboard on the day of the round (`scoringOffCard` / `offToday()`: "Live scoring is off" with the switch, `data-liveon`), and the **E-mail pairings & rules**
+  drawer (`#fmOff`: the link will say so until it is on). The e-mail's **Open live scoring** button and the rules sheet's leaderboard QR are now printed whatever the state — they
+  used to be left out of a draft event. The link, the group IDs and the QR codes never change with the switch. Not built: a time that turns it on by itself (the owner turns it on),
+  the switch on a small group's game page (a game is on from the start; Close / Open scoring there as before).
 - **Tee boxes played, marked on the scoring page** (the owner, Dec 9, 2026, on the same challenge: "on live scoring i would like to make it where they have to tell us what box they
   played and keep them from picking a box more times than what is allowed… make that also a toggle for similar events"). `tee-box-setup.sql` (applied), `tests/test_teebox.py`.
   **The switch**: Tournament details → *Tee boxes on live scoring* (`#eMixTrack`, under the challenge) → `t.teeMix.track`; on for a challenge typed for the first time, a challenge from

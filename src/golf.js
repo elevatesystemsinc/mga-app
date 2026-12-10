@@ -254,7 +254,23 @@ function vGolf(m){
   $('gNew').onclick=()=>editEvent(null);
   (view.gtab==='courses'&&hasModule('courses')?gCourses:gEvents)($('gbody'));
 }
-function evStatusChip(e){ return e.status==='live'?'<span class="chip ok">● Live</span>':e.status==='final'?'<span class="chip navy">Final</span>':'<span class="chip">Draft</span>'; }
+function evStatusChip(e){ return e.status==='live'?'<span class="chip ok">● Live</span>':e.status==='final'?'<span class="chip navy">Final</span>':'<span class="chip">Scoring off</span>'; }
+/* Live scoring is a switch (the owner, Dec 10, 2026: "the live scoring link does not work unless live scoring is turned on… it should say live scoring is
+   not active yet for this event"). An event's status: 'draft' = OFF (the link, the leaderboard screen and GameCast show that one sentence and nothing
+   else; golf_join / golf_submit / golf_tee refuse), 'live' = ON, 'final' = closed. A tournament round and a Golf event START OFF; a small group's game
+   starts on (it is made on the day it is played). setScoring is the one writer; it answers false when nothing changed. */
+const scoringIsOff=ev=>!!ev&&ev.status!=='live'&&ev.status!=='final';
+function setScoring(ev,on,o){ o=o||{}; if(!ev) return false;
+  if(on){ if(ev.status==='live') return false; if(!ev.groups.length){ toast('Build the groups first — there is nobody to score yet'); return false; }
+    const was=ev.status; ev.status='live'; if(ev.gameId&&was==='final'&&typeof wrapReset==='function'){ const g=(db.games||[]).find(x=>x&&x.id===ev.gameId); if(g) wrapReset(g,ev); }
+    golfSave(ev); if(!o.quiet) toast(was==='final'?'Scoring is open again':'Live scoring is on — the link works now'); return true; }
+  if(scoringIsOff(ev)) return false;
+  const n=Object.values(scoresFor(ev)||{}).reduce((a,m)=>a+Object.keys(m||{}).length,0);
+  if(!o.sure&&n&&!confirm(`Turn live scoring off for ${ev.name}?\n\nThe ${n} score${n===1?'':'s'} already entered stay${n===1?'s':''} — nobody can see or enter anything until you turn it back on.`)) return false;
+  ev.status='draft'; golfSave(ev); if(!o.quiet) toast('Live scoring is off — the link says it is not active yet'); return true; }
+const isToday=d=>{ const x=parseD(d); if(!x) return false; const n=new Date(); return x.getFullYear()===n.getFullYear()&&x.getMonth()===n.getMonth()&&x.getDate()===n.getDate(); };
+/* rounds being played today whose live scoring is still off: the dashboard and the Rounds tab say so, with the switch */
+const offToday=()=>golfData().events.filter(e=>scoringIsOff(e)&&e.groups.length&&isToday(e.date));
 function gEvents(el){
   const yr=String(Y()), evs=golfData().events.filter(e=>!e.date||String(e.date).slice(0,4)===yr||isLiveNow(e)).sort((a,b)=>(b.date||'').localeCompare(a.date||''));   // the rail's year, plus anything undated or live right now
   const cols='grid-template-columns:minmax(0,1.6fr) 110px minmax(0,1fr) 110px 100px';
@@ -342,7 +358,7 @@ function editEvent(ev){
       if(E.format==='split') E.teamSize=+fv('geTS')||2;
       const data=Object.assign({name,date:fv('geD'),defaultTee:fv('geT'),slug,tournamentId:fv('geTour'),front:fv('geFr'),back:fv('geBk'),scoring:fv('geSc'),allow:clone($('dBody')._allow||{})},E,{noPar3:$('geNP3').checked,points:clone($('dBody')._pts||{})});
       const tee0=ev?(hcpTeeOf(ev)||ev.defaultTee||'White'):null;
-      if(ev) Object.assign(ev,data); else { const e=Object.assign({id:uid(),status:'live',groups:[],pool:[],flights:{count:0,names:[]},createdAt:new Date().toISOString()},data); g.events.push(e); view.geid=e.id; view.getab='field'; ev=e; }
+      if(ev) Object.assign(ev,data); else { const e=Object.assign({id:uid(),status:'draft',groups:[],pool:[],flights:{count:0,names:[]},createdAt:new Date().toISOString()},data); g.events.push(e); view.geid=e.id; view.getab='field'; ev=e; }
       if(tee0!=null&&data.defaultTee!==tee0) setHcpTee(ev,data.defaultTee);   // the tee is the whole field's, not just the next player's
       { const tt=evTourney(ev), rr=tt&&ev.roundId?(tt.rounds||[]).find(x=>x.id===ev.roundId):null; if(rr&&typeof ROUND_KEYS!=='undefined') ROUND_KEYS.forEach(k=>{ if(ev[k]!==undefined) rr[k]=clone(ev[k]); }); }   // a round edited on its event: the round reads the same (the Rounds tab, the registration page, the rules sheet)
       golfSave(ev); toast('Saved'); return undefined; },
@@ -362,14 +378,15 @@ function vGolfEvent(m,ev){
   const t=db.tournaments.find(x=>x.id===ev.tournamentId);
   m.innerHTML=`<div class="crumb"><button id="gBack">Golf</button><span class="muted">/</span><span class="muted">${esc(ev.name)}</span></div>
   <div class="phead"><div><h1 class="h1">${esc(ev.name)}</h1><div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">${evStatusChip(ev)}<span class="chip">${ev.date?shortDate(ev.date):'Date TBD'}</span><span class="chip">${evSummary(ev)} · ${ev.scoring==='net'?'net':'gross'}</span>${ev.flights.count>1?`<span class="chip gold">${ev.flights.count} flights</span>`:ev.flights.count?`<span class="chip">One flight</span>`:''}${needsTeams(ev)?(()=>{ const U=teamUnits(ev); return U.multi.length?`<span class="chip">${U.multi.length} teams</span>`:''; })():''}<span class="chip">${evPlayers(ev).length} players · ${ev.groups.length} groups</span>${t?`<span class="chip">${esc(t.name)}</span>`:''}</div></div>
-    <div class="actions">${ev.status==='live'?`<button class="btn" id="gClose">Close scoring</button>`:`<button class="btn pri" id="gOpen">${ev.status==='final'?'Reopen scoring':'Open scoring'}</button>`}<button class="btn" id="gEdit">${I.edit}Details</button></div></div>
-  <div class="card pad" style="display:flex;gap:12px 20px;align-items:center;flex-wrap:wrap"><div class="cell2" style="flex:1 1 320px;min-width:0"><span class="lbl">Scoring link</span><a href="${esc(link)}" target="_blank" rel="noopener" class="trunc" style="font-weight:600;font-size:15px">${esc(link)}</a><small class="muted">${ev.status==='live'?'Open — groups can enter scores now.':ev.status==='final'?'Closed — the leaderboard is final. Scorers can still view it.':'Draft — the link shows the event but scoring is off until you open it.'}</small></div>
+    <div class="actions">${ev.status==='live'?`<button class="btn" id="gOff">Turn live scoring off</button><button class="btn" id="gClose">Close scoring</button>`:ev.status==='final'?`<button class="btn" id="gOff">Turn live scoring off</button><button class="btn pri" id="gOpen">Reopen scoring</button>`:`<button class="btn pri" id="gOpen">Turn live scoring on</button>`}<button class="btn" id="gEdit">${I.edit}Details</button></div></div>
+  <div class="card pad" style="display:flex;gap:12px 20px;align-items:center;flex-wrap:wrap"><div class="cell2" style="flex:1 1 320px;min-width:0"><span class="lbl">Scoring link</span><a href="${esc(link)}" target="_blank" rel="noopener" class="trunc" style="font-weight:600;font-size:15px">${esc(link)}</a><small class="muted" id="gLinkSt">${ev.status==='live'?'Live scoring is on — groups can enter scores now.':ev.status==='final'?'Closed — the leaderboard is final. Scorers can still view it.':'Live scoring is off — anyone who opens this link reads “Live scoring is not active yet for this event.” Turn it on when the round is ready to start.'}</small></div>
     <div class="actions"><button class="btn sm" id="gCopy">Copy link</button><a class="btn sm" href="${esc(link)}" target="_blank" rel="noopener">Open scoring page</a><a class="btn sm" href="${esc(gamecastLink(ev))}" target="_blank" rel="noopener">GameCast</a><a class="btn sm" href="${esc(link)}&view=board" target="_blank" rel="noopener">Leaderboard screen</a></div></div>
   ${!CLOUD||!sessionOK?`<div class="banner">This device isn’t signed in to the cloud, so the public scoring page can’t see this event. Scores you enter here stay on this device.</div>`:''}
   <div class="tabs">${evSteps(ev).map(([k,l])=>`<button class="tab${view.getab===k?' on':''}" data-get="${k}">${l}</button>`).join('')}</div><div id="gebody" style="display:flex;flex-direction:column;gap:16px"></div>`;
   $('gBack').onclick=()=>{ view.geid=null; render(); };
   $('gEdit').onclick=()=>editEvent(ev);
-  const op=$('gOpen'); if(op) op.onclick=()=>{ if(!ev.groups.length){ toast('Add at least one group first'); return; } ev.status='live'; golfSave(ev); render(); toast('Scoring is open'); };
+  const op=$('gOpen'); if(op) op.onclick=()=>{ if(setScoring(ev,true)) render(); };
+  const of=$('gOff'); if(of) of.onclick=()=>{ if(setScoring(ev,false)) render(); };
   const cl=$('gClose'); if(cl) cl.onclick=()=>{ ev.status='final'; golfSave(ev); render(); toast('Scoring closed — leaderboard is final'); };
   $('gCopy').onclick=async()=>{ try{ await navigator.clipboard.writeText(link); toast('Link copied'); }catch(_){ prompt('Copy this link:',link); } };
   m.querySelectorAll('[data-get]').forEach(b=>b.onclick=()=>{ view.getab=b.dataset.get; render(); });
@@ -457,15 +474,18 @@ function gBoard(el,ev){
   el.querySelectorAll('[data-lbg]').forEach(r=>r.onclick=()=>viewCard(ev,ev.groups.find(g=>g.id===r.dataset.lbg),r.dataset.lbp));
 }
 /* Leaderboard card for the dashboard + sidebar live link */
+function scoringOffCard(){ const off=offToday(); if(!off.length) return '';
+  return `<div class="card pad" id="offToday" style="display:flex;flex-direction:column;gap:10px;border-color:#E5CF8E;background:#FBF4DD"><h2 class="h2">Live scoring is off</h2>${off.map(e=>`<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1 1 200px;min-width:0;font-size:13.5px"><b>${esc(e.name)}</b> is today. Players who open the link read “Live scoring is not active yet for this event.”</span><button class="btn pri sm" data-liveon="${e.id}">Turn live scoring on</button></div>`).join('')}</div>`; }
 function liveBoardCard(){
-  const evs=liveEvents(); if(!evs.length) return '';
+  const evs=liveEvents(); if(!evs.length) return scoringOffCard();
   const ev=evs[0], net=ev.scoring==='net', lb=eventBoard(publicEvent(ev),scoresFor(ev),{sort:ev.scoring}).filter(r=>r.n).slice(0,8);
   if(!golfScores[ev.id]&&CLOUD&&sessionOK) setTimeout(()=>loadScores(ev),0);
   return `<div class="card pad" style="display:flex;flex-direction:column;gap:10px"><div style="display:flex;justify-content:space-between;align-items:center"><h2 class="h2">Leaderboard</h2><span class="chip ok">● Live</span></div><span class="muted" style="font-size:13px">${esc(ev.name)} · ${evTeam(ev)?evSummary(ev).toLowerCase()+', ':''}${net?'net':'gross'}</span>
     ${lb.length?lb.map(r=>`<div class="num" data-dbcard="${ev.id}|${esc(r.groupId||'')}|${esc(r.team?(r.members||[])[0]:r.id)}" title="Open the scorecard" style="display:grid;grid-template-columns:34px minmax(0,1fr) 36px 42px;gap:8px;font-size:13.5px;align-items:center;cursor:pointer"><b>${r.posTxt}</b><span class="trunc">${esc(r.name)}</span><span class="muted r">${r.thru}</span><b class="r">${toParTxt(net&&r.netToPar!=null?r.netToPar:r.toPar)}</b></div>`).join(''):'<span class="muted">No scores yet.</span>'}
-    <button class="btn sm" data-golfev="${ev.id}">Full leaderboard</button></div>`;
+    <button class="btn sm" data-golfev="${ev.id}">Full leaderboard</button></div>`+scoringOffCard();
 }
-document.addEventListener('click',e=>{ const b=e.target.closest('[data-golfev]'); if(b){ view.geid=b.dataset.golfev; view.getab='board'; go('golf'); loadScores(GEV()); return; }
+document.addEventListener('click',e=>{ const lo=e.target.closest('[data-liveon]'); if(lo){ const ev=golfData().events.find(x=>x.id===lo.dataset.liveon); if(ev&&setScoring(ev,true)) render(); return; }
+  const b=e.target.closest('[data-golfev]'); if(b){ view.geid=b.dataset.golfev; view.getab='board'; go('golf'); loadScores(GEV()); return; }
   const c=e.target.closest('[data-dbcard]'); if(c){ const [eid,gid,pid]=c.dataset.dbcard.split('|'); const ev=golfData().events.find(x=>x.id===eid), grp=ev&&(ev.groups||[]).find(g=>g.id===gid); if(ev&&grp) viewCard(ev,grp,pid); } });
 
 /* ---------- Flights: evenly filled by handicap ---------- */
@@ -1356,7 +1376,7 @@ const HALF_CSS=`
 `;
 function printScorecards(ev){
   if(!ev.groups.length){ toast('Build groups first'); return; }
-  if(ev.status==='draft') toast('Tip: open scoring before the round so the QR codes work on the course');
+  if(scoringIsOff(ev)) toast('Live scoring is off — turn it on before the round so the QR codes work on the course');
   const flights=(ev.flights&&ev.flights.names)||[];
   openDrawer({kicker:ev.name,title:'Print scorecards',saveLabel:'Open print preview',
     body:`<p style="margin:0">Tournament cards with the event, flight, tee time or starting hole and group ID up top; each player’s playing handicap with dots on the holes they get strokes${ev.format==='bestball'?'; a blank best-ball line per team':''}; and a QR code that opens live scoring with that group already joined.</p>`+
