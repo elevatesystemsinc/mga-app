@@ -6,7 +6,8 @@
 // domain once verified there) or 'm365' (the organization's Microsoft 365: an Azure app registration with the Graph
 // application permission Mail.Send, client credentials stored on the row; the mail goes out of `mailbox`).
 //
-//   POST {tenant, org?, to, subject, text, html?, attachments?: [{filename, content (base64)}]} → {ok, id, from} | {error}
+//   POST {tenant, org?, to, subject, text, html?, reply_to?, attachments?: [{filename, content (base64)}]} → {ok, id, from} | {error}
+//   reply_to (single and broadcast): replies to this message go there instead of the organization's reply address
 //   POST {action:'broadcast', tenant, org?, to:[{email, name?}] (≤ 200 a call), subject, text, html?, notice_id?} → {ok, sent, failed, errors:[{to, error}], from, via}
 //        the Communications hub's notices: one message per recipient through the organization's sender (Resend in batches of 100, Graph one by one).
 //        With a notice_id every recipient gets a `notice_recipients` row (notice-tracking.sql) and a tracking pixel (mail-open) in the HTML;
@@ -139,7 +140,10 @@ Deno.serve(async (req) => {
     const H = ms ? null : await house();
     const subject = String(b.subject || (t?.name || "Flagstick")).slice(0, 200), text = String(b.text || ""), html = b.html ? String(b.html) : undefined;
     const atts: Att[] = Array.isArray(b.attachments) ? b.attachments.slice(0, 5).map((a: Att) => ({ filename: String(a.filename || "file.pdf"), content: String(a.content || "") })) : [];
-    const fromName = ms?.from_name || (H && H.from_name) || t?.name || "Flagstick", replyTo = ms?.reply_to || own?.reply_to || (H && H.reply_to) || t?.login_email || undefined;
+    // reply_to on the call = where replies to THIS message go (the sender typed it: a pro sending the pairings from someone else's login); else the organization's
+    const askedReply = String(b.reply_to || "").trim();
+    if (askedReply && !okAddr(askedReply)) return json({ error: "The reply-to address does not look right" });
+    const fromName = ms?.from_name || (H && H.from_name) || t?.name || "Flagstick", replyTo = askedReply || ms?.reply_to || own?.reply_to || (H && H.reply_to) || t?.login_email || undefined;
     // delivery tracking (notice-tracking.sql): a row per recipient and a pixel per message when the hub names the notice
     const noticeId = broadcast && /^[0-9a-f-]{36}$/i.test(String(b.notice_id || "")) ? String(b.notice_id) : "";
     const rcptId: Record<string, string> = {};

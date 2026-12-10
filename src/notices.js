@@ -129,7 +129,7 @@ function ntComposer(m){ const d=NT.draft, A=ntAudiences(); const opt=()=>({tid:d
   const {n:num}=typeof smsNumberInUse==='function'?smsNumberInUse():{n:null}, prefix=(db.short||db.name)+': ', canBand=bandOn();
   const tb=(cmd,label,title,arg)=>`<button type="button" class="btn sm" data-cmd="${cmd}"${arg?` data-arg="${esc(arg)}"`:''} title="${esc(title)}">${label}</button>`;
   const chk=(k,label,sub,on,dis)=>`<label class="chbox${on?' on':''}${dis?' dis':''}"><input type="checkbox" id="ntCh_${k}"${on?' checked':''}${dis?' disabled':''}><span><b>${label}</b><small>${sub}</small></span></label>`;
-  const sigLine=()=>{ const s=d.sig||{}; const who=[s.name,s.title].filter(Boolean).join(', '); return d.withSig?(who?`Signed <b>${esc(who)}</b>${s.org?', '+esc(s.org):''}`:'<span class="neg">Your name is not on the directory</span> — add it to the signature'):'No signature on this one'; };
+  const sigLine=()=>{ const s=d.sig||{}; const who=[s.name,s.title].filter(Boolean).join(', '); return (d.withSig?(who?`Signed <b>${esc(who)}</b>${s.org?', '+esc(s.org):''}`:'<span class="neg">Your name is not on the directory</span> — add it to the signature'):'No signature on this one')+(s.replyTo?` · replies go to <b>${esc(s.replyTo)}</b>`:''); };
   m.innerHTML=head('New notice',`From ${esc(db.name)} — pick who gets it and how, then write it.`,btn('Back','ntBack','')+btn('Preview','ntPrev','')+btn('Send to me','ntMe','')+btn('Send','ntSend','pri'))+
     `<div class="ntc">
       <div class="card" style="padding:18px 22px">
@@ -190,9 +190,9 @@ function ntComposer(m){ const d=NT.draft, A=ntAudiences(); const opt=()=>({tid:d
   $('ntSmsTpl').onchange=()=>{ const t=(smsTemplates()||[]).find(x=>x.id===fv('ntSmsTpl')); if(t){ $('ntSms').value=t.body; save(); paintSms(); } $('ntSmsTpl').value=''; };
   $('ntBack').onclick=()=>{ save(); if((d.html&&mailText(ntBodyOnly(d.html)))||d.subject||d.sms||d.band){ if(!confirm('Leave this notice? The draft is kept until you leave the page.')) return; } NT.draft=null; render(); };
   const built=()=>{ save(); const sig=sigOf(); const body=mailBody(d.src?ntBodyOnly(d.html):d.html); const subject=d.subject.trim(); const bandText=(d.band.trim()||[subject,mailText(body)].filter(Boolean).join('\n\n')+(signatureText(sig)||'')).trim();
-    return {subject,html:mailHTML({title:subject,html:body,signature:sig}),text:mailText(body)+signatureText(sig),sig,body,sms:d.sms.trim(),band:bandText}; };
+    return {subject,html:mailHTML({title:subject,html:body,signature:sig}),text:mailText(body)+signatureText(sig),sig,body,sms:d.sms.trim(),band:bandText,replyTo:(d.sig&&d.sig.replyTo)||''}; };
   $('ntPrev').onclick=()=>{ const b=built(); openDrawer({kicker:'Preview',title:b.subject||'(no subject)',wide:true,saveLabel:'Close',body:`${d.ch.email?`<iframe style="width:100%;height:${d.ch.sms||d.ch.band?'44vh':'66vh'};border:1px solid var(--line);border-radius:10px;background:#F4F0E6" srcdoc="${esc(b.html)}"></iframe>`:''}${d.ch.sms?`<p class="lbl" style="margin:12px 0 6px">Text message</p><div class="card pad" style="background:var(--ivory);white-space:pre-wrap">${esc(prefix+b.sms)}</div>`:''}${d.ch.band?`<p class="lbl" style="margin:12px 0 6px">BAND post in ${esc(BAND.st.band_name)}</p><div class="card pad" style="background:var(--ivory);white-space:pre-wrap">${esc(b.band)}</div>`:''}`,save:()=>{}}); };
-  $('ntMe').onclick=async()=>{ const b=built(); const to=whoAmI(); if(!d.ch.email){ toast('Send to me sends the e-mail — tick E-mail'); return; } if(!/@/.test(to)){ toast('No e-mail on this login'); return; } if(!b.subject){ toast('Give it a subject'); return; } const r=await sendMail({to,subject:b.subject,text:b.text,html:b.html}); toast(r.error?r.error:'Sent to '+to+' from '+(r.from||'the sender')); };
+  $('ntMe').onclick=async()=>{ const b=built(); const to=b.replyTo||whoAmI(); if(!d.ch.email){ toast('Send to me sends the e-mail — tick E-mail'); return; } if(!/@/.test(to)){ toast('No e-mail on this login'); return; } if(!b.subject){ toast('Give it a subject'); return; } const r=await sendMail(Object.assign({to,subject:b.subject,text:b.text,html:b.html},b.replyTo?{reply_to:b.replyTo}:{})); /* the test goes to whoever replies go to — the person really sending it */ toast(r.error?r.error:'Sent to '+to+' from '+(r.from||'the sender')); };
   $('ntSend').onclick=async()=>{ const b=built(); const chs=['email','sms','band'].filter(k=>d.ch[k]); if(!chs.length){ toast('Tick e-mail, text message or BAND'); return; }
     if(!b.subject&&(d.ch.email||d.ch.band)){ toast('Give it a subject'); return; } if(d.ch.email&&!mailText(b.body)){ toast('Write the e-mail'); return; } if(d.ch.sms&&!b.sms){ toast('Write the text message'); return; }
     const to=d.ch.email?ntRecipients(d.aud,opt()):[], tx=d.ch.sms?ntTextRecipients(d.aud,opt()):{to:[]};
@@ -208,19 +208,50 @@ function ntComposer(m){ const d=NT.draft, A=ntAudiences(); const opt=()=>({tid:d
     const nothingWent=!(R.email&&R.email.sent)&&!(R.sms&&R.sms.sent)&&!(R.band&&R.band.post_key); if(nothingWent){ toast(failedAll[0]||'Nothing went out'); return; }
     const row=await ntSaveRow({id:nid,kind:chs.join('+'),channels:chs,subject:b.subject||b.sms.slice(0,80),html:d.ch.email?b.body:null,text:d.ch.email?b.text:null,sms_text:d.ch.sms?b.sms:null,band_text:d.ch.band?b.band:null,results:R,
       audience:{kind:d.aud,label:ntAudienceLabel(d.aud,opt())},to_count:Math.max(to.length,tx.to.length,d.ch.band?1:0),sent:(R.email?R.email.sent:0)+(R.sms?R.sms.sent:0)+(R.band&&R.band.post_key?1:0),failed:(R.email?R.email.failed:0)+(R.sms?R.sms.failed:0)+(R.band&&R.band.error?1:0),errors:R.email?R.email.errors:null,signature:b.sig,sent_by:whoAmI(),sent_name:(b.sig&&b.sig.name)||mySignature().name});
-    NT.delivAt=0; NT.deliv=null;
+    NT.delivAt=0; NT.deliv=null; if(d.ch.email) mailFromRemember(d.sig);
     toast([R.email?`${R.email.sent} e-mailed${R.email.failed?' · '+R.email.failed+' failed':''}`:'',R.sms?`${R.sms.sent} texted${R.sms.skipped?' · '+R.sms.skipped+' skipped':''}`:'',R.band?(R.band.post_key?'posted to '+R.band.band_name:'BAND failed'):''].filter(Boolean).join(' · '));
     NT.draft=null; render(); if(failedAll.length||(R.email&&R.email.failed)) ntView(row); };
 }
 /* the signature, edited in a drawer so the page stays short: taken from the directory record and the board seat, changeable for this message */
 function ntSignatureDrawer(d,after){ const s=d.sig||{};
-  openDrawer({kicker:'Signature',title:'How the e-mail is signed',saveLabel:'Use this',
-    body:`<p class="hint" style="margin:0 0 10px">Taken from your record on the directory and your seat on the Board page. Change it here for this message.</p>${field('Name','ntSN',s.name||'',{ph:'Pat Prez'})}${field('Title','ntST',s.title||'',{ph:'President'})}${field('Phone','ntSP',s.phone||'',{ph:'(806) 500-5222'})}${field('E-mail','ntSE',s.email||'')}<p class="hint">Signed as: <b>${esc(s.name||'—')}</b>${s.title?', '+esc(s.title):''}, ${esc(db.name)}</p>`,
-    save:()=>{ d.sig={name:fv('ntSN').trim(),title:fv('ntST').trim(),phone:fv('ntSP').trim(),email:fv('ntSE').trim(),org:db.name}; if(d.sig.name) d.withSig=true; const c=$('ntWithSig'); if(c) c.checked=d.withSig; after&&after(); }}); }
+  openDrawer({kicker:'Signature',title:'Who the e-mail is from',saveLabel:'Use this',
+    body:`<p class="hint" style="margin:0 0 10px">It starts as you: your record on the directory and your seat on the Board page. Pick someone else or type them in for this message — and where replies should go.</p>${mailFromHTML(s,'ntS')}`,
+    wire:r=>mailFromWire(r,'ntS'),
+    save:()=>{ const F=mailFromRead('ntS'); if(F.error){ toast(F.error); return false; } d.sig=F; if(d.sig.name) d.withSig=true; const c=$('ntWithSig'); if(c) c.checked=d.withSig; after&&after(); }}); }
+/* ---------- who a message is from, and where replies go (the owner, Dec 10, 2026: "choose who it's from or type who it's from… a reply as
+   address that can be manually typed in… if Reese Carson uses my login to set up this tournament, he can send it as himself with his custom
+   email as the reply as address") ----------
+   sig = {name, title, phone, email, org, replyTo}: the signature under the message; replyTo rides to the mail function as reply_to (blank = the
+   organization's usual reply address). The message still leaves from the organization's own sender. */
+const mfLow=x=>String(x||'').trim().toLowerCase(), mfSame=(a,b)=>!!a&&!!b&&mfLow(a.name)===mfLow(b.name)&&mfLow(a.title)===mfLow(b.title)&&mfLow(a.replyTo)===mfLow(b.replyTo);
+const mfKey=()=>'fs_mailfrom_'+((typeof TENANT!=='undefined'&&TENANT)||'local')+'_'+ORG_ID;
+function mailFromRecent(){ try{ const a=JSON.parse(localStorage.getItem(mfKey())||'[]'); return Array.isArray(a)?a:[]; }catch(_){ return []; } }
+function mailFromChoices(){ const me=Object.assign({replyTo:''},mySignature()), out=[{k:'me',label:(me.name||(typeof whoAmI==='function'&&whoAmI())||'Me')+' — this login',sig:me}], seen=new Set([mfLow(me.name)]);
+  const byP=new Map(); (db.board||[]).forEach(b=>{ if(!b.memberId||!b.role) return; if(!byP.has(b.memberId)) byP.set(b.memberId,[]); byP.get(b.memberId).push(b.role); });
+  byP.forEach((roles,id)=>{ const p=memberById(id)||personById(id); if(!p) return; const nm=memberName(p); if(!nm||seen.has(mfLow(nm))) return; seen.add(mfLow(nm)); const em=ntMailOK(p)?String(p.email).trim():'';
+    out.push({k:'p:'+id,label:nm+' — '+roles.join(', '),sig:{name:nm,title:roles.join(', '),org:db.name,phone:p.phone?smsPretty(p.phone):'',email:em,replyTo:em}}); });
+  mailFromRecent().forEach((s,i)=>{ if(!s||!s.name||seen.has(mfLow(s.name))) return; seen.add(mfLow(s.name)); out.push({k:'r:'+i,label:s.name+(s.replyTo?' — '+s.replyTo:s.title?' — '+s.title:'')+' (used before)',sig:Object.assign({},s,{org:db.name})}); });
+  out.push({k:'other',label:'Someone else — type who it is from'}); return out; }
+/* a sender typed here once is offered again on this device; never the default — a message starts as the login's own */
+function mailFromRemember(s){ if(!s||!s.name) return; if(mailFromChoices().some(c=>(c.k==='me'||c.k.slice(0,2)==='p:')&&mfSame(c.sig,s))) return;
+  const keep={name:s.name,title:s.title||'',phone:s.phone||'',email:s.email||'',replyTo:s.replyTo||''}; try{ localStorage.setItem(mfKey(),JSON.stringify([keep].concat(mailFromRecent().filter(x=>x&&mfLow(x.name)!==mfLow(s.name))).slice(0,5))); }catch(_){} }
+/* the fields: Who it is from (the login · a board member · used before · typed) → name, title, (phone, the e-mail in the signature), Replies go to */
+function mailFromHTML(s,idp,o){ o=o||{}; s=s||{}; const C=mailFromChoices(), cur=C.find(c=>c.sig&&mfSame(c.sig,s)), k=cur?cur.k:(s.name||s.replyTo?'other':'me'), hid=(id,v)=>`<input type="hidden" id="${idp+id}" value="${esc(v||'')}">`;
+  return field('Who it is from',idp+'Who',k,{type:'select',options:C.map(c=>[c.k,c.label]),hint:'Their name signs the message. It still leaves from '+esc(db.name)+'’s own address.'})+
+    pair(field('Name',idp+'N',s.name||'',{ph:'Pat Prez'}),field('Title',idp+'T',s.title||'',{ph:'President'}))+
+    (o.compact?hid('P',s.phone)+hid('E',s.email):pair(field('Phone',idp+'P',s.phone||'',{ph:'(806) 500-5222'}),field('E-mail shown in the signature',idp+'E',s.email||'')))+
+    field('Replies go to',idp+'R',s.replyTo||'',{ph:'name@example.com',hint:'Type any address: a reply to this message goes there. Blank = '+esc(db.name)+'’s usual reply address.'}); }
+function mailFromWire(root,idp,onChange){ const C=mailFromChoices(), q=id=>root.querySelector('#'+idp+id), sel=q('Who'); if(!sel) return;
+  const put=(id,v)=>{ const e=q(id); if(e) e.value=v||''; };
+  sel.onchange=()=>{ const c=C.find(x=>x.k===sel.value), g=(c&&c.sig)||{}; put('N',g.name); put('T',g.title); put('P',g.phone); put('E',g.email); put('R',g.replyTo); if(!c||!c.sig){ const n=q('N'); if(n) n.focus(); } onChange&&onChange(); };
+  ['N','T','P','E','R'].forEach(id=>{ const e=q(id); if(e&&e.type!=='hidden') e.addEventListener('input',()=>{ onChange&&onChange(); }); }); }
+function mailFromRead(idp){ const g=x=>{ const e=$(idp+x); return e?String(e.value||'').trim():''; }, r=g('R');
+  if(r&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(r)) return {error:'“Replies go to” needs a full e-mail address'};
+  return {name:g('N'),title:g('T'),phone:g('P'),email:g('E')||(g('Who')!=='me'?r:''),org:db.name,replyTo:r}; }
 /* one call per chunk of recipients; the mail function sends one message each through the organization's sender */
 async function mailBroadcast(to,b,noticeId){ if(!acctCloud()||!sb.functions){ return {sent:to.length,failed:0,local:true}; }
   let sent=0, failed=0, errors=[], from='', lastErr='';
-  for(let i=0;i<to.length;i+=60){ const chunk=to.slice(i,i+60); const r=await fnCall('mail',{tenant:TENANT,org:ORG_ID,action:'broadcast',to:chunk,subject:b.subject,text:b.text,html:b.html,notice_id:noticeId||null});
+  for(let i=0;i<to.length;i+=60){ const chunk=to.slice(i,i+60); const r=await fnCall('mail',Object.assign({tenant:TENANT,org:ORG_ID,action:'broadcast',to:chunk,subject:b.subject,text:b.text,html:b.html,notice_id:noticeId||null},b.replyTo?{reply_to:b.replyTo}:{}));
     if(r.error&&r.sent==null){ failed+=chunk.length; errors.push({to:chunk.length+' recipients',error:r.error}); lastErr=r.error; continue; }
     sent+=r.sent||0; failed+=r.failed||0; errors=errors.concat(r.errors||[]); from=r.from||from; }
   return {sent,failed,errors,from,error:lastErr}; }

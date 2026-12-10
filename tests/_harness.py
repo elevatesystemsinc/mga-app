@@ -902,6 +902,8 @@ class FakeDB:
             for x in rows:
                 if 'ndr' in x['email'] and x['status']!='bounced': x.update(status='bounced',error='Undeliverable: '+str(b.get('subject') or 'your message'),updated_at=now); n+=1
             return ok({'ok':True,'bounced':n,'checked':sum(1 for x in rows if 'ndr' in x['email']),'via':'m365'})
+        rt=str(b.get('reply_to') or '').strip()
+        if rt and not re.match(r'^[^@\s]+@[^@\s]+\.[^@\s]+$',rt): return er('The reply-to address does not look right')
         if act=='broadcast':   # the Communications hub: one message per recipient, each recorded
             tos=[]; 
             for x in (b.get('to') or [])[:200]:

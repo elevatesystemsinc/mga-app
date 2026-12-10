@@ -110,6 +110,13 @@ async def main():
     r=await p1.evaluate("()=>({who:document.getElementById('fmWho').textContent.replace(/\\s+/g,' '), subj:document.getElementById('fmS').value, save:document.getElementById('dSave').textContent, attach:document.getElementById('fmA').checked})")
     check('the drawer counts who has an address (22 of 24) and names the two who do not',
       '22 of 24 players have an e-mail on file' in r['who'] and 'P03 Player' in r['who'] and 'P17 Player' in r['who'] and r['subj']=='Fall Bash — pairings, hole assignments and rules' and r['save']=='Send to 22 players' and r['attach'],json.dumps(r))
+    # who it is from: the pro on someone else's login types himself and where replies go
+    r=await p1.evaluate("""()=>{ const w=document.getElementById('fmFWho'), opts=[...w.options].map(o=>o.textContent), t0=document.getElementById('fmTest').textContent; w.value='other'; w.onchange();
+      const blank=[document.getElementById('fmFN').value,document.getElementById('fmFR').value]; const set=(id,v)=>{ const e=document.getElementById(id); e.value=v; e.dispatchEvent(new Event('input',{bubbles:true})); };
+      set('fmFN','Reese Carson'); set('fmFT','Head Golf Professional'); set('fmFR','reese@'); const n0=document.getElementById('fmTest').disabled; document.getElementById('dSave').click(); const refused=document.getElementById('drawer').classList.contains('show'), why=document.getElementById('toast').textContent;
+      set('fmFR','reese@proshop.example'); return {val0:opts[0], last:opts[opts.length-1], t0, blank, n0, refused, why, test:document.getElementById('fmTest').textContent, dis:document.getElementById('fmTest').disabled}; }""")
+    check('the drawer asks who it is from — the login first, Someone else last; typed: Reese Carson, his title, his own reply address (a half-typed one is refused); the test then goes to him',
+      r['val0'].endswith('this login') and r['last'].startswith('Someone else') and r['t0']=='Send a test to pro@wccc.org' and r['blank']==['',''] and r['refused'] and 'full e-mail address' in r['why'] and r['test']=='Send a test to reese@proshop.example' and not r['dis'],json.dumps(r))
     n0=len(fdb.mails); await p1.evaluate("()=>{ document.getElementById('dSave').click(); }")
     for _ in range(60):
       await p1.wait_for_timeout(250)
@@ -119,12 +126,18 @@ async def main():
     h=' '.join((m5.get('html') or '').split())
     check('22 messages, one per player with an address, none to the two without, each with the PDF attached',
       len(ms)==22 and sorted(m['to'] for m in ms)==sorted('p%d@x.org'%i for i in range(24) if i not in (3,17)) and all((m.get('attachments') or [{}])[0].get('filename')=='fall-bash-rules-and-pairings.pdf' and len((m.get('attachments') or [{}])[0].get('content') or '')>5000 for m in ms),str([m.get('to') for m in ms])[:300])
+    check('every message is signed Reese Carson, Head Golf Professional, and a reply goes to the address he typed',
+      all(m.get('reply_to')=='reese@proshop.example' for m in ms) and 'Reese Carson' in h and 'Head Golf Professional' in h and 'reese@proshop.example' in h,json.dumps([ms[0].get('reply_to') if ms else None,h[-600:]]))
     check('P05’s message opens with his own start — Hole 2, shotgun at 10:00 AM, Team 2 with his three partners, the group ID — then the format, the tee box challenge, the rules and every group',
       'Your start' in h and 'Hole 2 · shotgun at 10:00 AM' in h and 'Team 2:' in h and 'P04 Player' in h and 'P07 Player' in h and 'G2XQZ' in h and 'Team scramble — USGA recommended handicap allowances.' in h and '1 Gold · 3 Red · 3 White · 2 Blue' in h and 'Hole #7 - Worst Drive:' in h and 'Hole 6' in h and 'P23 Player' in h and 'p5@x.org' not in h and '18.5' not in h,h[:700])
     att=pdf_text(m5['attachments'][0]['content']) if m5.get('attachments') else ''
     check('the attachment is the rules sheet and the pairings','Tournament rules' in att and 'Pairings & hole assignments' in att and 'HOLE 6' in att,att[:300])
     r=await p1.evaluate("()=>({open:document.getElementById('drawer').classList.contains('show'), toast:document.getElementById('toast').textContent, log:(NT.rows||[]).map(x=>[x.subject,x.sent,x.failed,(x.audience||{}).label])})")
     check('the drawer closes, the toast counts 22, and the send is on the Communications hub’s log',not r['open'] and '22 e-mailed' in r['toast'] and r['log'][:1]==[['Fall Bash — pairings, hole assignments and rules',22,0,'Fall Bash — the field']],json.dumps(r))
+    r=await p1.evaluate("()=>{ "+T+""" const row=(NT.rows||[])[0]||{}; emailFieldDrawer(t,ev); const w=document.getElementById('fmFWho'), o=[...w.options].find(x=>/Reese Carson/.test(x.textContent)); const val=w.value; w.value=o?o.value:''; w.onchange();
+      const out={sig:row.signature, name:row.sent_name, val, opt:o?o.textContent:'', n:document.getElementById('fmFN').value, rt:document.getElementById('fmFR').value}; closeDrawer(); return out; }""")
+    check('the log keeps who signed it; the next message starts as the login again and offers Reese as “used before”, one pick away',
+      (r['sig'] or {}).get('name')=='Reese Carson' and (r['sig'] or {}).get('replyTo')=='reese@proshop.example' and r['name']=='Reese Carson' and r['val']=='me' and 'reese@proshop.example (used before)' in r['opt'] and r['n']=='Reese Carson' and r['rt']=='reese@proshop.example',json.dumps(r))
     check('no page errors (cloud)',not e1,str(e1)[:400])
     await b.close()
   sys.exit(1 if bad else 0)

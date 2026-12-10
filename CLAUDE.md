@@ -2033,6 +2033,18 @@ groups, printed scorecards — the printed cards include a live-scoring QR that 
   allowed in Golf Club only; posts in `fdb.band_posts`), provider 'band' in `_integ`. `tests/test_notices.py` runs the connect through the
   popup message, the pick, and a notice on all three channels. Not built: BAND's photo upload (the post is text; pictures stay in the e-mail),
   a refresh of the token (BAND documents none), reading replies from the band.
+- **Who an e-mail is from, and where replies go (Dec 10, 2026; the owner: "when sending an email… choose who it's from or type who it's from… a reply as address that can be
+  manually typed in. For instance, if Reese Carson uses my login to set up this tournament, he can send it as himself with his custom email as the reply as address"):** notices.js
+  `mailFromChoices()` (the login · every filled board seat with its roles and the person's e-mail as the reply address · senders typed on this device before, localStorage
+  `fs_mailfrom_<tenant>_<org>` through `mailFromRemember` · *Someone else — type who it is from*), `mailFromHTML(sig, idp, {compact})` / `mailFromWire` / `mailFromRead` = the one set of
+  fields: **Who it is from**, Name, Title, (Phone, the e-mail shown in the signature), **Replies go to** (any address, checked for shape; blank = the organization's usual reply
+  address). `sig.replyTo` rides the signature object (so the `notices` row keeps it, no schema change) and goes to the `mail` function as **`reply_to`** on a single send and on
+  `broadcast` (function v9, deployed: it wins over the organization's `mail_settings.reply_to`; a malformed one is refused). The message still leaves from the organization's own
+  sender — only the signature and the reply address change. A message always STARTS as the login; a sender used before is one pick away, never the default. Where: the Communications
+  hub's composer (`ntSignatureDrawer`, now "Who the e-mail is from"; the footer line reads "Signed … · replies go to …") and the tournament's **E-mail pairings & rules** drawer
+  (`emailFieldDrawer`, the fields inline, `fmF*`; the confirm names the sender and the reply address). **The test goes to the reply address** when one is typed (Send to me / "Send a
+  test to reese@…") — the person really sending it. `tests/test_notices.py`, `tests/test_rules.py`. Not built: a different From name or address per message (Microsoft 365 shows the
+  mailbox's own name whatever is sent), a reply address on statements, invites or the other system e-mails.
 - **Delivery tracking on the Communications hub (Dec 1, 2026; the owner: "some kind of email tracking to see how many have been delivered, how
   many got rejected, etc."):** `notice-tracking.sql` (applied) — table **`notice_recipients`** (one row per recipient of a notice's e-mail:
   status sent · failed · delivered · bounced · complained, `error`, Resend's `message_id`, `opens` / `opened_at`; RLS `can_org` to read, the
