@@ -47,7 +47,7 @@ async def main():
     check('no extra button up top: the header has the scoring switch and Details only; no competition card or chip yet',not r['btn'] and not r['card'] and not r['chip'] and r['actions'][-1]=='Details' and len(r['actions'])==3,json.dumps(r))
     await hub.click('#gEdit'); await hub.wait_for_timeout(200)
     r=await hub.evaluate("()=>({lbl:document.querySelector('#geSidesBox .lbl').textContent, none:document.getElementById('geSides').textContent.trim(), opts:[...document.querySelectorAll('#geSideAdd option')].map(o=>o.textContent), hint:document.getElementById('geSideHint').textContent})")
-    check('Event details has “Other competitions on this round”; with a scramble nine it offers skins only and says why',r['lbl']=='Other competitions on this round' and r['none'].startswith('None') and r['opts']==['+ Add a competition…','Skins'] and 'one-ball nine' in r['hint'],json.dumps(r))
+    check('Event details has “Other competitions on this round”; with a scramble nine it offers skins only and says why',r['lbl']=='Other competitions on this round' and r['none'].startswith('None') and r['opts']==['+ Add a competition…','Skins'] and 'one score per team' in r['hint'],json.dumps(r))
     await hub.select_option('#geSideAdd','skins'); await hub.wait_for_timeout(150)
     r=await hub.evaluate("()=>{ const row=document.querySelector('[data-sdrow]'); return {name:row.querySelector('b').textContent, sc:row.querySelector('[data-sd$=\"|sc\"]').value, live:row.querySelector('[data-sd$=\"|live\"]').checked, hint:row.querySelector('small').textContent}; }")
     check('Skins added: Team skins, net, on the live leaderboard, with how a team skin is won on each nine',r['name']=='Team skins' and r['sc']=='net' and r['live'] and 'one ball on the front nine' in r['hint'] and 'counting balls on the back' in r['hint'] and 'A tied hole is nobody' in r['hint'] and 'split evenly' in r['hint'],json.dumps(r))
@@ -101,6 +101,24 @@ async def main():
       await hub.locator('[data-side]').first.scroll_into_view_if_needed(); await hub.screenshot(path=os.environ['SHOT']+'/hub.png',full_page=True); await ph.screenshot(path=os.environ['SHOT']+'/phone.png',full_page=True)
     await ph.click('#uskins .lb.num'); await ph.wait_for_timeout(200)
     check('a skin opens that team’s scorecard',await ph.evaluate("()=>!!document.getElementById('cardBack')&&!!document.querySelector('.wc')"))
+    # ---- 4b. special holes: one team score on 1 and 18 (18 sits in the shamble nine)
+    await hub.click('#gEdit'); await hub.wait_for_timeout(200)
+    r=await hub.evaluate("()=>({shown:document.getElementById('geTHBox').style.display!=='none', lbl:document.querySelector('#geTHBox .lbl').textContent, val:document.getElementById('geTH').value})")
+    check('Event details has “One team score on holes” on a round with an own-ball nine',r['shown'] and r['lbl']=='One team score on holes' and r['val']=='',json.dumps(r))
+    await hub.fill('#geTH','1, 18'); await hub.click('#dSave'); await hub.wait_for_timeout(500)
+    r=await hub.evaluate("()=>{ "+T+" const pub=publicEvent(ev); return {ev:ev.teamHoles, round:t.rounds[0].teamHoles, sum:formatSummary(pub), f1:holeFormat(pub,1), f17:holeFormat(pub,17), f18:holeFormat(pub,18), chip:document.querySelector('.phead').textContent.includes('one team score on 18')}; }")
+    check('saved on the event and its round and published; hole 18 scores as the team’s one ball, 17 stays a shamble, and the format line says so',r['ev']==[1,18] and r['round']==[1,18] and row()['public']['teamHoles']==[1,18] and r['f1']=='scramble' and r['f17']=='shamble' and r['f18']=='scramble' and r['sum'].endswith('one team score on 18') and r['chip'],json.dumps(r))
+    before=await hub.evaluate("()=>{ "+T+" const b=teamBoard(publicEvent(ev),scoresFor(ev)); return Object.fromEntries(b.map(x=>[x.id,[x.n,x.gross]])); }")
+    for tm in range(1,7): put(tm,18,[par[17]-2 if tm==5 else par[17]])     # one score a team on 18: team 5's eagle
+    put(1,18,[par[17],9,9,9])                                              # stray own-ball scores on 18 count for nothing
+    r=await hub.evaluate("async()=>{ "+T+" await fetchScores(ev); render(); const b=teamBoard(publicEvent(ev),scoresFor(ev)); return {after:Object.fromEntries(b.map(x=>[x.id,[x.n,x.gross]])), card:("+CARD+")()}; }")
+    rows={x[0]:x for x in r['card']['rows']}
+    check('the leaderboard adds ONE score for 18 — team 5 +%d, team 1 +%d whatever else is on its card'%(par[17]-2,par[17]),r['after']['T5']==[before['T5'][0]+1,before['T5'][1]+par[17]-2] and r['after']['T1']==[before['T1'][0]+1,before['T1'][1]+par[17]],json.dumps([before,r['after']]))
+    check('and the skins count it: team 5 wins hole 18 with its team score',rows.get('18') and rows['18'][1].startswith('Team 5') and rows['18'][2].startswith(str(par[17]-2)) and rows['18'][3]=='Won' and 'one team score on 18' in r['card']['foot'],json.dumps([rows.get('18'),r['card']['foot']]))
+    r=await ph.evaluate("()=>refresh().then(()=>{ const g=group(), order=playOrder(g.startHole); tab='score'; holeIdx=order.indexOf(18); render(); const a={rows:document.querySelectorAll('.pl').length, pill:document.querySelector('.fmtpill').textContent}; holeIdx=order.indexOf(17); render(); a.rows17=document.querySelectorAll('.pl').length; a.pill17=document.querySelector('.fmtpill').textContent; tab='card'; render(); a.hatch=[...document.querySelectorAll('.wc tr')].map(tr=>tr.querySelectorAll('td.wc-x').length).filter(n=>n); tab='board'; render(); return a; })")
+    check('the phone takes one score for the team on 18 (“Special hole”), four on 17, and its card hatches 18 on every player’s row',r['rows']==1 and r['pill']=='Special hole · one score for the team' and r['rows17']==4 and 'Shamble' in r['pill17'] and r['hatch']==[9,9,9,9,1,1,1,1],json.dumps(r))
+    r=await hub.evaluate("()=>{ "+T+" const pub=publicEvent(ev), d=document.createElement('div'); d.innerHTML=printCardHTML(ev,pub,ev.groups[0],null,{tees:'played'}); return d.querySelector('tr.fm').textContent; }")
+    check('the printed card says it over the back nine','one team score on 18' in r and 'everyone plays their own ball' in r,r)
     # ---- 5. gross, hidden, removed — all from Event details
     async def details(fn):
       await hub.click('#gEdit'); await hub.wait_for_timeout(200); await fn(); await hub.click('#dSave'); await hub.wait_for_timeout(450)
@@ -116,7 +134,7 @@ async def main():
     r=await hub.evaluate("()=>{ "+T+" return {sk:ev.sides, card:!!document.querySelector('[data-side]'), chip:!!document.querySelector('[data-sidechip]')}; }")
     check('removed in Event details: off the event, the page and the published copy',r['sk']==[] and not r['card'] and not r['chip'] and row()['public']['sides']==[],json.dumps(r))
     # ---- 6. an own-ball round takes other formats: a best ball with an individual net stroke play beside it
-    r=await hub.evaluate("()=>{ "+T+""" Object.assign(ev,{game:'bestball',format:'bestball',teamSize:4,count:2,scoring:'net'}); ev.skins={on:true,net:true,pot:500,live:true}; delete ev.sides; golfSave(ev); render();
+    r=await hub.evaluate("()=>{ "+T+""" Object.assign(ev,{game:'bestball',format:'bestball',teamSize:4,count:2,scoring:'net',teamHoles:[]}); ev.skins={on:true,net:true,pot:500,live:true}; delete ev.sides; golfSave(ev); render();
       editEvent(ev); const opts=[...document.querySelectorAll('#geSideAdd option')].map(o=>o.value).filter(Boolean), rows=[...document.querySelectorAll('[data-sdrow] b')].map(b=>b.textContent); return {opts, rows, hint:document.getElementById('geSideHint').textContent}; }""")
     check('a best-ball round offers the own-ball games too (no match play, no one-ball games), and skins saved the first way still read',
       all(x in r['opts'] for x in ['skins','stroke','stableford','bestball','lowgross']) and not any(x in r['opts'] for x in ['scramble','match','nassau','foursomes','split','ctp','blinddraw']) and r['rows']==['Team skins'] and 'same cards' in r['hint'],json.dumps(r))

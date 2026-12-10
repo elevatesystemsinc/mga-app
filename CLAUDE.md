@@ -1082,6 +1082,17 @@ flight positions (lots matched by member id or name). **Results sheet (PDF)** = 
   names, score, ✓ or ▲ leading) and a format uses the existing `renderCompBoard`. Not built: the competitions on GameCast and on the leaderboard screen (`?view=board` shows the
   round's board only), on the rules sheet / the rules page, a printed or PDF sheet, a pot or payouts on a format competition, an entry-fee pot (the pot is the amount typed), a
   competition for part of the field, its own handicap allowance, skins validation or carry-overs, dots and the by-hand side games.
+  **Special holes with one team score** (the owner, the same day, on his rule sheet's "Holes #1 & #18 - Round Robin: Players alternate shots in rotation until the ball is
+  holed. Record one team score" — 18 sits in the shamble nine: "make sure that you also take into account the rules on hole 1 and 18… scoring should take that into account as
+  well"): Event details → **One team score on holes** (`#geTH`, "1, 18"; shown on a team round with an own-ball nine) → `ev.teamHoles` (in `ROUND_KEYS`, so the round carries
+  it) → published as `teamHoles`. golfcore **`holeFormat(pub, h)`** is the one switch: a hole on the list inside an own-ball team nine scores as the event's one-ball format
+  (`oneBallOf`: its scramble / alternate-shot format, a scramble's when it has none) — so the phone takes ONE score for the team on it (the pill reads "Special hole · one score
+  for the team"), on the team handicap; the leaderboard adds that one score (own-ball scores on the hole count for nothing); the phone's, the hub's and the printed scorecards
+  hatch the hole on every player's row; skins use the team score. `teamHolesExtra(pub)` = the listed holes that differ from their nine ([18] here; hole 1 is already a scramble
+  hole), `teamHolesTxt` → "one team score on 18" on `formatSummary`, the printed card's format row and the skins rule. A blank box = none (`parseHoles` reads blank as every
+  hole — the shotgun's default — so the save tests for it). A round with such a hole is not own-ball on all 18 (`evOwnBall`), so it takes skins only; `compPub` clears the list
+  for a competition cut out of an event. Not built: a different handicap for those holes (they use the one-ball format's team handicap), the players view on a round with no
+  one-ball format of its own, the other special holes (one club, worst drive, three cups — they change how the hole is played, not what is recorded).
   **Scorecards, the same day** (the owner: "i asked you to remove the lines under attest and scorer… not remove scorer and attest. put those back just without the ______"):
   the foot of EVERY printed card reads **Scorer** and **Attest** (9px, bold, no rule) — a team card used to list its players' names and "Marker" there instead.
 

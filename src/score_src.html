@@ -419,7 +419,7 @@ function renderHole(){
      <div style="text-align:center"><div class="n">Hole ${h}</div><div class="meta">Par <b>${par(p0)}</b>${TRK?(pickYds?' · '+esc(pickYds)+(/\d/.test(pickYds)?' yds':''):''):(teeYds?' · '+esc(teeYds)+' yds':'')} · Hcp ${hcpH(p0)}</div></div>
      <button class="nav" id="next" aria-label="Next hole"${holeIdx===17?' disabled':''}>›</button></div>
      <div class="muted" style="text-align:center;font-size:13px">${esc(c.name)}${g.label?' · '+esc(g.label):''} · Group ${esc(code)} · ${holeIdx+1} of 18</div>
-     ${pub.format==='split'||fmt!=='stroke'?`<div style="text-align:center;margin-top:8px"><span class="fmtpill">${esc(formatSummary(pub.format==='split'?Object.assign({},pub,{format:fmt}):pub))}${oneBall?' · one score per team':''}</span></div>`:''}</div>
+     ${pub.format==='split'||fmt!=='stroke'?`<div style="text-align:center;margin-top:8px"><span class="fmtpill">${teamHolesExtra(pub).includes(h)?'Special hole · one score for the team':esc(formatSummary(pub.format==='split'?Object.assign({},pub,{format:fmt,teamHoles:[]}):pub))+(oneBall?' · one score per team':'')}</span></div>`:''}</div>
    ${teeBlock()}
    ${rows.map(r=>{ const v=(scores[r.id]||{})[h], pr=par(r.p), lock=live&&!hasTee(rowKey(r));
      return `<div class="pl${lock?' lock':''}"><div style="min-width:0"><div class="nm">${esc(r.label)}${r.k>0?'<span class="pop" title="Gets a stroke"></span>'.repeat(Math.min(r.k,2)):''}</div><div class="sub">${thru(r)}${r.p.flight?' · Flight '+esc(r.p.flight):''}</div></div>

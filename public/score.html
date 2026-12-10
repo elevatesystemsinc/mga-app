@@ -593,13 +593,20 @@ function allowOf(pub){ return Object.assign({},USGA_ALLOW,pub.allow||{}); }
 /* allowance for a key: an explicit override, else '*' (one figure for every player format — small groups play 100%
    across the board), else the format's base key, else the USGA table. '*' never touches the per-player scramble tables. */
 function pctFor(pub,key){ const A=pub.allow||{}; if(A[key]!=null) return A[key]; const d=defaultAllow(key); if(A['*']!=null&&!Array.isArray(d)) return A['*']; const base=key.replace(/\dof\d$/,''); if(A[base]!=null&&base!==key) return A[base]; return d; }
-function holeFormat(pub,h){ return pub.format==='split'?(h<=9?pub.front:pub.back):(pub.format||'stroke'); }
+/* `teamHoles`: holes played as ONE ball whatever their nine's format (a round-robin or alternate-shot hole inside a shamble
+   nine) — one score for the team, on the team handicap of the event's one-ball format (a scramble's when it has none). */
+const teamHolesOf=pub=>Array.isArray(pub.teamHoles)&&pub.teamHoles.length&&(+pub.teamSize||1)>=2?pub.teamHoles:[];
+const oneBallOf=pub=>(pub.format==='split'?[pub.front,pub.back]:[pub.format]).find(f=>FORMATS[f]&&FORMATS[f].entry==='team')||'scramble';
+function holeFormat(pub,h){ const f=pub.format==='split'?(h<=9?pub.front:pub.back):(pub.format||'stroke'); return (FORMATS[f]||{}).team===true&&(FORMATS[f]||{}).entry!=='team'&&teamHolesOf(pub).includes(h)?oneBallOf(pub):f; }
+/* the team-score holes that differ from their nine: [18] for a shamble back nine with one team score on 1 and 18 */
+const teamHolesExtra=pub=>teamHolesOf(pub).filter(h=>{ const f=pub.format==='split'?(h<=9?pub.front:pub.back):(pub.format||'stroke'); return (FORMATS[f]||{}).team===true&&(FORMATS[f]||{}).entry!=='team'; }).sort((a,b)=>a-b);
+const teamHolesTxt=pub=>{ const x=teamHolesExtra(pub); return x.length?`one team score on ${x.length>1?x.slice(0,-1).join(', ')+' & '+x[x.length-1]:x[0]}`:''; };
 /* A published event may carry `comps`: the competitions of a small-group game that are shown live, each with its own
    engine fields, players and (when known) teams. compPub() cuts the event down to one of them; a team competition
    whose partners are not drawn yet is shown as individual stroke play. */
 const COMP_KEYS=['format','teamSize','count','countPattern','quotaBase','cap','matchScoring','matchForm','matchBy','scoring','noPar3','points','all918','nassau','allow'];   // allow: a competition's own handicap allowance (the designer's exception), over the day's
 function compPub(pub,comp){
-  const out=Object.assign({},pub,{allow:pub.allow&&pub.allow['*']!=null?{'*':pub.allow['*']}:{},flights:[]}); COMP_KEYS.forEach(k=>{ if(comp[k]!==undefined) out[k]=comp[k]; });
+  const out=Object.assign({},pub,{allow:pub.allow&&pub.allow['*']!=null?{'*':pub.allow['*']}:{},flights:[],teamHoles:[]}); COMP_KEYS.forEach(k=>{ if(comp[k]!==undefined) out[k]=comp[k]; });
   const inP=new Set(comp.players||[]), teams=comp.teams||null, teamy=!!teams&&Object.keys(teams).length>0, isTeamFmt=!!((FORMATS[out.format]||{}).team)&&(+out.teamSize||1)>=2;
   if(isTeamFmt&&!teamy) Object.assign(out,{format:'stroke',teamSize:1,count:1,countPattern:'',game:'stroke'});
   out.groups=(pub.groups||[]).map(g=>Object.assign({},g,{players:(g.players||[]).filter(p=>inP.has(p.id)&&!(comp.sitOut||[]).includes(p.id)).map(p=>Object.assign({},p,{team:teamy?(teams[p.id]||''):'',flight:''}))})).filter(g=>g.players.length);
@@ -616,7 +623,7 @@ function formatSummary(pub){ const n=teamSizeOf(pub), k=countOf(pub), P=pub.coun
     if(F.count) l=P==='123'?'1-2-3 best ball':P==='123rot'?'Cha-cha-cha':P==='par345'?'1-2-3 by par':P==='yellow'?`Yellow ball (${n}-player)`:P==='irish'?'Irish Rumble (2-3-4-5)':l+` (best ${k} of ${n})`; else if(F.team===true&&!F.size) l+=` (${n}-player)`;
     if(f==='match') l=pub.matchScoring==='nassau'?(P==='321'?'Reverse waltz (3-2-1)':P==='123w'?'Waltz (1-2-3)':'Nassau')+(matchByOf(pub)==='strokes'?(P==='321'||P==='123w'?'':' by total score'):(P==='321'||P==='123w'?' · match play':'')):pub.matchScoring==='hilo'?'Hi-Lo':pub.matchForm==='foursomes'?'Foursomes match play':n>=2?'Four-ball match play':'Singles match play';
     if(f==='quota'&&+pub.quotaBase===39) l='Chicago (quota 39)'; if(f==='stroke'&&pub.cap==='nddb') l='Maximum score'; if(POINT_FORMATS.includes(f)&&pointsCustom(pub,f)) l+=' · own point table'; return l; };
-  return pub.format==='split'?`Front: ${one(pub.front)} · Back: ${one(pub.back)}`:one(pub.format||'stroke'); }
+  return (pub.format==='split'?`Front: ${one(pub.front)} · Back: ${one(pub.back)}`:one(pub.format||'stroke'))+(teamHolesTxt(pub)?' · '+teamHolesTxt(pub):''); }
 /* a player's playing handicap for a per-player format in this event (from their course handicap) */
 function segPH(pub,p,fmt){ if(typeof p.ch!=='number') return typeof p.ph==='number'?p.ph:null; const a=pctFor(pub,allowKey(pub,fmt)); return whsRound(p.ch*(+a||100)/100); }
 const phFromCH=(pub,ch)=>ch==null?null:whsRound(ch*(+pctFor(pub,allowKey(pub,playerFormatOf(pub)))||100)/100);
@@ -1358,7 +1365,7 @@ function renderHole(){
      <div style="text-align:center"><div class="n">Hole ${h}</div><div class="meta">Par <b>${par(p0)}</b>${TRK?(pickYds?' · '+esc(pickYds)+(/\d/.test(pickYds)?' yds':''):''):(teeYds?' · '+esc(teeYds)+' yds':'')} · Hcp ${hcpH(p0)}</div></div>
      <button class="nav" id="next" aria-label="Next hole"${holeIdx===17?' disabled':''}>›</button></div>
      <div class="muted" style="text-align:center;font-size:13px">${esc(c.name)}${g.label?' · '+esc(g.label):''} · Group ${esc(code)} · ${holeIdx+1} of 18</div>
-     ${pub.format==='split'||fmt!=='stroke'?`<div style="text-align:center;margin-top:8px"><span class="fmtpill">${esc(formatSummary(pub.format==='split'?Object.assign({},pub,{format:fmt}):pub))}${oneBall?' · one score per team':''}</span></div>`:''}</div>
+     ${pub.format==='split'||fmt!=='stroke'?`<div style="text-align:center;margin-top:8px"><span class="fmtpill">${teamHolesExtra(pub).includes(h)?'Special hole · one score for the team':esc(formatSummary(pub.format==='split'?Object.assign({},pub,{format:fmt,teamHoles:[]}):pub))+(oneBall?' · one score per team':'')}</span></div>`:''}</div>
    ${teeBlock()}
    ${rows.map(r=>{ const v=(scores[r.id]||{})[h], pr=par(r.p), lock=live&&!hasTee(rowKey(r));
      return `<div class="pl${lock?' lock':''}"><div style="min-width:0"><div class="nm">${esc(r.label)}${r.k>0?'<span class="pop" title="Gets a stroke"></span>'.repeat(Math.min(r.k,2)):''}</div><div class="sub">${thru(r)}${r.p.flight?' · Flight '+esc(r.p.flight):''}</div></div>
@@ -2023,7 +2030,7 @@ window.__canReload=()=>!queue.length;
    page counts, and a reload is tried once per build — if the page that comes back is still the old one, the CDN
    hasn't caught up; wait a while before trying that build again. */
 (function(){
-  const ME='20261210174401', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
+  const ME='20261210175331', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
   const typing=()=>{ const a=document.activeElement; return a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value&&a.type!=='search'; };
   const safe=()=>!typing()&&(typeof window.__canReload!=='function'||window.__canReload());
   const tried=()=>{ try{ const [b,t]=(sessionStorage.getItem(KEY)||'').split('|'); return b?{build:b,at:+t||0}:null; }catch(_){ return null; } };
