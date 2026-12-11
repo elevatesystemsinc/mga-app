@@ -268,7 +268,7 @@ function removeEventPlayer(ev,pid){ let found=false;
 function deleteEventRow(id){ return KEYMODE?keyRPC('hub_key_golf_delete',{p_id:id}):sb.from('golf_events').delete().eq('id',id); }
 function scoresFor(ev){ return CLOUD&&sessionOK?(golfScores[ev.id]||{}):(golfData().localScores[ev.id]||{}); }
 const SCORE_PAGES=['golf','dash','game','games','tournament','tournaments'];   // the pages that show live scores
-const scoresShown=()=>SCORE_PAGES.includes(view.page)&&!drawerOpen()&&!(document.activeElement&&/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName));
+const scoresShown=()=>SCORE_PAGES.includes(view.page)&&!drawerOpen()&&!(document.activeElement&&(/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)||document.activeElement.isContentEditable));
 /* fetch an event's scores; answers true when they differ from what the hub holds */
 async function fetchScores(ev){
   const {data,error}=await selectAll(sb.from('golf_scores').select('player_id,hole,strokes').eq('event_id',ev.id));

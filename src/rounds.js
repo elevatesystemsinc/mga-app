@@ -507,6 +507,6 @@ function emailFieldDrawer(t,ev){ if(!t) return; const rs=tournamentRounds(t).sli
       const intro=fv('fmI'), attach=$('fmA').checked, sig=F.name?F:null;
       return build(people,intro,subject,attach,F).then(async R=>{
         if(!R.sent){ toast('Nothing went out: '+((R.errors[0]||{}).error||'the mailer refused')); return false; }
-        if(typeof ntSaveRow==='function') await ntSaveRow({kind:'email',channels:['email'],subject,html:fieldMailHTML(t,ev,null),text:fieldMailText(t,ev,null),results:{email:R},audience:{kind:'field',label:t.name+' — the field'},to_count:people.length,sent:R.sent,failed:R.failed,errors:R.errors,signature:sig||(F.replyTo?{replyTo:F.replyTo}:null),sent_by:meMail,sent_name:(sig&&sig.name)||''}); if(typeof mailFromRemember==='function') mailFromRemember(F);
+        if(typeof ntSaveRow==='function') await ntSaveRow({tid:t.id,kind:'email',channels:['email'],subject,html:fieldMailHTML(t,ev,null),text:fieldMailText(t,ev,null),results:{email:R},audience:{kind:'field',label:t.name+' — the field'},to_count:people.length,sent:R.sent,failed:R.failed,errors:R.errors,signature:sig||(F.replyTo?{replyTo:F.replyTo}:null),sent_by:meMail,sent_name:(sig&&sig.name)||''}); if(typeof mailFromRemember==='function') mailFromRemember(F);
         toast(`${R.sent} e-mailed${R.failed?' · '+R.failed+' failed: '+R.errors[0].error:''}`); }); }});
 }

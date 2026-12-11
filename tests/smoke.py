@@ -43,7 +43,7 @@ async def main():
         ok=(r['events']==[['split','scramble','shamble',2,4,'T1T1T2T2'],['bestball','scramble','shamble',2,4,'T1T1T2T2']] and r['unit']=='strokes'
             and r['rows'][0][0].startswith('Ann Able') and r['rows'][0][1]=='1' and r['rows'][0][2]=='−7' and r['rows'][0][3]=='+1' and r['rows'][0][4]=='−8'
             and r['rows'][1][1]=='2' and r['rows'][1][2]=='+14' and r['rows'][1][3]=='+7' and r['rows'][1][4]=='+7'
-            and r['tabsAll']==['overview','meals','field','checkin','rounds','sponsors','budget','checklist','calcutta','raffle'] and r['tabsFew']==['overview','field','checkin','rounds','budget'] and r['rowsShown']==2)
+            and r['tabsAll']==['overview','meals','field','checkin','rounds','comms','sponsors','budget','checklist','calcutta','raffle'] and r['tabsFew']==['overview','field','checkin','rounds','comms','budget'] and r['rowsShown']==2)
         print('rounds → events → results; tab toggles', r, 'OK' if ok else 'FAIL'); bad+=not ok
         # a player taken out of the field leaves every round's event, the leaderboard and live scoring, scores and all
         rf=await pg.evaluate("""async()=>{ const t=db.tournaments.find(x=>x.id==='T1'); const evs=t.rounds.map(roundEvent);

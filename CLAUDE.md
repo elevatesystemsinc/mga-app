@@ -174,6 +174,7 @@ python3 tests/test_teams.py    # the event builder: Field → Flights → Teams 
 python3 tests/test_scoringoff.py # live scoring off: a round starts off, every link (a group's own, the plain one, the leaderboard screen, GameCast) reads the one sentence, the server refuses a join and a score, the hub's switch on the Rounds tab / event page / dashboard, waiting phones open when it is turned on, off mid-round holds a phone's score, a closed round put back to off
 python3 tests/test_cartsigns.py # cart signs: the Cart sign column of the Groups list, nothing ticked, two groups → four half-letter signs on two pages (two players a cart, lowest index first, the hole, the tee, no index), tick all / clear, the download
 python3 tests/test_skins.py    # other competitions on a round: Event details → Add a competition (skins only on a scramble nine; net, a set pot), the published copy without the pot, a net stroke / a tied hole / a team only leading, the pot to the cent on the hub's card and by team, the phone's chip with no money, gross, hidden, removed; a best-ball round with a stroke play and a best ball beside it
+python3 tests/test_eventcomms.py # a tournament's Communications tab against the fake: the templates written for the tournament, its own audiences (the field with a guest, entry fee not paid, said yes, not signed up, sponsors), a notice filed under the tournament and named in the main hub, another tournament's tab empty, a saved template, a blank in [brackets], Send again, the cursor kept through a background render, a phone
 python3 tests/test_budgetlog.py # the budget change log against the fake: two logins on two devices, a line added / changed / removed, an actual, the entry fee, a pledge, an organization line, the dues — each a row under the login that made it, once; browsing and non-budget edits log nothing; one edit still one write; the card on the Budget tab and the Budget page, the CSV, an admin link, the pure diff (an event, a fold, a 200-change save)
 python3 tests/test_teebox.py   # tee boxes played on the scoring page against the fake: the switch in Tournament details, no score before the tee box, a box used up struck out and refused by the server (a stale phone, another group's ID), the back nine fresh, a pick changed, the Tee box row on the phone's and the hub's scorecard, off, Reset setup → Scores
 git add -A && git commit && git push origin main  # Render deploys main to app.wcccmga.org
@@ -721,6 +722,7 @@ the app (`docs/tenancy.md`): `flagstickhub.com` and `www` point at wherever this
 | `golf_side` (event_id, group_id, tenant, data, v, by) + RPC `golf_side_get(event, code)`, `golf_side_put(event, code, data, rev)` | a group's own side game on the scoring page (`side-setup.sql`): the cart's wolf, CAS on `v`, the hub reads it. |
 | `signup_share` (tid, tenant, org, token, status, doc), `signup_entries` (id, tenant, org, tid, players, need, answers, note, at) + RPC `signup_get(p_token)`, `signup_submit(p_token,p_players,p_need,p_answers,p_note)`, `hub_key_signup`, `hub_key_signup_entries` | player registration (`signup-setup.sql`): the share row is what the page shows (names only); an entry is a team the hub takes into the field and clears. |
 | `member_reg` (tenant, org, status, doc), `member_reg_entries` (id, tenant, org, person_id, data, status, note, at, decided_*) + RPC `mreg_get(tenant, org)`, `mreg_unlock(tenant, org, person, proof)`, `mreg_submit(tenant, org, person, proof, data)`, `mreg_approve(id)` | new member registration (`member-reg-setup.sql`): the page's copy (the roster as names only), the registrations waiting for the board; the proof (e-mail or mobile on file) is checked in SQL, and approval writes the directory in SQL because a board login may not change records itself. |
+| `notices.tid` | the tournament a notice is about (`notices-event-setup.sql`): the main hub lists every notice, a tournament's Communications tab only its own. |
 | `notice_recipients` (notice_id, email, status, error, message_id, opens, opened_at) | delivery tracking for the Communications hub (`notice-tracking.sql`); written by `mail` (broadcast / bounces), `mail-open` (the pixel) and `mail-events` (Resend's webhook). |
 | `org_sites` (tenant, org, status, hosts, doc) + RPC `site_get(p_tenant, p_org)`, `site_by_host(p_host)`; bucket `sites` (public) | an organization's website (`org-site-setup.sql`): the page's copy, the extra host names that open it, the uploaded documents. |
 | `survey_share` (sid, tenant, org, token, status, doc), `survey_responses` (id, tenant, org, sid, answers, day) + RPC `survey_get(p_token)`, `survey_submit(p_token,p_answers)`, `hub_key_survey`, `hub_key_survey_results` | surveys (`survey-setup.sql`): the share row is what the public page shows; a response is answers + the **day** only — no user, e-mail, IP or device, ever. |
@@ -1786,6 +1788,36 @@ year's rows with a Program column, the newest fifteen) — When · Who (the e-ma
 own rows are written, 2.5 s after another device's save is merged in (`budgetLogStale` from `mergeIn`), and when a card is painted more than 45 s after the last
 read. The log costs no write to `mga_hub` (test_sync's counts are unchanged). Not built: a log of who changed what OUTSIDE the budget (the field, the ledger,
 members), a filter by person or line, undo from the log, a notification when a budget changes, rows older than the last 500 on screen (they are in the table).
+
+### A tournament's Communications tab (`notices.js` from `ntT` and `tComms` down, `notices-event-setup.sql`, `tests/test_eventcomms.py`)
+The owner, Dec 11, 2026: "comunictions hub inside the tournament. That would be comunications for just that event with templates curated for that event. Those
+comunications should show up in the main hub but only comms about that tournament should show up in the tournament hub." **One log, one composer, filed by
+tournament.** `notices.tid` (new nullable column, applied) = the tournament a notice is about; the Communications hub still lists every notice of the organization
+and puts the tournament's name on those rows as a gold chip (`ntRowHTML`, `[data-ntt]`); the tournament's tab lists only its own (`ntRowsFor(t)` → `ntAbout(x,t)`:
+the id, or — for notices from before the column — a field notice whose audience label names the tournament; past the hub's newest 200 rows `ntLoadT` reads the
+tournament's by id). **The tab** — `TT` 'comms' "Communications", right after Rounds & results, always on, never on an admin link (`tournamentTabs`); `tComms(el,t)`:
+*Send new notice*, *E-mail pairings & rules* (the existing `emailFieldDrawer`, once groups exist; its log row now carries `tid`), a line of counts (in the field ·
+with an e-mail · OK to text · entry fees due), the **template tiles** (`.tpls` / `.tplc`, `[data-tpl]`) and *Sent about this tournament* (`#tcRows`; a tap reads it
+again, Send again reopens it on the tournament). **Templates written for that tournament** (`ntEventTemplates(t)` from `ntEventFacts(t)`: the name, date, course,
+team size and round formats, entry fee, the shotgun time, the links its pages have right now — the sign-up page while registration is open, the rules & pairings
+page once groups exist, live scoring and the leaderboard — who is in, who has not paid, the sponsors): Registration is open · Last call to sign up (both to *active
+members not signed up*) · What to know before you play (with the schedule) · Pairings & hole assignments are posted · Entry fee reminder (only while someone is not
+marked paid; to them) · Schedule change or weather (a blank in [brackets]) · Live scoring is on · Results (the top three of each flight from `tournamentResults` once
+every round is final, else a blank; to all active members) · Thank you (names the sponsors). Each fills the subject, the e-mail, a short text and the audience; all
+of it is editable before it goes. **A board's own**: the composer's *Save as a template* keeps the notice on the tournament (`t.commsTpl = [{id, name, subject, html,
+sms, band, aud}]`, one write to the organization's document), listed under *Start from* and as a tile with ✕. **The composer is the hub's** (`ntComposer`), opened
+with `NT.draft.scope = <tournament id>` (`ntEventDraft(t, template)`): it renders inside the tab (`emb`), adds *Start from* (asks before replacing what is written),
+offers the tournament's own audiences with their counts (`ntEventAudiences(t)`: everyone in the field — **every field player on the directory, a guest from outside
+the organization and an inactive member included, TBD seats never** (`ntFieldPeople`; the hub's own "a tournament's field" now means the same) —, entry fee not paid,
+said yes to each sign-up question (`q:<key>`), active members not signed up (`notin`), sponsors' contacts (`ntSponsorPeople`: the directory person or the name and
+address typed on the sponsor), then all active members · everyone · the board · pick people) and files the row under the tournament. A notice written in the hub to
+"a tournament's field" is filed under that tournament too. On a club still locked to Flagstick's own text notices (`smsHouseLocked()`) the text is Flagstick's
+picker with the event preset to the tournament. **Send asks first when a blank in [brackets] is still in the message** (any notice). **Found on the way**: a
+background render (a remote save, the 20 s live-score poll on a tournament page) rebuilt the rich editor under the cursor — `render()` now keeps a contenteditable
+box's cursor (`caretOffset` / `caretSet`, ui.js) and `scoresShown()` holds the poll while one is focused; the tournament's tab bar keeps the open tab in sight when
+it scrolls sideways. Not built: templates shared across tournaments or kept for next year's copy of the tournament, a notice sent by itself on a schedule (the night
+before, on publishing pairings), a per-round audience by tee time or flight, a filter on the main hub by tournament, the same tab on a Golf event that is not a
+tournament or on a small group's game, a tournament's text threads (replies stay in Settings → Communications → the inbox).
 
 ### Other
 Checklist (95-task 2026 template, assignees from members/board, notes, print). Golf (courses, WHS, flights,

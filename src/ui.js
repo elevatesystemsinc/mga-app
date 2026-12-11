@@ -131,11 +131,18 @@ function statusChip(t){ const d=daysOut(t); const st=t.status||'Planning';
   return `<span class="chip ${st==='Complete'?'ok':st==='Planning'?'gold':''}">${esc(st)}</span>`; }
 
 /* ---------- render root ---------- */
+/* the cursor of a contenteditable box as a count of characters from its start, and back again */
+function caretOffset(el){ try{ const s=window.getSelection(); if(!s.rangeCount) return null; const r=s.getRangeAt(0); if(!el.contains(r.endContainer)) return null; const p=document.createRange(); p.selectNodeContents(el); p.setEnd(r.endContainer,r.endOffset); return p.toString().length; }catch(_){ return null; } }
+function caretSet(el,o){ try{ if(o==null) return; const s=window.getSelection(), put=r=>{ s.removeAllRanges(); s.addRange(r); }, w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT); let n, left=o;
+    while((n=w.nextNode())){ if(left<=n.length){ const r=document.createRange(); r.setStart(n,left); r.collapse(true); put(r); return; } left-=n.length; }
+    const r=document.createRange(); r.selectNodeContents(el); r.collapse(false); put(r); }catch(_){ } }
 function render(){
   if(document.body.classList.contains('dragging')){ render.late=true; return; }   // a drag in progress owns what is under the pointer: paint when it ends
   render.late=false;
   const ae=document.activeElement, keep=ae&&ae.id&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)&&!ae.closest('#drawer')?{id:ae.id,s:ae.selectionStart,e:ae.selectionEnd,v:ae.value}:null, sy=window.scrollY;
+  const ce=!keep&&ae&&ae.id&&ae.isContentEditable&&!ae.closest('#drawer')?{id:ae.id,o:caretOffset(ae)}:null;   /* a notice being written (the rich editor): a background render must not take the cursor */
   renderInner();
+  if(ce){ const n=document.getElementById(ce.id); if(n&&n.isContentEditable){ n.focus({preventScroll:true}); caretSet(n,ce.o); } }
   if(typeof tourAfterRender==='function') tourAfterRender();
   if(typeof siteAfterRender==='function') siteAfterRender();
   if(keep){ const n=document.getElementById(keep.id); if(n){ if(n.value!==keep.v&&n.tagName!=='SELECT') n.value=keep.v; n.focus({preventScroll:true}); try{ n.setSelectionRange(keep.s,keep.e); }catch(_){} } }
@@ -397,7 +404,7 @@ const TT=[['overview','Overview'],['meals','Meals & events'],['field','Field'],[
 /* optional tabs per tournament (Overview, Field, Check-in and Rounds & results are always on) */
 const TOURNEY_FEATURES=[['meals','Meals & events'],['sponsors','Sponsors'],['budget','Budget'],['checklist','Checklist'],['calcutta','Calcutta'],['raffle','50/50 Drawing']];
 const tFeatures=t=>t.features||{};
-const tournamentTabs=t=>TT.filter(([k])=>(!(k in tFeatures(t))||tFeatures(t)[k])&&!(k==='raffle'&&isClub()));
+const tournamentTabs=t=>TT.filter(([k])=>(!(k in tFeatures(t))||tFeatures(t)[k])&&!(k==='raffle'&&isClub())&&!(k==='comms'&&(KEYMODE||typeof tComms!=='function')));
 const featuresHTML=(pre,cur)=>`<div class="fld"><span class="lbl">What this tournament uses</span><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px">${TOURNEY_FEATURES.filter(([k])=>!(k==='raffle'&&isClub())).map(([k,l])=>`<label class="check" style="font-weight:400"><input type="checkbox" id="${pre}${k}"${cur[k]?' checked':''}>${l}</label>`).join('')}</div><p class="hint">Registration (Field), Check-in and Rounds & results are always there. Turn on the Calcutta, sponsors, meals or the drawing only for the tournaments that have them.</p></div>`;
 const readFeatures=pre=>Object.fromEntries(TOURNEY_FEATURES.map(([k])=>[k,!!($(pre+k)&&$(pre+k).checked)]));
 function vTournament(m){
@@ -414,8 +421,9 @@ function vTournament(m){
   <div id="tbody" style="display:flex;flex-direction:column;gap:20px"></div>`;
   wireCommon(m);
   m.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{view.ttab=b.dataset.tab;render();});
+  { const tb=m.querySelector('.tabs'), on=tb&&tb.querySelector('.tab.on'); if(on){ const a=on.getBoundingClientRect(), c=tb.getBoundingClientRect(); if(a.left<c.left||a.right>c.right) tb.scrollLeft+=a.left-c.left-(c.width-a.width)/2; } }   /* the tab bar scrolls sideways on a phone: keep the open tab in sight */
   $('tEdit').onclick=()=>editTournament(t);
-  ({overview:tOverview,meals:tMeals,field:tField,sponsors:tSponsors,budget:tBudget,calcutta:tCalcutta,checklist:tChecklist,checkin:tCheckin,raffle:tRaffle,rounds:tRounds}[view.ttab]||tOverview)($('tbody'),t);
+  ({overview:tOverview,meals:tMeals,field:tField,sponsors:tSponsors,budget:tBudget,calcutta:tCalcutta,checklist:tChecklist,checkin:tCheckin,raffle:tRaffle,rounds:tRounds,comms:typeof tComms==='function'?tComms:null}[view.ttab]||tOverview)($('tbody'),t);
 }
 function editTournament(t){
   const ev0=typeof tournamentRounds==='function'?tournamentRounds(t).map(roundEvent).find(Boolean):null, tee0=t.hcpTee||(ev0&&(hcpTeeOf(ev0)||ev0.defaultTee))||'White';

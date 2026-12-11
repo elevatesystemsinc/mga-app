@@ -22,7 +22,7 @@
    Pictures go to the public bucket `notices` (<tenant>/<org>/<id>.jpg, downscaled to 1200 px) and ride as URLs; local mode embeds them.
    A row per notice in `notices` (notices-setup.sql + notices-channels.sql): channels, subject, the e-mail body, the text, the BAND post,
    the audience, the per-channel results, the signature, who sent it; the log shows a chip per channel and what each one did. */
-const NT={rows:null,loaded:false,loading:false,draft:null,deliv:null,delivAt:0}; CACHE_RESETS.push(()=>{ NT.rows=null; NT.loaded=false; });
+const NT={rows:null,loaded:false,loading:false,draft:null,deliv:null,delivAt:0}; TT.splice((TT.findIndex(x=>x[0]==='checkin')>=0?TT.findIndex(x=>x[0]==='checkin'):TT.findIndex(x=>x[0]==='field'))+1,0,['comms','Communications']);   /* a tournament's own notices — tComms below; rounds.js loads later and puts Rounds & results in front of it */ CACHE_RESETS.push(()=>{ NT.rows=null; NT.loaded=false; NT.byT=null; });
 const ntKey=()=>'fs_notices_'+((typeof TENANT!=='undefined'&&TENANT)||'local')+'_'+ORG_ID;
 async function ntLoad(force){ if(NT.loading) return PENDING; if(NT.loaded&&!force) return NT.rows; NT.loaded=true; NT.loading=true;
   try{ if(!acctCloud()){ try{ NT.rows=JSON.parse(localStorage.getItem(ntKey())||'[]'); }catch(_){ NT.rows=[]; } return NT.rows; }
@@ -54,17 +54,42 @@ function ntAudiences(){ const all=members().filter(m=>m.status!=='Inactive');
   return {all,active:all.filter(m=>m.status==='Active'),board,tournaments:T,people:all,withMail:all.filter(ntMailOK)};
 }
 /* the people an audience names (members, whatever they can be reached by) */
-function ntPeople(kind,opt){ const A=ntAudiences();
+function ntPeople(kind,opt){ const A=ntAudiences(), t=opt&&opt.tid?ntT(opt.tid):null; kind=String(kind||'');
   if(kind==='all') return A.all; if(kind==='active') return A.active; if(kind==='board') return A.board;
-  if(kind==='field'){ const t=A.tournaments.find(x=>x.id===opt.tid); const ids=new Set(((t&&t.field)||[]).map(f=>f.memberId).filter(Boolean)); return A.all.filter(m=>ids.has(m.id)); }
+  if(kind==='field') return ntFieldPeople(t);
+  if(kind==='unpaid') return ntFieldPeople(t,f=>!f.paid);
+  if(kind==='notin'){ const ids=new Set(((t&&t.field)||[]).map(f=>f.memberId).filter(Boolean)); return A.active.filter(m=>!ids.has(m.id)); }
+  if(kind.slice(0,2)==='q:'){ const k=kind.slice(2); return ntFieldPeople(t,f=>/^(y|yes|true|1|x)$/i.test(String((f.answers||{})[k]||'').trim())); }
+  if(kind==='sponsors') return ntSponsorPeople(t);
   if(kind==='pick') return (opt.picked||[]).map(p=>memberById(p.id)||p).filter(Boolean); return [];
 }
+/* ---------- a tournament's own communications (the owner, Dec 11, 2026: "a communications hub inside the tournament… just that event with templates
+   curated for that event. Those communications should show up in the main hub but only comms about that tournament should show up in the tournament hub").
+   A notice written from a tournament carries the tournament's id (notices.tid, notices-event-setup.sql); the main hub lists everything, the tournament's
+   tab only its own. ---------- */
+const ntT=tid=>(db.tournaments||[]).find(x=>x.id===tid)||null;
+/* the players of a field who are on the directory — a guest from outside the organization included, TBD seats never; each person once */
+function ntFieldPeople(t,keep){ const seen=new Set(), out=[]; ((t&&t.field)||[]).forEach(f=>{ if(!f.memberId||f.tbd||seen.has(f.memberId)||(keep&&!keep(f))) return; const m=memberById(f.memberId); if(m){ seen.add(f.memberId); out.push(m); } }); return out; }
+/* a sponsor's contact: the directory person when the sponsor names one, else the name and address typed on the sponsor */
+function ntSponsorPeople(t){ const seen=new Set(), out=[]; ((t&&t.sponsors)||[]).forEach(s=>{ const p=(s.contactId&&personById(s.contactId))||(s.personId&&personById(s.personId))||null; const m=p||{id:'sp:'+s.id,first:s.contact||s.company||s.name||'Sponsor',last:'',email:s.email||'',phone:s.phone||''}; if(seen.has(m.id)) return; seen.add(m.id); out.push(m); }); return out; }
+/* who a tournament's notice can go to: [kind, label, people] — the event's own audiences first, then the membership */
+function ntEventAudiences(t){ const A=ntAudiences(), out=[], o={tid:t.id}; const add=(k,l)=>{ const P=ntPeople(k,o); out.push([k,l,P]); return P; };
+  add('field','Everyone in the field'); if(+t.entryFee>0&&ntPeople('unpaid',o).length) add('unpaid','In the field — entry fee not paid');
+  (t.fieldQuestions||[]).forEach(q=>{ if(ntPeople('q:'+q.key,o).length) add('q:'+q.key,'Said yes — '+q.label); });
+  add('notin','Active members not signed up'); if((t.sponsors||[]).length) add('sponsors','Sponsors’ contacts');
+  add('active','All active members'); add('all','Everyone'); add('board','The board'); return out; }
+/* is this notice about that tournament — tagged, or an older one sent to its field before notices carried the tournament */
+const ntAbout=(x,t)=>x.tid?x.tid===t.id:!!(x.audience&&x.audience.kind==='field'&&(x.audience.label===t.name+' — the field'||x.audience.label==='The field of '+t.name));
+const ntRowsFor=t=>{ const seen=new Set(), out=[]; (NT.rows||[]).concat((NT.byT||{})[t.id]||[]).forEach(x=>{ if(seen.has(x.id)||!ntAbout(x,t)) return; seen.add(x.id); out.push(x); }); return out.sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||''))); };
+/* the hub keeps the newest 200 notices; past that a tournament's own are read by its id */
+async function ntLoadT(tid){ if(!acctCloud()||!NT.rows||NT.rows.length<200) return; NT.byT=NT.byT||{}; if(NT.byT[tid]) return; NT.byT[tid]=[]; const r=await tq(sb.from('notices').select('*').eq('org',ORG_ID).eq('tid',tid).order('created_at',{ascending:false}).limit(200)); if(!r.error&&(r.data||[]).length){ NT.byT[tid]=r.data; render(); } }
 /* by e-mail: everyone in the audience with an address */
 function ntRecipients(kind,opt){ return ntPeople(kind,opt).filter(ntMailOK).map(m=>({id:m.id,email:String(m.email).trim(),name:memberName(m)})); }
 /* by text: those with a mobile who said yes (the rest are counted so the sender knows) */
 function ntTextRecipients(kind,opt){ const people=ntPeople(kind,opt); if(typeof smsE164!=='function') return {to:[],noPhone:people.length,noConsent:0};
   const to=[], out={to,noPhone:0,noConsent:0}; people.forEach(m=>{ const ph=smsE164(m.phone); if(!ph){ out.noPhone++; return; } if(smsConsentOf(ph)!=='in'){ out.noConsent++; return; } to.push({person_id:m.id,phone:ph,name:memberName(m)}); }); return out; }
-const ntAudienceLabel=(kind,opt)=>({all:'Everyone',active:'Active members',board:'The board',field:'The field of '+(((db.tournaments||[]).find(x=>x.id===opt.tid)||{}).name||'a tournament'),pick:(opt.picked||[]).length+' picked'})[kind]||kind;
+const ntAudienceLabel=(kind,opt)=>{ const t=ntT(opt.tid)||{}, n=t.name||'a tournament'; kind=String(kind||''); if(kind.slice(0,2)==='q:'){ const q=(t.fieldQuestions||[]).find(x=>x.key===kind.slice(2)); return n+' — said yes: '+((q&&q.label)||'a sign-up question'); }
+  return ({all:'Everyone',active:'Active members',board:'The board',field:'The field of '+n,unpaid:n+' — entry fee not paid',notin:'Active members not signed up for '+n,sponsors:n+' — sponsors’ contacts',pick:(opt.picked||[]).length+' picked'})[kind]||kind; };
 /* a pasted HTML document → what belongs in the message: the body's inside, without scripts, styles and head */
 function ntBodyOnly(html){ const h=String(html||''); const m=h.match(/<body[^>]*>([\s\S]*?)<\/body>/i); const inner=m?m[1]:h.replace(/<!doctype[^>]*>/i,'').replace(/<\/?(html|head)[^>]*>/gi,'').replace(/<title[\s\S]*?<\/title>/gi,'').replace(/<meta[^>]*>/gi,''); return inner.replace(/<script[\s\S]*?<\/script>/gi,'').replace(/<style[\s\S]*?<\/style>/gi,'').trim(); }
 /* ---------- the e-mail body: the editor's HTML cleaned and given inline styles (clients strip <style>) ---------- */
@@ -93,22 +118,23 @@ const NT_CH={email:'E-mail',sms:'Text',band:'BAND'};
 const ntChannels=x=>Array.isArray(x.channels)&&x.channels.length?x.channels:String(x.kind||'email').split('+');
 const ntChips=x=>ntChannels(x).map(c=>`<span class="chip ${c==='email'?'navy':c==='band'?'gold':''}">${NT_CH[c]||c}</span>`).join(' ');
 function ntNewDraft(seed){ const A=ntAudiences(); return Object.assign({smsT:typeof houseNewPick==='function'?houseNewPick():null,ch:{email:true,sms:false,band:false},subject:'',html:'',src:false,sms:'',band:'',push:true,aud:'all',tid:(A.tournaments[0]||{}).id||'',picked:[],sig:mySignature(),withSig:true},seed||{}); }
+/* one line of the log — the main hub names the tournament a notice is about; a tournament's own tab does not need to */
+const ntSum=x=>{ const R=x.results||{}; const parts=[]; const d=ntDeliv(x); if(d&&d.n) parts.push(ntDelivText(d,R)); else if(R.email||ntChannels(x).includes('email')&&!x.results) parts.push(`<b>${(R.email||x).sent||0}</b> e-mailed${(R.email||x).failed?` · <span class="neg">${(R.email||x).failed} failed</span>`:''}`); if(R.sms) parts.push(`<b>${R.sms.sent||0}</b> texted${R.sms.skipped?` · ${R.sms.skipped} skipped`:''}${R.sms.failed?` · <span class="neg">${R.sms.failed} failed</span>`:''}`); if(R.band) parts.push(R.band.post_key?`posted to <b>${esc(R.band.band_name||'BAND')}</b>`:`<span class="neg">BAND failed</span>`); return parts.join('<br>')||`<b>${x.sent||0}</b> sent`; };
+const ntRowHTML=(x,o)=>`<div class="tr click" data-nt="${esc(x.id)}" style="grid-template-columns:120px minmax(0,2fr) minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr)"><span>${ntChips(x)}</span><div class="cell2"><b>${esc(x.subject||(x.sms_text||x.text||'').slice(0,60)||'(no subject)')}</b><small>${esc(mailText(x.html||x.text||x.sms_text||'').slice(0,90))}</small></div><div class="cell2"><span style="font-size:13px">${esc((x.audience&&x.audience.label)||'')}</span>${!(o&&o.noT)&&x.tid&&ntT(x.tid)?`<small><span class="chip gold" data-ntt="${esc(x.tid)}" title="Sent from this tournament’s Communications tab">${esc(ntT(x.tid).name)}</span></small>`:''}</div><span style="font-size:13px">${ntSum(x)}</span><div class="cell2"><small>${esc(x.sent_name||x.sent_by||'')}</small><small>${fwhen(x.created_at)}</small></div></div>`;
 function vNotices(m){
   if(KEYMODE){ go('dash'); return; }
   if(!NT.loaded){ ntLoad().then(()=>render()); } if(!BAND.loaded){ bandLoad().then(()=>render()); } if(!NT.deliv&&ntDelivOn()){ ntDelivLoad().then(()=>render()); } if(typeof SMS!=='undefined'&&!SMS.loaded){ smsLoad().then(()=>render()); }
   if(NT.draft) return ntComposer(m);
   const rows=NT.rows||[], A=ntAudiences(), {n:num}=typeof smsNumberInUse==='function'?smsNumberInUse():{n:null};
-  const sum=x=>{ const R=x.results||{}; const parts=[]; const d=ntDeliv(x); if(d&&d.n) parts.push(ntDelivText(d,R)); else if(R.email||ntChannels(x).includes('email')&&!x.results) parts.push(`<b>${(R.email||x).sent||0}</b> e-mailed${(R.email||x).failed?` · <span class="neg">${(R.email||x).failed} failed</span>`:''}`); if(R.sms) parts.push(`<b>${R.sms.sent||0}</b> texted${R.sms.skipped?` · ${R.sms.skipped} skipped`:''}${R.sms.failed?` · <span class="neg">${R.sms.failed} failed</span>`:''}`); if(R.band) parts.push(R.band.post_key?`posted to <b>${esc(R.band.band_name||'BAND')}</b>`:`<span class="neg">BAND failed</span>`); return parts.join('<br>')||`<b>${x.sent||0}</b> sent`; };
-  const row=x=>`<div class="tr click" data-nt="${esc(x.id)}" style="grid-template-columns:120px minmax(0,2fr) minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr)"><span>${ntChips(x)}</span><div class="cell2"><b>${esc(x.subject||(x.sms_text||x.text||'').slice(0,60)||'(no subject)')}</b><small>${esc(mailText(x.html||x.text||x.sms_text||'').slice(0,90))}</small></div><span style="font-size:13px">${esc((x.audience&&x.audience.label)||'')}</span><span style="font-size:13px">${sum(x)}</span><div class="cell2"><small>${esc(x.sent_name||x.sent_by||'')}</small><small>${fwhen(x.created_at)}</small></div></div>`;
   m.innerHTML=head('Communications hub',`Notices to the membership of ${esc(db.name)} — by e-mail in the organization’s look, by text from its number${bandOn()?', on its band':''}.`,btn('Send new notice','ntNew','pri',I.plus))+
     `<div class="grid g4" style="margin-bottom:16px">${kpi('Reachable by e-mail',String(A.withMail.length),'members with an address')}${kpi('Texts',num?smsPretty(num.number):'—',num?'the number in use':'no verified number yet')}${kpi('BAND',bandOn()?esc(BAND.st.band_name):'—',bandOn()?'the band notices post to':BAND.st&&BAND.st.connected?'no band picked yet':'not connected (Settings → Communications)')}${kpi('Sent',String(rows.length),'notices on record')}</div>
     <div class="card" style="overflow:hidden"><div class="cardhead"><div><h2 class="h2">Sent</h2><span class="muted">Every notice, newest first — tap one to read it again or send it again</span></div></div>
-      <div class="t fit">${rows.length?rows.map(row).join(''):'<div class="tr"><span class="muted">Nothing sent yet. Send new notice opens the composer: tick e-mail, text message or BAND — or all three — and write each one.</span></div>'}</div></div>`;
+      <div class="t fit">${rows.length?rows.map(x=>ntRowHTML(x)).join(''):'<div class="tr"><span class="muted">Nothing sent yet. Send new notice opens the composer: tick e-mail, text message or BAND — or all three — and write each one.</span></div>'}</div></div>`;
   $('ntNew').onclick=()=>{ NT.draft=ntNewDraft(); render(); };
   m.querySelectorAll('[data-nt]').forEach(x=>x.onclick=()=>ntView(rows.find(y=>y.id===x.dataset.nt)));
 }
 /* a sent notice, read again; Send again opens the composer with everything it carried */
-function ntView(x){ if(!x) return; const ch=ntChannels(x), R=x.results||{};
+function ntView(x,t){ if(!x) return; const ch=ntChannels(x), R=x.results||{}, st=t||(x.tid&&ntT(x.tid))||null;
   const errs=[].concat((R.email&&R.email.errors)||x.errors||[]).slice(0,20);
   openDrawer({kicker:ch.map(c=>NT_CH[c]||c).join(' · '),title:x.subject||'(no subject)',wide:true,saveLabel:'Send again',
     body:`<p class="hint" style="margin:0 0 10px">${esc((x.audience&&x.audience.label)||'')} · by ${esc(x.sent_name||x.sent_by||'')} · ${fwhen(x.created_at)}</p>
@@ -123,18 +149,94 @@ function ntView(x){ if(!x) return; const ch=ntChannels(x), R=x.results||{};
         L.innerHTML=rows.map(y=>{ const w=word[y.status]||[y.status,'']; const who=persons().find(p=>String(p.email||'').toLowerCase()===y.email)||null; return `<div class="mr" style="grid-template-columns:minmax(0,1.4fr) minmax(0,1.6fr) auto auto"><span>${esc(who?memberName(who):'')}</span><span class="muted" style="overflow:hidden;text-overflow:ellipsis">${esc(y.email)}</span><span class="muted" style="font-size:12px">${y.opens>0?'opened'+(y.opens>1?' ×'+y.opens:''):''}</span><span><span class="chip ${w[1]}" title="${esc(y.error||'')}">${w[0]}</span></span></div>`; }).join('');
         if(NT.deliv){ NT.deliv[x.id]=d; } };
       paint(); const bb=r.querySelector('#ntDvBounce'); if(bb) bb.onclick=async()=>{ bb.disabled=true; bb.textContent='Checking…'; const out=await fnCall('mail',{tenant:TENANT,org:ORG_ID,action:'bounces',notice_id:x.id}); bb.disabled=false; bb.textContent='Check for bounces'; if(out.error){ toast(out.error); return; } toast(out.note?out.note:`${out.bounced} new bounce${out.bounced===1?'':'s'} · ${out.checked} report${out.checked===1?'':'s'} in the mailbox`); await paint(); NT.delivAt=0; }; },
-    save:()=>{ NT.draft=ntNewDraft({ch:{email:ch.includes('email'),sms:ch.includes('sms'),band:ch.includes('band')},smsT:R.sms&&R.sms.pick&&typeof houseNewPick==='function'?houseNewPick(R.sms.pick):null,subject:x.subject||'',html:x.html||'',sms:x.sms_text||(ch.includes('sms')?x.text:'')||'',band:x.band_text||'',withSig:!!x.signature}); render(); }}); }
+    save:()=>{ const ak=(x.audience&&x.audience.kind)||''; NT.draft=ntNewDraft({...(st?{scope:st.id,tid:st.id,aud:ak&&ak!=='pick'?ak:'field'}:{}),ch:{email:ch.includes('email'),sms:ch.includes('sms'),band:ch.includes('band')},smsT:R.sms&&R.sms.pick&&typeof houseNewPick==='function'?houseNewPick(R.sms.pick):null,subject:x.subject||'',html:x.html||'',sms:x.sms_text||(ch.includes('sms')?x.text:'')||'',band:x.band_text||'',withSig:!!x.signature}); render(); }}); }
+/* ---------- a tournament's Communications tab (TT 'comms'): its templates, its notices ---------- */
+/* what a tournament's templates are filled from: the date, the course, the fee, the links its pages have right now */
+function ntEventFacts(t){ const rs=(typeof tournamentRounds==='function'?tournamentRounds(t):[]).slice().sort((a,b)=>a.day-b.day), ev=typeof sheetEvent==='function'?sheetEvent(t):null, grouped=!!(ev&&(ev.groups||[]).some(g=>g.players.length));
+  const course=String(t.venue||'').trim()||((t.course&&typeof courseById==='function'&&(courseById(t.course)||{}).name)||''), when=t.startDate?dateRange(t):'', fee=n0(t.entryFee), size=t.teamSize||1;
+  const sg=grouped&&typeof shotgunAt==='function'?(ev.groups.map(g=>shotgunAt(ev,g)).find(Boolean)||''):'';
+  const reg=t.reg&&t.reg.token&&t.reg.status==='open'&&typeof signupLink==='function'?signupLink(t):'', live=ev&&ev.slug&&typeof scoringLink==='function'?scoringLink(ev):'';
+  let formats=''; try{ const f=rs.map(r=>({d:dayLabel(t,r.day),f:typeof formatSummary==='function'?formatSummary(r):''})).filter(x=>x.f); formats=f.length>1?f.map(x=>x.d.replace(/ · Day \d+$/,'')+': '+x.f).join('; '):(f[0]||{}).f||''; }catch(_){ }
+  return {t,rs,ev,grouped,course,when,fee,size,formats,shotgun:sg&&typeof fmtTime==='function'?fmtTime(sg):sg,reg,rules:grouped&&ev.slug&&typeof rulesLink==='function'?rulesLink(ev):'',score:live,board:live?live+'&view=board':'',inField:ntFieldPeople(t).length,unpaid:fee>0?ntFieldPeople(t,f=>!f.paid).length:0,sponsors:(t.sponsors||[]).map(s=>s.company||s.name||'').filter(Boolean)}; }
+/* the winners, once every round is final: the top three of each flight, names and totals only */
+function ntEventWinners(t){ try{ if(typeof tournamentResults!=='function') return []; const R=tournamentResults(t,'net'); if(!R.final||!R.list.length) return []; const fl=[...new Set(R.list.map(u=>u.flight||''))].sort(); const out=[];
+    fl.forEach(f=>R.list.filter(u=>(u.flight||'')===f).sort((a,b)=>a.flightPos-b.flightPos).filter(u=>u.flightPos<=3).forEach(u=>out.push((f&&fl.length>1?'Flight '+f+' — ':'')+(fl.length>1?u.flightPosTxt:u.posTxt)+'. '+u.name+(R.mixed?'':' ('+u.totalTxt+')')))); return out; }catch(_){ return []; } }
+/* the notices a tournament usually sends, already written for this one — each is a starting point the sender edits; the board's own saved ones follow */
+function ntEventTemplates(t){ const F=ntEventFacts(t), N=esc(t.name), n=t.name, P=x=>'<p>'+x+'</p>', A=(u,l)=>`<a href="${esc(u)}">${esc(l)}</a>`, UL=a=>a.length?'<ul>'+a.map(x=>'<li>'+x+'</li>').join('')+'</ul>':'';
+  const where=(F.when?', '+esc(F.when):'')+(F.course?' at '+esc(F.course):''), whenT=F.when?', '+F.when:'';
+  const facts=[F.when?'<b>When:</b> '+esc(F.when)+(F.shotgun?' — shotgun at '+esc(F.shotgun):''):'',F.course?'<b>Where:</b> '+esc(F.course):'','<b>Format:</b> '+esc((F.size>1?'Teams of '+F.size:'Individual')+(F.formats?' — '+F.formats:'')),F.fee?'<b>Entry fee:</b> '+esc(fmt(F.fee))+' a player':''].filter(Boolean);
+  const sched=()=>{ try{ const days=schedDays(t).map(i=>({l:dayLabel(t,i),items:schedItems((t.schedule||[]).find(d=>(+d.day||0)===i))})).filter(d=>d.items.length); if(!days.length) return ''; return '<h2>Schedule</h2>'+days.map(d=>(days.length>1?P('<b>'+esc(d.l)+'</b>'):'')+UL(d.items.map(i=>(i.time?'<b>'+esc(i.time)+'</b> — ':'')+esc(i.event||'')+(i.notes?' ('+esc(i.notes)+')':'')))).join(''); }catch(_){ return ''; } };
+  const L=[], add=o=>L.push(o), win=ntEventWinners(t);
+  add({id:'regopen',name:'Registration is open',aud:'notin',house:'reg',hint:F.reg?'With the link to the sign-up page':'Open registration on the Field tab and this carries the sign-up link',
+    subject:n+' — registration is open',html:P(`Registration is open for the <b>${N}</b>${where}.`)+UL(facts)+P(F.reg?A(F.reg,'Sign up here')+' — find your name, add your partners and you are in.':'Sign up in the golf shop.'),
+    sms:`Registration is open for the ${n}${whenT}. ${F.reg?'Sign up: '+F.reg:'Sign up in the golf shop.'}`});
+  add({id:'lastcall',name:'Last call to sign up',aud:'notin',house:'reg',hint:F.inField?F.inField+' in the field so far':'To the members who are not in yet',
+    subject:n+' — last call to sign up',html:P(`Last call for the <b>${N}</b>${where}.${F.inField?' '+F.inField+' players are in so far.':''}`)+P(F.reg?A(F.reg,'Sign up here')+' before the field closes.':'Sign up in the golf shop before the field closes.'),
+    sms:`Last call for the ${n}${whenT}. ${F.reg?'Sign up: '+F.reg:'Sign up in the golf shop.'}`});
+  add({id:'details',name:'What to know before you play',aud:'field',house:'tee',hint:'The day, the schedule and the format, to the field',
+    subject:n+' — what to know',html:P(`You are in the <b>${N}</b>${where}. Here is what to know.`)+UL(facts)+sched()+(F.rules?P(A(F.rules,'Rules, pairings and hole assignments')):''),
+    sms:`${n}${whenT}${F.shotgun?': shotgun at '+F.shotgun:''}.${F.rules?' Rules and pairings: '+F.rules:''}`});
+  add({id:'pairings',name:'Pairings & hole assignments are posted',aud:'field',house:'pairings',hint:F.rules?'With the link to the rules & pairings page':'Build the groups on Rounds & results and this carries the link',
+    subject:n+' — pairings and hole assignments',html:P(`Pairings and hole assignments for the <b>${N}</b> are posted.${F.shotgun?' Shotgun at '+esc(F.shotgun)+'.':''}`)+P(F.rules?A(F.rules,'See the rules, your group and where you start')+' — find your name on the page.':'They are posted in the golf shop.'),
+    sms:`Pairings for the ${n} are posted${F.shotgun?' — shotgun at '+F.shotgun:''}.${F.rules?' '+F.rules:''}`});
+  if(F.unpaid) add({id:'payment',name:'Entry fee reminder',aud:'unpaid',house:'',hint:F.unpaid+' in the field not marked paid',
+    subject:n+' — entry fee',html:P(`A reminder that the entry fee for the <b>${N}</b>${F.when?', '+esc(F.when)+',':''} is ${esc(fmt(F.fee))} a player, and ours shows as not yet paid.`)+P('Please take care of it in the golf shop before you tee off. If you have already paid, thank you — let us know and we will mark it.'),
+    sms:`Reminder: the ${n} entry fee (${fmt(F.fee)}) shows as not yet paid. Please take care of it in the golf shop before you play.`});
+  add({id:'change',name:'Schedule change or weather',aud:'field',house:'',hint:'A delay, a new time, a decision on the weather',
+    subject:n+' — schedule change',html:P(`A change for the <b>${N}</b>${F.when?', '+esc(F.when):''}:`)+P('[What changed — the new time, the delay, the decision on the weather]')+P('Everything else stands as posted. We will send another note if anything else changes.'),
+    sms:`${n} update: [what changed].`});
+  add({id:'live',name:'Live scoring is on',aud:'field',house:'scoring',hint:F.score?'With the scoring and leaderboard links':'The links appear once the round has its scoring event',
+    subject:n+' — live scoring is on',html:P(`Live scoring is on for the <b>${N}</b>. One player in each group keeps the scores, with the group ID on your scorecard.`)+(F.score?P(A(F.score,'Open live scoring')+' · '+A(F.board,'Watch the leaderboard')):''),
+    sms:`Live scoring is on for the ${n}.${F.board?' Leaderboard: '+F.board:''}`});
+  add({id:'results',name:'Results',aud:'active',house:'results',hint:win.length?'With the winners, from the final results':'The winners fill in once every round is closed',
+    subject:n+' — results',html:P(`The <b>${N}</b> is in the books. Congratulations to the winners:`)+(win.length?UL(win.map(esc)):P('[The winners]'))+(F.board?P(A(F.board,'The full leaderboard')):'')+P('Thank you to everyone who played.'),
+    sms:`Results are in for the ${n}.${F.board?' '+F.board:''}`});
+  add({id:'thanks',name:'Thank you',aud:'field',house:'',hint:F.sponsors.length?'To the field, naming the sponsors':'To the field',
+    subject:'Thank you — '+n,html:P(`Thank you for playing in the <b>${N}</b>.`)+(F.sponsors.length?P('And thank you to our sponsors: '+esc(F.sponsors.join(', '))+'.'):'')+P('We hope to see you at the next one.'),
+    sms:`Thank you for playing in the ${n}. See you at the next one.`});
+  (t.commsTpl||[]).forEach(x=>add(Object.assign({hint:'Saved for this tournament',house:''},x,{saved:true})));
+  return L; }
+function ntApplyTemplate(d,tp,t){ d.subject=tp.subject||''; d.html=tp.html||''; d.src=false; d.sms=tp.sms||''; d.band=tp.band||''; d.tpl=tp.id; if(tp.aud&&(tp.aud==='pick'||ntEventAudiences(t).some(a=>a[0]===tp.aud))) d.aud=tp.aud; if(tp.house&&d.smsT) d.smsT.template=tp.house; }
+/* a new notice about a tournament: to its field unless the template says otherwise */
+function ntEventDraft(t,tp){ const d=ntNewDraft({scope:t.id,tid:t.id,aud:'field',tpl:''}); if(typeof smsHouseLocked==='function'&&smsHouseLocked()&&typeof houseNewPick==='function') d.smsT=houseNewPick({event:t.name,date:t.startDate||''}); if(tp) ntApplyTemplate(d,tp,t); return d; }
+function tComms(el,t){
+  if(KEYMODE){ el.innerHTML='<div class="card"><div class="empty"><b>Notices need a signed-in login</b><span>An admin link cannot send e-mail or texts. Sign in with a board or staff login to write to the field.</span></div></div>'; return; }
+  if(!NT.loaded){ ntLoad().then(()=>render()); } if(typeof BAND!=='undefined'&&!BAND.loaded){ bandLoad().then(()=>render()); } if(!NT.deliv&&ntDelivOn()){ ntDelivLoad().then(()=>render()); } if(typeof SMS!=='undefined'&&!SMS.loaded){ smsLoad().then(()=>render()); }
+  ntLoadT(t.id);
+  if(NT.draft&&NT.draft.scope===t.id) return ntComposer(el);
+  const rows=ntRowsFor(t), TP=ntEventTemplates(t), F=ntEventFacts(t), fld=ntFieldPeople(t), mail=fld.filter(ntMailOK).length, txt=ntTextRecipients('field',{tid:t.id}).to.length;
+  const tile=x=>`<div class="tplc" role="button" tabindex="0" data-tpl="${esc(x.id)}"><b>${esc(x.name)}</b><small>${esc(x.hint||'')}</small>${x.saved?`<button class="ib tplx" data-tplrm="${esc(x.id)}" title="Remove this saved template" aria-label="Remove this saved template">×</button>`:''}</div>`;
+  el.innerHTML=`<div class="card" style="overflow:hidden"><div class="cardhead"><div><h2 class="h2">Communications</h2><span class="muted">Notices about ${esc(t.name)} — by e-mail, text and BAND. Everything sent from here is also in the Communications hub.</span></div>
+      <div class="actions">${F.grouped&&typeof emailFieldDrawer==='function'?`<button class="btn" id="tcPair" title="Each player’s own start, the rules sheet and the pairings as a PDF">E-mail pairings &amp; rules</button>`:''}<button class="btn pri" id="tcNew">${I.plus}Send new notice</button></div></div>
+      <div class="tcstat"><span><b>${fld.length}</b> in the field</span><span><b>${mail}</b> with an e-mail</span><span><b>${txt}</b> OK to text</span>${F.unpaid?`<span><b>${F.unpaid}</b> entry fee${F.unpaid===1?'':'s'} due</span>`:''}</div>
+      <div class="lbl" style="padding:4px 22px 8px">Start from a template for this tournament</div>
+      <div class="tpls">${TP.map(tile).join('')}</div></div>
+    <div class="card" style="overflow:hidden"><div class="cardhead"><div><h2 class="h2">Sent about this tournament</h2><span class="muted">${rows.length?'Newest first — tap one to read it again or send it again':'Only notices about '+esc(t.name)+' show here'}</span></div></div>
+      <div class="t fit" id="tcRows">${rows.length?rows.map(x=>ntRowHTML(x,{noT:true})).join(''):'<div class="tr"><span class="muted">Nothing sent about this tournament yet. Pick a template above, or Send new notice for a blank one.</span></div>'}</div></div>`;
+  $('tcNew').onclick=()=>{ NT.draft=ntEventDraft(t,null); render(); };
+  const pb=$('tcPair'); if(pb) pb.onclick=()=>emailFieldDrawer(t);
+  el.querySelectorAll('[data-tpl]').forEach(b=>{ const open=()=>{ NT.draft=ntEventDraft(t,TP.find(x=>x.id===b.dataset.tpl)); render(); }; b.onclick=open; b.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); open(); } }; });
+  el.querySelectorAll('[data-tplrm]').forEach(b=>b.onclick=e=>{ e.stopPropagation(); if(!confirm('Remove this saved template?')) return; t.commsTpl=(t.commsTpl||[]).filter(x=>x.id!==b.dataset.tplrm); persist(); render(); });
+  el.querySelectorAll('[data-nt]').forEach(x=>x.onclick=()=>ntView(rows.find(y=>y.id===x.dataset.nt),t));
+}
 /* ---------- the composer: one column, three cards — who and how, the e-mail, then a box per extra channel; the draft survives every render (NT.draft) ---------- */
 function ntComposer(m){ const d=NT.draft, A=ntAudiences(); const opt=()=>({tid:d.tid,picked:d.picked});
+  /* written from a tournament: its own audiences, its templates, and the notice is filed under it */
+  if(d.scope&&!ntT(d.scope)) d.scope=null; const sc=d.scope?ntT(d.scope):null, emb=!!sc&&m.id==='tbody', EA=sc?ntEventAudiences(sc):null, TP=sc?ntEventTemplates(sc):[]; if(sc){ d.tid=sc.id; if(d.aud!=='pick'&&!EA.some(a=>a[0]===d.aud)) d.aud='field'; }
+  const pool=sc?ntFieldPeople(sc).concat(A.people).filter((p,i,a)=>a.findIndex(x=>x.id===p.id)===i):A.people;
   const {n:num}=typeof smsNumberInUse==='function'?smsNumberInUse():{n:null}, house=typeof smsHouseLocked==='function'&&smsHouseLocked(), prefix=typeof smsPrefix==='function'?smsPrefix():(db.short||db.name)+': ', canBand=bandOn(); if(house&&!d.smsT) d.smsT=houseNewPick();
   const tb=(cmd,label,title,arg)=>`<button type="button" class="btn sm" data-cmd="${cmd}"${arg?` data-arg="${esc(arg)}"`:''} title="${esc(title)}">${label}</button>`;
   const chk=(k,label,sub,on,dis)=>`<label class="chbox${on?' on':''}${dis?' dis':''}"><input type="checkbox" id="ntCh_${k}"${on?' checked':''}${dis?' disabled':''}><span><b>${label}</b><small>${sub}</small></span></label>`;
   const sigLine=()=>{ const s=d.sig||{}; const who=[s.name,s.title].filter(Boolean).join(', '); return (d.withSig?(who?`Signed <b>${esc(who)}</b>${s.org?', '+esc(s.org):''}`:'<span class="neg">Your name is not on the directory</span> — add it to the signature'):'No signature on this one')+(s.replyTo?` · replies go to <b>${esc(s.replyTo)}</b>`:''); };
-  m.innerHTML=head('New notice',`From ${esc(db.name)} — pick who gets it and how, then write it.`,btn('Back','ntBack','')+btn('Preview','ntPrev','')+btn('Send to me','ntMe','')+btn('Send','ntSend','pri'))+
+  const acts=btn('Back','ntBack','')+(sc?btn('Save as a template','ntTplSave',''):'')+btn('Preview','ntPrev','')+btn('Send to me','ntMe','')+btn('Send','ntSend','pri');
+  const tplOpt=x=>`<option value="${esc(x.id)}"${d.tpl===x.id?' selected':''}>${esc(x.name)}</option>`;
+  m.innerHTML=(emb?`<div class="phead" style="margin:0"><div><h2 class="h2">New notice about ${esc(sc.name)}</h2><p class="sub" style="margin-top:4px">It is filed here, on the tournament, and in the Communications hub.</p></div><div class="actions">${acts}</div></div>`
+      :head('New notice',sc?`About <b>${esc(sc.name)}</b> — it is filed on the tournament and in the Communications hub.`:`From ${esc(db.name)} — pick who gets it and how, then write it.`,acts))+
     `<div class="ntc">
       <div class="card" style="padding:18px 22px">
-        <div class="frow2 ntrow"><div><span class="lbl">To</span>${field('','ntAud',d.aud,{type:'select',options:[['all','Everyone ('+A.all.length+')'],['active','Active members ('+A.active.length+')'],['board','The board ('+A.board.length+')'],['field','A tournament’s field'],['pick','Pick people']]})}
-            <div id="ntFieldBox"${d.aud==='field'?'':' hidden'}>${field('Tournament','ntTid',d.tid,{type:'select',options:A.tournaments.map(t=>[t.id,t.name+(t.season?' ('+t.season+')':'')])})}</div>
+        ${sc?`<div class="fld" style="margin:0 0 14px"><span class="lbl" style="display:block;margin-bottom:6px">Start from</span><select class="inp" id="ntTpl"><option value="">A blank notice</option><optgroup label="For this tournament">${TP.filter(x=>!x.saved).map(tplOpt).join('')}</optgroup>${TP.some(x=>x.saved)?`<optgroup label="Saved for this tournament">${TP.filter(x=>x.saved).map(tplOpt).join('')}</optgroup>`:''}</select></div>`:''}
+        <div class="frow2 ntrow"><div><span class="lbl">To</span>${field('','ntAud',d.aud,{type:'select',options:sc?EA.map(a=>[a[0],a[1]+' ('+a[2].length+')']).concat([['pick','Pick people']]):[['all','Everyone ('+A.all.length+')'],['active','Active members ('+A.active.length+')'],['board','The board ('+A.board.length+')'],['field','A tournament’s field'],['pick','Pick people']]})}
+            <div id="ntFieldBox"${d.aud==='field'&&!sc?'':' hidden'}>${field('Tournament','ntTid',d.tid,{type:'select',options:A.tournaments.map(t=>[t.id,t.name+(t.season?' ('+t.season+')':'')])})}</div>
             <div id="ntPickBox"${d.aud==='pick'?'':' hidden'}><input class="inp" id="ntQ" placeholder="Type a name" autocomplete="off"><div class="mini" style="max-height:200px;overflow:auto;margin-top:6px" id="ntL"></div><div class="chips" id="ntChosen" style="margin-top:6px"></div></div></div>
           <div><span class="lbl">Send it by</span><div class="chrow" id="ntChs">${chk('email','E-mail','the branded template',d.ch.email)}${chk('sms','Text message',num?'from '+esc(smsPretty(num.number)):'no number yet',d.ch.sms&&!!num,!num)}${chk('band','BAND',canBand?'a post in '+esc(BAND.st.band_name):'not connected',d.ch.band&&canBand,!canBand)}</div></div></div>
         <p class="hint" id="ntCount" style="margin:10px 0 0"></p>
@@ -170,12 +272,14 @@ function ntComposer(m){ const d=NT.draft, A=ntAudiences(); const opt=()=>({tid:d
   // HTML on / off: the same message, as source or in the editor (the owner, Dec 1: "toggle HTML on and off in the email entry to drop HTML emails in")
   $('ntSrc').oninput=save; $('ntHtmlT').onclick=()=>{ save(); if(d.src){ d.html=ntBodyOnly(d.html); } d.src=!d.src; render(); };
   m.querySelectorAll('#ntTb [data-cmd]').forEach(b=>{ b.disabled=!!d.src; }); const pic=m.querySelector('#ntTb label.btn'); if(pic) pic.style.opacity=d.src?'.4':'';
-  $('ntAud').onchange=()=>{ save(); $('ntFieldBox').hidden=d.aud!=='field'; $('ntPickBox').hidden=d.aud!=='pick'; paintCount(); }; $('ntTid').onchange=paintCount;
+  $('ntAud').onchange=()=>{ save(); $('ntFieldBox').hidden=d.aud!=='field'||!!sc; $('ntPickBox').hidden=d.aud!=='pick'; paintCount(); }; $('ntTid').onchange=paintCount;
   $('ntWithSig').onchange=()=>{ save(); $('ntSigLine').innerHTML=sigLine(); };
   $('ntSigEdit').onclick=()=>ntSignatureDrawer(d,()=>{ $('ntSigLine').innerHTML=sigLine(); $('ntSigEdit').textContent=d.sig.name?'Change':'Add my name'; });
   const L=$('ntL'), Q=$('ntQ'), CH=$('ntChosen'); const paintChosen=()=>{ CH.innerHTML=d.picked.map(p=>`<span class="chip">${esc(memberName(p))} <button class="ib" data-rm="${esc(p.id)}" style="width:18px;height:18px">×</button></span>`).join(''); CH.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{ d.picked=d.picked.filter(p=>p.id!==b.dataset.rm); paintChosen(); paintCount(); }); };
-  Q.oninput=()=>{ const q=Q.value.trim().toLowerCase(); L.innerHTML=q?A.people.filter(p=>memberName(p).toLowerCase().includes(q)&&!d.picked.some(x=>x.id===p.id)).slice(0,8).map(p=>`<div class="mr" style="grid-template-columns:1fr auto;cursor:pointer" data-add="${esc(p.id)}"><span>${esc(memberName(p))}</span><span class="muted" style="font-size:12px">${esc(p.email||(p.phone?smsPretty(p.phone):'no e-mail or mobile'))}</span></div>`).join('')||'<div class="mr muted">No one by that name</div>':''; L.querySelectorAll('[data-add]').forEach(x=>x.onclick=()=>{ const p=A.people.find(y=>y.id===x.dataset.add); if(p) d.picked.push(p); Q.value=''; L.innerHTML=''; paintChosen(); paintCount(); }); };
+  Q.oninput=()=>{ const q=Q.value.trim().toLowerCase(); L.innerHTML=q?pool.filter(p=>memberName(p).toLowerCase().includes(q)&&!d.picked.some(x=>x.id===p.id)).slice(0,8).map(p=>`<div class="mr" style="grid-template-columns:1fr auto;cursor:pointer" data-add="${esc(p.id)}"><span>${esc(memberName(p))}</span><span class="muted" style="font-size:12px">${esc(p.email||(p.phone?smsPretty(p.phone):'no e-mail or mobile'))}</span></div>`).join('')||'<div class="mr muted">No one by that name</div>':''; L.querySelectorAll('[data-add]').forEach(x=>x.onclick=()=>{ const p=pool.find(y=>y.id===x.dataset.add); if(p) d.picked.push(p); Q.value=''; L.innerHTML=''; paintChosen(); paintCount(); }); };
   paintChosen(); paintCount(); paintSms();
+  if(sc){ $('ntTpl').onchange=()=>{ save(); const tp=TP.find(x=>x.id===fv('ntTpl')); if(!tp){ d.tpl=''; return; } if((d.subject||mailText(ntBodyOnly(d.html||'')).trim()||d.sms||d.band)&&!confirm('Replace what is written with “'+tp.name+'”?')){ $('ntTpl').value=d.tpl||''; return; } ntApplyTemplate(d,tp,sc); render(); };
+    $('ntTplSave').onclick=()=>{ save(); const name=(prompt('Name this template — it is kept with '+sc.name,d.subject||'')||'').trim(); if(!name) return; const id=uid(); sc.commsTpl=(sc.commsTpl||[]).concat([{id,name,subject:d.subject,html:d.src?ntBodyOnly(d.html):d.html,sms:d.sms,band:d.band,aud:d.aud}]); d.tpl=id; persist(); toast('Saved — it is under Start from on this tournament'); render(); }; }
   if(house) houseWire(m,'ntH',d.smsT,()=>{ $('ntSms').value=housePreview(d.smsT); save(); paintSms(); });
   // the toolbar: execCommand is what every browser still runs contenteditable on
   $('ntTb').querySelectorAll('[data-cmd]').forEach(b=>b.onmousedown=e=>{ e.preventDefault(); const c=b.dataset.cmd; ed.focus();
@@ -199,19 +303,20 @@ function ntComposer(m){ const d=NT.draft, A=ntAudiences(); const opt=()=>({tid:d
     const to=d.ch.email?ntRecipients(d.aud,opt()):[], tx=d.ch.sms?ntTextRecipients(d.aud,opt()):{to:[]};
     if(d.ch.email&&!to.length){ toast('No one with an e-mail to send to'); return; } if(d.ch.sms&&!tx.to.length){ toast('No one who said yes to texts in that audience'); return; }
     const what=[d.ch.email?`e-mail ${to.length} ${to.length===1?'person':'people'}`:'',d.ch.sms?`text ${tx.to.length}`:'',d.ch.band?`post in ${BAND.st.band_name}`:''].filter(Boolean).join(', ');
+    if([d.ch.email?mailText(b.body):'',d.ch.sms&&!house?b.sms:'',d.ch.band?b.band:''].some(x=>/\[[^\]\n]{3,}\]/.test(x))&&!confirm('There is still a blank in [brackets] to fill in. Send it as it is?')) return;
     if(!confirm(`Send “${b.subject||b.sms.slice(0,40)}” — ${what}?`)) return;
     const btn=$('ntSend'); btn.disabled=true; btn.textContent='Sending…';
-    const R={}; let failedAll=[]; const nid=uid();
+    const R={}; let failedAll=[]; const nid=uid(), tidOf=sc?sc.id:(d.aud==='field'&&ntT(d.tid)?d.tid:'');
     if(d.ch.email){ const r=await mailBroadcast(to,b,nid); R.email={sent:r.sent||0,failed:r.failed||0,errors:(r.errors||[]).slice(0,50),from:r.from||''}; if(r.error&&!r.sent) failedAll.push('e-mail: '+r.error); }
     if(d.ch.sms){ const hv=house?houseVars(d.smsT):null; const r=await smsFn(house?{action:'send',to:tx.to,template:hv.template,vars:hv.vars}:{action:'send',to:tx.to,body:b.sms}); R.sms=r.error?{sent:0,failed:tx.to.length,error:r.error}:{sent:r.sent||0,skipped:(r.skipped||0)+tx.noConsent,failed:r.failed||0}; if(house&&!r.error){ const k=d.smsT; R.sms.pick={template:k.template,event:k.event,link:k.link,date:k.date,time:k.time,month:k.month}; } if(r.error) failedAll.push('text: '+r.error); }
     if(d.ch.band){ const r=await bandFn({action:'post',content:b.band,do_push:d.push}); R.band=r.error?{error:r.error,band_name:BAND.st.band_name}:{post_key:r.post_key,band_key:r.band_key,band_name:r.band_name||BAND.st.band_name}; if(r.error) failedAll.push('BAND: '+r.error); }
     btn.disabled=false; btn.textContent='Send';
     const nothingWent=!(R.email&&R.email.sent)&&!(R.sms&&R.sms.sent)&&!(R.band&&R.band.post_key); if(nothingWent){ toast(failedAll[0]||'Nothing went out'); return; }
-    const row=await ntSaveRow({id:nid,kind:chs.join('+'),channels:chs,subject:b.subject||b.sms.slice(0,80),html:d.ch.email?b.body:null,text:d.ch.email?b.text:null,sms_text:d.ch.sms?b.sms:null,band_text:d.ch.band?b.band:null,results:R,
+    const row=await ntSaveRow({id:nid,...(tidOf?{tid:tidOf}:{}),kind:chs.join('+'),channels:chs,subject:b.subject||b.sms.slice(0,80),html:d.ch.email?b.body:null,text:d.ch.email?b.text:null,sms_text:d.ch.sms?b.sms:null,band_text:d.ch.band?b.band:null,results:R,
       audience:{kind:d.aud,label:ntAudienceLabel(d.aud,opt())},to_count:Math.max(to.length,tx.to.length,d.ch.band?1:0),sent:(R.email?R.email.sent:0)+(R.sms?R.sms.sent:0)+(R.band&&R.band.post_key?1:0),failed:(R.email?R.email.failed:0)+(R.sms?R.sms.failed:0)+(R.band&&R.band.error?1:0),errors:R.email?R.email.errors:null,signature:b.sig,sent_by:whoAmI(),sent_name:(b.sig&&b.sig.name)||mySignature().name});
     NT.delivAt=0; NT.deliv=null; if(d.ch.email) mailFromRemember(d.sig);
     toast([R.email?`${R.email.sent} e-mailed${R.email.failed?' · '+R.email.failed+' failed':''}`:'',R.sms?`${R.sms.sent} texted${R.sms.skipped?' · '+R.sms.skipped+' skipped':''}`:'',R.band?(R.band.post_key?'posted to '+R.band.band_name:'BAND failed'):''].filter(Boolean).join(' · '));
-    NT.draft=null; render(); if(failedAll.length||(R.email&&R.email.failed)) ntView(row); };
+    NT.draft=null; render(); if(failedAll.length||(R.email&&R.email.failed)) ntView(row,sc); };
 }
 /* the signature, edited in a drawer so the page stays short: taken from the directory record and the board seat, changeable for this message */
 function ntSignatureDrawer(d,after){ const s=d.sig||{};
