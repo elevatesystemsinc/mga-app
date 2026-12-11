@@ -100,3 +100,11 @@ language sql stable security definer set search_path = public as $$
     and length(right(regexp_replace(coalesce(p ->> 'phone', ''), '\D', '', 'g'), 10)) = 10;
 $$;
 revoke all on function public.sms_phone_lookup(text) from public, anon, authenticated;
+
+-- ---------- the house number, opened per club (Dec 10, 2026) ----------
+-- sms_numbers.open_to (on the house row): the clubs whose staff and boards may write their own texts on Flagstick Golf's number, answer
+-- replies and record a consent that is on file. Every other club sends Flagstick's fixed notices only. Flagstick sets it in the portal.
+alter table public.sms_numbers add column if not exists open_to text[] not null default '{}';
+-- where a consent came from, in words ("MGA membership sign-up form"), and who recorded it
+alter table public.sms_consent add column if not exists note text;
+alter table public.sms_consent add column if not exists by text;

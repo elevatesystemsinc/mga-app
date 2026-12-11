@@ -53,6 +53,7 @@ const HOUSE_TEMPLATES: { id: string; name: string; text: string; pick?: boolean 
   {"id":"dues","name":"Dues reminder","text":"A reminder from {org} that {season} dues are due. Pay in the member portal or at the golf shop."},
   {"id":"band","name":"BAND invite","text":"Welcome to {org}. Join the members' group on BAND: {link}","pick":false}
 ]/*HOUSE_TEMPLATES*/;
+const STOP_WINS = "They opted out by text — only START from their own phone turns texts back on";
 const HOUSE_ONLY = "Flagstick’s number sends Flagstick’s own notices only — choose a notice, or text from the club’s own number";
 const BASE_DOMAIN = Deno.env.get("BASE_DOMAIN") || "flagstickhub.com";
 const bareHost = (h: string) => String(h || "").toLowerCase().replace(/^www\./, "");
@@ -97,6 +98,11 @@ Deno.serve(async (req) => {
     };
     // the number a club would text from whatever its status: is it the house number? (the wording at every opt-in point follows it)
     const isHouse = (n: any) => !n || !n.tenant;
+    // the house number, OPENED for a club (sms_numbers.open_to on the house row, set by Flagstick in the portal): its staff and boards write their own
+    // texts and answer replies as Flagstick Golf's administrators, and record a consent that is on file. Every other club sends the fixed notices only.
+    const houseRow = async () => (await admin.from("sms_numbers").select("*").is("tenant", null).limit(1)).data?.[0] || null;
+    const houseOpen = (n: any, t: string | null) => !!t && isHouse(n) && Array.isArray(n?.open_to) && n.open_to.includes(t);
+    const typedPrefix = (doc: any, o: string) => HOUSE_BRAND + " (" + orgName(doc, o) + "): ";   // a typed text says who at the club it is from
     const clubLabel = (doc: any) => doc?.name || doc?.short || "your club";   // a house notice names the club in full
     const houseOrg = (doc: any, o: string) => (o === "club" || !o) ? clubLabel(doc) : `${orgName(doc, o)} at ${clubLabel(doc)}`;
     // every name the organization's own records give an event: the only words a notice's {event} may carry
@@ -139,6 +145,17 @@ Deno.serve(async (req) => {
     const configured = async (t: string | null = null) => !!(await credsFor(t));
 
     if (action === "house") { if (!isAdmin) return json({ error: "Flagstick administrators only" }, 403); const { data } = await admin.from("sms_numbers").select("*").is("tenant", null).limit(1); return json({ ok: true, configured: await configured(null), number: data && data[0] || null }); }
+
+    // which clubs may write on the house number: Flagstick decides, club by club
+    if (action === "house_open") {
+      if (!isAdmin) return json({ error: "Flagstick administrators only" }, 403);
+      const h = await houseRow(); if (!h) return json({ error: "No house number yet" });
+      const t = String(b.club || "").trim(); if (!t) return json({ error: "Choose a club" });
+      const { data: tr } = await admin.from("tenants").select("slug").eq("slug", t).maybeSingle(); if (!tr) return json({ error: "No such club" });
+      const cur: string[] = Array.isArray(h.open_to) ? h.open_to : []; const next = b.open ? [...new Set([...cur, t])] : cur.filter((x) => x !== t);
+      const { error } = await admin.from("sms_numbers").update({ open_to: next, updated_at: now }).eq("id", h.id); if (error) return json({ error: error.message });
+      return json({ ok: true, open_to: next });
+    }
 
     if (action === "buy") {
       if (!(isAdmin || (tenant && isStaff))) return json({ error: "Not allowed" }, 403);
@@ -247,9 +264,12 @@ Deno.serve(async (req) => {
       if (!canOrg(org)) return json({ error: "Your login may not text for this organization" }, 403);
       const doc = await clubDoc(tenant);
       const n = await numberFor(tenant); if (!n) return json({ error: "No verified number yet — the house number or the club's own must be verified first" });
-      const house = isHouse(n); const prefix = (house ? HOUSE_BRAND : orgName(doc, org)) + ": ";
+      const house = isHouse(n); const open = houseOpen(n, tenant);
+      // on the house number: one of Flagstick's notices (a template with its blanks: `vars`), or — at a club the number is opened for — what was typed
+      const notice = house && (b.vars != null || !open);
+      const prefix = house ? (notice ? HOUSE_BRAND + ": " : typedPrefix(doc, org)) : orgName(doc, org) + ": ";
       let text = String(b.body || "").trim();
-      if (house) { const hb = await houseBody(tenant, org, doc, String(b.template || ""), b.vars); if (hb.error) return json({ error: hb.error }); text = hb.text || ""; }
+      if (notice) { const hb = await houseBody(tenant, org, doc, String(b.template || ""), b.vars); if (hb.error) return json({ error: hb.error }); text = hb.text || ""; }
       if (!text) return json({ error: "Nothing to send" });
       const to = (Array.isArray(b.to) ? b.to : []).slice(0, 500).map((x: any) => ({ person_id: x.person_id || null, phone: e164(x.phone), name: x.name || "" })).filter((x: any) => x.phone);
       if (!to.length) return json({ error: "No one with a mobile number" });
@@ -277,10 +297,11 @@ Deno.serve(async (req) => {
       if (!ok) return json({ error: "Not allowed" }, 403);
       const { data: c } = await admin.from("sms_consent").select("status").eq("tenant", t).eq("phone", m.from_n).maybeSingle();
       if (c && c.status === "out") return json({ error: "They have opted out — no texts to this number until they text START" });
-      const doc = await clubDoc(t); const prefix = orgName(doc, m.org || "club") + ": ";
+      const doc = await clubDoc(t); let prefix = orgName(doc, m.org || "club") + ": ";
       const text = String(b.body || "").trim(); if (!text) return json({ error: "Nothing to send" });
       const from = m.dir === "in" ? m.to_n : m.from_n, toN = m.dir === "in" ? m.from_n : m.to_n;
-      { const { data: fr } = await admin.from("sms_numbers").select("tenant").eq("number", from).limit(1); if (!fr?.[0] || isHouse(fr[0])) return json({ error: "Replies cannot be typed on Flagstick’s number — it sends Flagstick’s own notices only. Call or e-mail the member, or text from the club’s own number." }); }
+      { const { data: fr } = await admin.from("sms_numbers").select("tenant,open_to").eq("number", from).limit(1);
+        if (!fr?.[0] || isHouse(fr[0])) { if (!houseOpen(fr?.[0], t)) return json({ error: "Replies cannot be typed on Flagstick’s number — it sends Flagstick’s own notices only. Call or e-mail the member, or text from the club’s own number." }); prefix = typedPrefix(doc, m.org || "club"); } }
       const row: any = { tenant: t, org: m.org || "club", person_id: m.person_id, dir: "out", from_n: from, to_n: toN, body: prefix + text, status: "queued", reply_to: m.id, by: who, created_at: now };
       const { data: nr } = await admin.from("sms_numbers").select("*").eq("number", from).limit(1); const cr = await credsForNumber(nr?.[0] || { tenant: t });
       if (cr) { try { const out = await twilio(cr, "/Messages.json", { From: from, To: toN, Body: prefix + text }); row.provider_sid = out.sid; row.status = "sent"; row.raw = { sid: out.sid, status: out.status }; } catch (e) { row.status = "failed"; row.raw = { error: String((e as Error).message || e) }; } }
@@ -340,21 +361,46 @@ Deno.serve(async (req) => {
     if (action === "consent") {
       if (!tenant || !canOrg(org)) return json({ error: "Not allowed" }, 403);
       const phone = e164(b.phone); if (!phone) return json({ error: "A ten-digit mobile number is needed" });
-      const { data: before } = await admin.from("sms_consent").select("status").eq("tenant", tenant).eq("phone", phone).maybeSingle();
+      const { data: before } = await admin.from("sms_consent").select("status,source").eq("tenant", tenant).eq("phone", phone).maybeSingle();
+      // STOP always wins: a phone that opted out by text comes back only by texting START (or the member's own portal switch)
+      if (b.ok && before?.status === "out" && before?.source === "keyword") return json({ error: STOP_WINS });
       // On Flagstick's own number the golfer opts in on Flagstick's forms, never by a tick in the office: staff may turn texts off, and the one
       // staff-side "in" is the board approving a registration on which the member ticked the box themselves (checked against the entry).
+      // A club the number is OPENED for records a consent it holds on file, like a club with its own number.
       if (b.ok && before?.status !== "in") {
         const { data: ownN } = await admin.from("sms_numbers").select("id").eq("tenant", tenant).eq("status", "verified").limit(1);
-        if (!(ownN && ownN[0])) {
+        if (!(ownN && ownN[0]) && !houseOpen(await houseRow(), tenant)) {
           let fromForm = false;
           if (String(b.source || "") === "registration") { const { data: ents } = await admin.from("member_reg_entries").select("data").eq("tenant", tenant).order("at", { ascending: false }).limit(400); fromForm = (ents || []).some((x: any) => x.data && x.data.sms === true && e164(x.data.phone) === phone); }
           if (!fromForm) return json({ error: HOUSE_OPTIN });
         }
       }
-      const row = { tenant, phone, person_id: b.person_id ? String(b.person_id) : null, status: b.ok ? "in" : "out", source: String(b.source || "staff"), org, at: now };
+      const row = { tenant, phone, person_id: b.person_id ? String(b.person_id) : null, status: b.ok ? "in" : "out", source: String(b.source || "staff"), org, at: now, note: b.note ? String(b.note).slice(0, 200) : null, by: who };
       const { error } = await admin.from("sms_consent").upsert(row, { onConflict: "tenant,phone" }); if (error) return json({ error: error.message });
       if (row.status === "in" && before?.status !== "in") await confirmOptIn(tenant, phone, row.person_id, row.source);
       return json({ ok: true, phone, status: row.status });
+    }
+
+    // consent that is already on file (a membership form the members signed), recorded for many at once: never over an opt-out, never twice,
+    // each with where it came from and who recorded it, and the confirmation text to every phone so anyone can STOP
+    if (action === "consent_bulk") {
+      if (!tenant || !canOrg(org)) return json({ error: "Not allowed" }, 403);
+      const note = String(b.note || "").trim().slice(0, 200); if (note.length < 4) return json({ error: "Say where the consent is on file — the form and when" });
+      const { data: ownN } = await admin.from("sms_numbers").select("id").eq("tenant", tenant).eq("status", "verified").limit(1);
+      if (!(ownN && ownN[0]) && !houseOpen(await houseRow(), tenant)) return json({ error: HOUSE_OPTIN });
+      const seen = new Set<string>(); const people = (Array.isArray(b.people) ? b.people : []).slice(0, 60).map((x: any) => ({ person_id: x.person_id ? String(x.person_id) : null, phone: e164(x.phone) }));
+      const phones = people.map((x: any) => x.phone).filter(Boolean);
+      const { data: have } = phones.length ? await admin.from("sms_consent").select("phone,status").eq("tenant", tenant).in("phone", phones) : { data: [] as any[] };
+      const st = new Map((have || []).map((c: any) => [c.phone, c.status]));
+      let added = 0, already = 0, optedOut = 0, bad = 0; const done: string[] = [];
+      for (const p of people) {
+        if (!p.phone) { bad++; continue; } if (seen.has(p.phone)) continue; seen.add(p.phone);
+        if (st.get(p.phone) === "in") { already++; continue; } if (st.get(p.phone) === "out") { optedOut++; continue; }
+        const { error } = await admin.from("sms_consent").upsert({ tenant, phone: p.phone, person_id: p.person_id, status: "in", source: "on_file", org, at: now, note, by: who }, { onConflict: "tenant,phone" });
+        if (error) { bad++; continue; }
+        await confirmOptIn(tenant, p.phone, p.person_id, "on_file"); added++; done.push(p.phone);
+      }
+      return json({ ok: true, added, already, optedOut, bad, phones: done });
     }
 
     return json({ error: "Unknown action" });

@@ -260,6 +260,55 @@ async def main():
     bad+=check('Submit edits the rejected verification (same sid, with the reason for the edit, no address needed and none of the approved profile’s fields sent) instead of opening a second one; the number reads pending again',len(fdb.tfv_calls)==1 and c.get('edit') is True and c.get('sid')=='HH0' and f.get('dba')=='Flagstick Golf' and f.get('edit_reason') and f.get('business_type') and f.get('optin_message') and f.get('help_message') and f.get('privacy_url') and not any(k in (c.get('sent') or {}) for k in ('street','city','contact_email')) and (c.get('sent') or {}).get('use_case') and hn['status']=='pending' and hn['verification'].get('edited') is True,(len(fdb.tfv_calls),c.get('edit'),c.get('sid'),hn['status']))
     r=await pp.evaluate("async()=>{ const {data}=await sb.functions.invoke('sms',{body:{action:'verify',tenant:null,form:{business_name:'Flagstick LLC',sample:'x'}}}); return (data||{}).error||''; }")
     bad+=check('while Twilio is reviewing it a second submission is refused','still reviewing' in r and len(fdb.tfv_calls)==1,r)
+    # ---- 10. the house number OPENED for a club: its staff write their own texts, answer replies, record a consent on file
+    hrow=next(x for x in fdb._rows('sms_numbers') if x.get('tenant') is None); hrow['status']='verified'
+    fdb.me='u-zach@flagstick.test'; fdb.admin=True
+    await pp.evaluate("()=>{ PS.cm.house=null; document.querySelector('[data-pv=comms]').click(); }"); await pp.wait_for_function("()=>PS.cm.house&&PS.cm.keys",timeout=8000); await pp.wait_for_timeout(300)
+    await pp.evaluate("()=>{ document.getElementById('cmOpen').click(); document.querySelector('[data-ho=pines]').checked=true; document.getElementById('dSave').click(); }"); await pp.wait_for_function("()=>PS.cm.house&&PS.cm.house.number&&(PS.cm.house.number.open_to||[]).length",timeout=8000); await pp.wait_for_timeout(300)
+    r=await pp.evaluate("()=>[...document.querySelectorAll('.kv')].map(k=>k.textContent.replace(/\\s+/g,' ').trim())")
+    bad+=check('the portal opens the house number for one club: The Pines is listed as writing its own texts, nobody else',hrow.get('open_to')==['pines'] and any(x.startswith('Clubs that write their own texts') and 'The Pines Golf Club' in x and 'Walnut' not in x for x in r),(hrow.get('open_to'),[x for x in r if 'write their own' in x]))
+    fdb.me='u-gm@pines.org'; fdb.admin=False
+    c10=await b.new_context(); await cloud(c10,fdb)
+    p10,e10=await open_page(c10,'?org=club&tenant=pines'); p10.on('dialog',lambda d:asyncio.ensure_future(d.accept()))
+    r=await p10.evaluate("async()=>{ const x=await smsFn({action:'house_open',club:'pines',open:false}); return x.error||''; }")
+    bad+=check('only Flagstick opens or closes it: the club’s own login is refused','administrators only' in r and hrow.get('open_to')==['pines'],r)
+    await p10.evaluate("()=>{ go('comms'); }"); await p10.wait_for_timeout(900)
+    r=await p10.evaluate("""()=>{ const kv=[...document.querySelectorAll('.kv')].map(k=>k.textContent.replace(/\\s+/g,' ').trim()); document.getElementById('cmSend').click(); const box=document.getElementById('smB');
+      return {kv, free:!!box&&box.offsetParent!==null, pick:!!document.getElementById('smHT'), onfile:!!document.getElementById('cmOnFile')}; }""")
+    bad+=check('the opened club’s page: every text starts “Flagstick Golf (Pines):”, Send a text has the box to write in (no notice picker), and Consent offers the record-on-file button',any('Flagstick Golf (Pines):' in x and 'administrator of Flagstick Golf' in x for x in r['kv']) and r['free'] and not r['pick'] and r['onfile'],r)
+    await p10.evaluate("()=>{ smB.value='Frost delay until 9.'; document.getElementById('dSave').click(); }"); await p10.wait_for_timeout(700)
+    typed=[m for m in fdb._rows('sms_messages') if m['dir']=='out' and m['body'].endswith('Frost delay until 9.')]
+    bad+=check('a typed text goes from Flagstick’s number as “Flagstick Golf (Pines):”, logged with the login, only to the one who said yes',len(typed)==1 and typed[0]['body']=='Flagstick Golf (Pines): Frost delay until 9.' and typed[0]['from_n']=='+18335550000' and typed[0]['to_n']=='+18065000009' and typed[0]['by']=='gm@pines.org' and not e10,(typed and typed[0]['body'],e10))
+    r=await p10.evaluate("async()=>{ const x=await smsFn({action:'send',to:[{phone:'+18065000009',person_id:'q2'}],template:'tee',vars:{date:'2026-12-13',time:'09:00'}}); return x.body||x.error; }")
+    bad+=check('one of Flagstick’s notices still goes out in Flagstick’s words',r=='Flagstick Golf: Reminder: your tee time at The Pines Golf Club is Sunday, Dec 13 at 9:00 AM.',r)
+    n_auto=len([m for m in fdb._rows('sms_messages') if m.get('template')=='noreply'])
+    tw=fdb.sms_inbound('+18065000009','+18335550000','On my way')
+    await p10.evaluate("async()=>{ await smsLoad(true); render(); }"); await p10.wait_for_timeout(300)
+    await p10.evaluate("()=>{ const t=[...document.querySelectorAll('[data-th]')].find(x=>/On my way/.test(x.textContent)); t.click(); }"); await p10.wait_for_timeout(300)
+    r=await p10.evaluate("()=>{ const box=document.getElementById('thReply'); const on=!!box&&!box.disabled; if(on){ box.value='See you then.'; document.getElementById('thSend').click(); } return on; }"); await p10.wait_for_timeout(700)
+    rep=[m for m in fdb._rows('sms_messages') if m['dir']=='out' and m['body'].endswith('See you then.')]
+    await p10.evaluate("()=>{ closeDrawer(); }")
+    bad+=check('a golfer’s reply gets no “notices only” note, and the club answers in the thread as “Flagstick Golf (Pines):”',tw=='' and len([m for m in fdb._rows('sms_messages') if m.get('template')=='noreply'])==n_auto and r and len(rep)==1 and rep[0]['body']=='Flagstick Golf (Pines): See you then.' and rep[0]['from_n']=='+18335550000',(tw,r,rep and rep[0]['body']))
+    await p10.evaluate("(pid)=>{ editMember(personById(pid)); }",'q1'); await p10.wait_for_timeout(300)
+    r=await p10.evaluate("()=>{ const c=document.getElementById('mfSms'), t=document.getElementById('mfSmsBox').textContent; const o={on:!c.disabled&&!c.checked, says:/membership form/.test(t)&&/Flagstick Golf/.test(t)}; closeDrawer(); return o; }")
+    bad+=check('the directory editor’s Texts OK can be ticked again at the opened club, and says what it is for',r['on'] and r['says'],r)
+    await p10.evaluate("()=>{ go('comms'); }"); await p10.wait_for_timeout(500)
+    r=await p10.evaluate("""async()=>{ document.getElementById('cmOnFile').click(); const names=[...document.querySelectorAll('#ofL label')].map(x=>x.textContent.replace(/\\s+/g,' ').trim()); document.getElementById('dSave').click(); await new Promise(z=>setTimeout(z,300)); return {names, toast:document.getElementById('toast').textContent, text:document.getElementById('dBody').textContent}; }""")
+    none=not [c for c in fdb._rows('sms_consent') if c['tenant']=='pines' and c['phone']=='+18065000005']
+    bad+=check('Consent on file lists the members with a mobile and no record (Flo, not Ed), shows the confirmation they will get, and will not save without where it is on file',len(r['names'])==1 and 'Flo Fox' in r['names'][0] and 'where the consent is on file' in r['toast'] and "You're signed up for Flagstick Golf texts" in r['text'] and none,(r['names'],r['toast']))
+    await p10.evaluate("()=>{ ofNote.value='Pines membership sign-up form, 2019'; document.getElementById('dSave').click(); }"); await p10.wait_for_timeout(900)
+    cf=[c for c in fdb._rows('sms_consent') if c['tenant']=='pines' and c['phone']=='+18065000005']; oi=[m for m in fdb._rows('sms_messages') if m.get('template')=='optin' and m['to_n']=='+18065000005' and m.get('tenant')=='pines']
+    r=await p10.evaluate("()=>({toast:document.getElementById('toast').textContent, btn:!!document.getElementById('cmOnFile')})")
+    bad+=check('recording it: Flo is in with source “on file”, the form named, the login that recorded it, and she is texted the confirmation; nobody is left to record',len(cf)==1 and cf[0]['status']=='in' and cf[0]['source']=='on_file' and cf[0]['note']=='Pines membership sign-up form, 2019' and cf[0]['by']=='gm@pines.org' and len(oi)==1 and oi[0]['body'].startswith("Flagstick Golf: You're signed up") and 'recorded for 1' in r['toast'] and not r['btn'] and not e10,(cf,len(oi),r,e10))
+    fdb.sms_inbound('+18065000005','+18335550000','STOP')
+    r=await p10.evaluate("""async()=>{ const a=await smsFn({action:'consent',ok:true,phone:'+18065000005',person_id:'q1',source:'staff'}); const b=await smsFn({action:'consent_bulk',note:'Pines membership form',people:[{person_id:'q1',phone:'+18065000005'},{person_id:'q2',phone:'+18065000009'}]}); return {a:a.error||'',b}; }""")
+    cf=[c for c in fdb._rows('sms_consent') if c['tenant']=='pines' and c['phone']=='+18065000005']
+    bad+=check('STOP wins: after Flo texts STOP neither the Texts OK tick nor a second record-on-file brings her back',cf and cf[0]['status']=='out' and 'START' in r['a'] and r['b'].get('added')==0 and r['b'].get('optedOut')==1 and r['b'].get('already')==1,(cf and cf[0]['status'],r))
+    fdb.me='u-zach@flagstick.test'; fdb.admin=True
+    await pp.evaluate("async()=>{ await fnCall('sms',{action:'house_open',club:'pines',open:false}); }")
+    fdb.me='u-gm@pines.org'; fdb.admin=False
+    r=await p10.evaluate("async()=>{ const x=await smsFn({action:'send',to:[{phone:'+18065000009',person_id:'q2'}],body:'One more.'}); return x.error||''; }")
+    bad+=check('closed again by Flagstick: a typed text is refused, the notices remain',hrow.get('open_to')==[] and 'notices only' in r,(hrow.get('open_to'),r))
     await b.close()
   print('ALL OK' if not bad else '%d FAILED'%bad); sys.exit(1 if bad else 0)
 asyncio.run(main())

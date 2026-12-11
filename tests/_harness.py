@@ -997,6 +997,13 @@ class FakeDB:
         if act=='house':
             if not self.admin: return er('Flagstick administrators only')
             return ok({'ok':True,'configured':bool(self._twilio_creds(None)),'number':next((x for x in N if x.get('tenant') is None),None)})
+        if act=='house_open':
+            if not self.admin: return er('Flagstick administrators only')
+            h=next((x for x in N if x.get('tenant') is None),None)
+            if not h: return er('No house number yet')
+            cl=b.get('club')
+            if not any(t['slug']==cl for t in self._rows('tenants')): return er('No such club')
+            cur=[x for x in (h.get('open_to') or []) if x!=cl]; h['open_to']=cur+([cl] if b.get('open') else []); return ok({'ok':True,'open_to':h['open_to']})
         if act=='test':
             if not (self.admin or (tn and staff)): return er('Not allowed')
             to=self._e164(b.get('to'))
@@ -1036,12 +1043,13 @@ class FakeDB:
             if not can_org(org): return er('Your login may not text for this organization')
             n=self._number_for(tn)
             if not n: return er('No verified number yet — the house number or the club\'s own must be verified first')
-            house=not n.get('tenant'); text=(b.get('body') or '').strip()
-            if house:
+            house=not n.get('tenant'); text=(b.get('body') or '').strip(); opened=house and tn in (n.get('open_to') or [])
+            notice=house and (b.get('vars') is not None or not opened)   # a notice with its blanks, or — where the number is opened for the club — what was typed
+            if notice:
                 text,why=self._house_body(tn,org,b.get('template') or '',b.get('vars'))
                 if why: return er(why)
             if not text: return er('Nothing to send')
-            prefix=(self.HOUSE_BRAND if house else self._org_name(tn,org))+': '; sent=skipped=0; res=[]
+            prefix=((self.HOUSE_BRAND+': ' if notice else self.HOUSE_BRAND+' ('+self._org_name(tn,org)+'): ') if house else self._org_name(tn,org)+': '); sent=skipped=0; res=[]
             for r in (b.get('to') or [])[:500]:
                 ph=self._e164(r.get('phone'))
                 if not ph: continue
@@ -1062,7 +1070,9 @@ class FakeDB:
             text=(b.get('body') or '').strip(); prefix=self._org_name(t,m.get('org') or 'club')+': '
             frm,to=(m['to_n'],m['from_n']) if m['dir']=='in' else (m['from_n'],m['to_n'])
             fn=next((x for x in N if x['number']==frm),None)
-            if not fn or not fn.get('tenant'): return er('Replies cannot be typed on Flagstick’s number — it sends Flagstick’s own notices only. Call or e-mail the member, or text from the club’s own number.')
+            if not fn or not fn.get('tenant'):
+                if not (fn and t in (fn.get('open_to') or [])): return er('Replies cannot be typed on Flagstick’s number — it sends Flagstick’s own notices only. Call or e-mail the member, or text from the club’s own number.')
+                prefix=self.HOUSE_BRAND+' ('+self._org_name(t,m.get('org') or 'club')+'): ' 
             row={'id':str(uuid.uuid4()),'tenant':t,'org':m.get('org') or 'club','person_id':m.get('person_id'),'dir':'out','from_n':frm,'to_n':to,'body':prefix+text,'status':'sent','provider_sid':'SM%d'%len(MS),'reply_to':m['id'],'by':em,'read_at':None,'raw':None,'created_at':now}
             MS.append(row); m['read_at']=now; return ok({'ok':True,'message':row})
         if act=='mark_read':
@@ -1092,14 +1102,32 @@ class FakeDB:
             if not tn or not can_org(org): return er('Not allowed')
             ph=self._e164(b.get('phone'))
             if not ph: return er('A ten-digit mobile number is needed')
-            was=next((x['status'] for x in C if x['tenant']==tn and x['phone']==ph),None)
-            if b.get('ok') and was!='in' and not any(x.get('tenant')==tn and x['status']=='verified' for x in N):   # Flagstick's number: the golfer opts in on Flagstick's forms, the office only turns texts off
+            was=next((x['status'] for x in C if x['tenant']==tn and x['phone']==ph),None); was_src=next((x.get('source') for x in C if x['tenant']==tn and x['phone']==ph),None)
+            if b.get('ok') and was=='out' and was_src=='keyword': return er('They opted out by text — only START from their own phone turns texts back on')
+            if b.get('ok') and was!='in' and not any(x.get('tenant')==tn and x['status']=='verified' for x in N) and not self._house_open(tn):   # Flagstick's number: the golfer opts in on Flagstick's forms, the office only turns texts off
                 form=b.get('source')=='registration' and any(e.get('tenant')==tn and (e.get('data') or {}).get('sms') is True and self._e164((e.get('data') or {}).get('phone'))==ph for e in self._rows('member_reg_entries'))
                 if not form: return er('On Flagstick’s number a golfer signs up for texts themselves — in the member portal, on the registration page, or by texting START. The office can turn them off here.')
-            C[:]=[x for x in C if not(x['tenant']==tn and x['phone']==ph)]; row={'id':str(uuid.uuid4()),'tenant':tn,'phone':ph,'person_id':b.get('person_id'),'status':'in' if b.get('ok') else 'out','source':b.get('source') or 'staff','org':org,'at':now}; C.append(row)
+            C[:]=[x for x in C if not(x['tenant']==tn and x['phone']==ph)]; row={'id':str(uuid.uuid4()),'tenant':tn,'phone':ph,'person_id':b.get('person_id'),'status':'in' if b.get('ok') else 'out','source':b.get('source') or 'staff','org':org,'at':now,'note':b.get('note'),'by':em}; C.append(row)
             if row['status']=='in' and was!='in': self._optin_confirm(tn,ph,row['person_id'],row['source'])
             return ok({'ok':True,'phone':ph,'status':row['status']})
+        if act=='consent_bulk':   # consent on file, for many at once: never over an opt-out, never twice, each with its source and the confirmation text
+            if not tn or not can_org(org): return er('Not allowed')
+            note=(b.get('note') or '').strip()
+            if len(note)<4: return er('Say where the consent is on file — the form and when')
+            if not any(x.get('tenant')==tn and x['status']=='verified' for x in N) and not self._house_open(tn): return er('On Flagstick’s number a golfer signs up for texts themselves — in the member portal, on the registration page, or by texting START. The office can turn them off here.')
+            added=already=opted=bad=0; seen=set(); done=[]
+            for p in (b.get('people') or [])[:60]:
+                ph=self._e164(p.get('phone'))
+                if not ph: bad+=1; continue
+                if ph in seen: continue
+                seen.add(ph); was=next((x['status'] for x in C if x['tenant']==tn and x['phone']==ph),None)
+                if was=='in': already+=1; continue
+                if was=='out': opted+=1; continue
+                C.append({'id':str(uuid.uuid4()),'tenant':tn,'phone':ph,'person_id':p.get('person_id'),'status':'in','source':'on_file','org':org,'at':now,'note':note,'by':em}); self._optin_confirm(tn,ph,p.get('person_id'),'on_file'); added+=1; done.append(ph)
+            return ok({'ok':True,'added':added,'already':already,'optedOut':opted,'bad':bad,'phones':done})
         return er('Unknown action')
+    def _house_open(self,tn):   # the house number opened for a club (sms_numbers.open_to on the house row)
+        h=next((x for x in self._rows('sms_numbers') if x.get('tenant') is None),None); return bool(h and tn in (h.get('open_to') or []))
     def _optin_confirm(self,tn,ph,pid,source):   # the confirmation text the moment a phone opts in (sms function confirmOptIn)
         N=self._rows('sms_numbers'); n=next((x for x in N if x.get('tenant')==tn and x['status']=='verified'),None) or next((x for x in N if x.get('tenant') is None and x['status']=='verified'),None)
         if not n: return
@@ -1140,7 +1168,7 @@ class FakeDB:
                 elif len(byT)>1: extra['candidates']=[{'tenant':h['tenant'],'person_id':h['person_id'],'club':h['club']} for h in byT.values()]
         MS.append({'id':str(uuid.uuid4()),'tenant':tenant,'org':org,'person_id':person,'dir':'in','from_n':frm,'to_n':to,'body':body,'status':'received','reply_to':reply_to,'read_at':None,'raw':extra,'created_at':now})
         if extra.get('candidates'): return 'Flagstick Golf: which club is this for? '+', '.join('Reply %d for %s'%(i+1,c['club']) for i,c in enumerate(extra['candidates']))+'.'
-        if house and tenant and not any(m.get('template')=='noreply' and m['to_n']==frm and m['from_n']==to for m in MS):   # the house number takes no typed reply: the member is told once a day
+        if house and tenant and not self._house_open(tenant) and not any(m.get('template')=='noreply' and m['to_n']==frm and m['from_n']==to for m in MS):   # the house number takes no typed reply: the member is told once a day
             note='Flagstick Golf: Thanks — your message was passed to your club. This number sends notices only; contact the club for a reply. Reply STOP to opt out.'
             MS.append({'id':str(uuid.uuid4()),'tenant':tenant,'org':org,'person_id':person,'dir':'out','from_n':to,'to_n':frm,'body':note,'status':'sent','template':'noreply','by':'auto','read_at':None,'raw':None,'created_at':now}); return note
         return ''

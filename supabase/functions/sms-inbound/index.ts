@@ -30,6 +30,8 @@ Deno.serve(async (req) => {
     const selfUrl = url + "/functions/v1/sms-inbound";
     // the auth token of the account that holds the number (integrations-setup.sql: the club's own, Flagstick's house account), else the secret
     const { data: numRows } = await admin.from("sms_numbers").select("*").eq("number", String(p.To || "")).limit(1); const num = numRows?.[0] || null;
+    // the clubs the house number is opened for (their staff write and answer on it): no "notices only" note for those
+    const openTo: string[] = num && !num.tenant && Array.isArray(num.open_to) ? num.open_to : [];
     const tokens: string[] = [];
     const integTok = async (scope: string) => { const { data } = await admin.from("integrations").select("data").eq("scope", scope).eq("org", "club").eq("provider", "twilio").maybeSingle(); const d = data?.data; if (d?.auth_token && (!num?.account_sid || d.account_sid === num.account_sid)) tokens.push(String(d.auth_token)); };
     if (num?.tenant) await integTok(num.tenant);
@@ -63,7 +65,7 @@ Deno.serve(async (req) => {
       const { data: pend } = await admin.from("sms_messages").select("*").is("tenant", null).eq("from_n", from).eq("dir", "in").gte("created_at", since).order("created_at", { ascending: false }).limit(1);
       const m = pend?.[0]; const cands = m?.raw?.candidates || [];
       if (m && cands.length) { const c = cands[Number(body) - 1]; if (c) { await admin.from("sms_messages").update({ tenant: c.tenant, org: "club", person_id: c.person_id || null, raw: { ...(m.raw || {}), routed: "prompt" } }).eq("id", m.id);
-          await admin.from("sms_messages").insert({ tenant: c.tenant, org: "club", person_id: c.person_id || null, dir: "in", from_n: from, to_n: to, body, status: "received", provider_sid: p.MessageSid || null, read_at: now, raw: { ...raw, prompt_answer: true }, created_at: now }); return twiml("Flagstick Golf: Thanks — your message was passed to " + c.club + ". This number sends notices only; contact the club for a reply."); } }
+          await admin.from("sms_messages").insert({ tenant: c.tenant, org: "club", person_id: c.person_id || null, dir: "in", from_n: from, to_n: to, body, status: "received", provider_sid: p.MessageSid || null, read_at: now, raw: { ...raw, prompt_answer: true }, created_at: now }); return twiml("Flagstick Golf: Thanks — your message was passed to " + c.club + (openTo.includes(c.tenant) ? "." : ". This number sends notices only; contact the club for a reply.")); } }
     }
 
     // routing
@@ -83,7 +85,8 @@ Deno.serve(async (req) => {
     await admin.from("sms_messages").insert({ tenant, org, person_id: person, dir: "in", from_n: from, to_n: to, body, media, status: "received", provider_sid: p.MessageSid || null, reply_to, raw: { ...raw, ...extra }, created_at: now });
     if (extra.candidates) return twiml("Flagstick Golf: which club is this for? " + extra.candidates.map((c: any, i: number) => "Reply " + (i + 1) + " for " + c.club).join(", ") + ".");
     // the house number sends Flagstick's own notices and takes no typed reply from a club: say so, once a day per phone
-    if (house && tenant) {
+    // … unless the number is opened for that club (sms_numbers.open_to): its staff answer in the thread
+    if (house && tenant && !openTo.includes(tenant)) {
       const day = new Date(Date.now() - DAY_MS).toISOString();
       const { data: told } = await admin.from("sms_messages").select("id").eq("to_n", from).eq("from_n", to).eq("template", "noreply").gte("created_at", day).limit(1);
       if (!(told && told[0])) { const note = "Flagstick Golf: Thanks — your message was passed to your club. This number sends notices only; contact the club for a reply. Reply STOP to opt out.";
