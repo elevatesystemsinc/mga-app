@@ -709,7 +709,7 @@ function tBudget(el,t){
       ${days}${wide}
       <div class="tr num bl tot"><span>Total expenses</span><span></span><span class="r">${fmt(c.expenses)}</span><span class="r">${money(c.expensesA)}</span><span class="r">${varTxt(c.expenses,c.expensesA,false)}</span><span></span></div>
       <div class="tr num bl tot net"><span>Net</span><span class="muted" style="font-weight:400;font-size:12.5px">${np?'what the event leaves for the cause':'revenue less expenses'}</span><b class="r ${netCls(c.net)}">${fmtS(c.net)}</b><b class="r ${netCls(c.netA)}">${n0(c.netA)||n0(c.revenueA)||n0(c.expensesA)?fmtS(c.netA):'<span class="muted">—</span>'}</b><span class="r">${n0(c.revenueA)||n0(c.expensesA)?`<b class="${netCls(c.netA-c.net)}">${fmtS(c.netA-c.net)}</b>`:'<span class="muted">—</span>'}</span><span></span></div>
-      </div></div></div>`;
+      </div></div></div>${typeof budgetLogCard==='function'?budgetLogCard({scope:'tournament',id:t.id}):''}`;
   el.querySelectorAll('[data-b]').forEach(r=>r.onclick=()=>budgetEdit(t,r.dataset.b));
   el.querySelectorAll('[data-badd]').forEach(b=>b.onclick=ev=>{ ev.stopPropagation(); const k=b.dataset.badd;
     if(k==='inc') editLine(t,'income',null); else if(k==='wide') chooseWide(t); else { const di=+k.slice(3); editItem(t,di,null); } });
@@ -1202,6 +1202,7 @@ function vBudget(m){
     ${s.lines.map(l=>r(esc(l.desc),esc(l.type),l.type==='Income'?fmt(l.budget):'',l.type==='Income'?'':fmt(l.budget),'',fmt(actualOf(ledgerIndex(y),'',l.type==='Income'?'mgaInc':'mgaExp',l.id,l.actual)),'click',`data-sl="${l.id}"`)).join('')}
   </div></div></div>`;
   if(typeof fundBudgetCard==='function'&&typeof fundOn==='function'&&fundOn()) m.insertAdjacentHTML('beforeend',fundBudgetCard(y));
+  if(typeof budgetLogCard==='function') m.insertAdjacentHTML('beforeend',budgetLogCard({scope:'year',year:String(y)}));   /* who changed what in the year's budget */
   wireCommon(m); m.querySelectorAll('[data-fe]').forEach(r=>r.onclick=()=>go('fundev',{fid:r.dataset.fe,ftab:'budget'}));
   const sd=$('sbDues'); if(sd) sd.onclick=editDues; $('sbAdd').onclick=()=>editSeasonLine(null); $('sbPdf').onclick=()=>budgetPDF(y); $('sbCsv').onclick=()=>budgetCSV(y);
   m.querySelectorAll('[data-sl]').forEach(x=>x.onclick=()=>editSeasonLine(s.lines.find(l=>l.id===x.dataset.sl)));

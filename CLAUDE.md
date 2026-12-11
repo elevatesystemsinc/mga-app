@@ -174,6 +174,7 @@ python3 tests/test_teams.py    # the event builder: Field → Flights → Teams 
 python3 tests/test_scoringoff.py # live scoring off: a round starts off, every link (a group's own, the plain one, the leaderboard screen, GameCast) reads the one sentence, the server refuses a join and a score, the hub's switch on the Rounds tab / event page / dashboard, waiting phones open when it is turned on, off mid-round holds a phone's score, a closed round put back to off
 python3 tests/test_cartsigns.py # cart signs: the Cart sign column of the Groups list, nothing ticked, two groups → four half-letter signs on two pages (two players a cart, lowest index first, the hole, the tee, no index), tick all / clear, the download
 python3 tests/test_skins.py    # other competitions on a round: Event details → Add a competition (skins only on a scramble nine; net, a set pot), the published copy without the pot, a net stroke / a tied hole / a team only leading, the pot to the cent on the hub's card and by team, the phone's chip with no money, gross, hidden, removed; a best-ball round with a stroke play and a best ball beside it
+python3 tests/test_budgetlog.py # the budget change log against the fake: two logins on two devices, a line added / changed / removed, an actual, the entry fee, a pledge, an organization line, the dues — each a row under the login that made it, once; browsing and non-budget edits log nothing; one edit still one write; the card on the Budget tab and the Budget page, the CSV, an admin link, the pure diff (an event, a fold, a 200-change save)
 python3 tests/test_teebox.py   # tee boxes played on the scoring page against the fake: the switch in Tournament details, no score before the tee box, a box used up struck out and refused by the server (a stale phone, another group's ID), the back nine fresh, a pick changed, the Tee box row on the phone's and the hub's scorecard, off, Reset setup → Scores
 git add -A && git commit && git push origin main  # Render deploys main to app.wcccmga.org
 ```
@@ -737,6 +738,7 @@ the app (`docs/tenancy.md`): `flagstickhub.com` and `www` point at wherever this
 | `crm-setup.sql` | `scoped_read` with `companies` — a board login's cut-down club document carries the company list (read-only). |
 | `fs_leads`, `fs_catalog`, `fs_estimates`, `fs_contracts`, `fs_invoices`, `fs_payments`, `fs_settings`, `fs_counters` + RPC `fs_next_number(p_kind)` | Flagstick's own back office (`flagstick-office-setup.sql`): RLS `is_flagstick_admin()` on every one; `tenant` on a row = the client. |
 | `fs_bundles`, `fs_promos`, `fs_catalog` (+ code, segment, includes, packages, term_prices), `fs_estimates` (+ deal, token, pub, published_at, views, viewed_at, accept), `fs_contracts` (+ term_months, notice_days, promos, deal) + RPC `fs_proposal_get(p_token)`, `fs_proposal_accept(p_token, p_name, p_title, p_email, p_term)` | the price book and proposals (`flagstick-proposals-setup.sql`): RLS `is_flagstick_admin()` on the tables; the two functions are the client's page (anon), by the proposal's token. |
+| `budget_log` (tenant, org, at, by_email, by_name, year, scope, scope_id, scope_name, line, what, action, old_v, new_v, money, rev) + trigger `budget_log_stamp`, RPC `hub_key_budget_log(p_key, p_rows)`, `hub_key_budget_log_read(p_key)` | the budget change log (`budget-log-setup.sql`): one row per changed budget figure; RLS `can_org` to read and to add, **no update or delete** (rights revoked); the trigger stamps the login's e-mail and the time, whatever the browser sent. |
 | `hub_keys` (org_id, key_hash, label, revoked_at) + RPC `hub_key_org/read/write/people/golf_event/golf_delete/score/share` | admin links (`admin-links-setup.sql`): security-definer functions that act for exactly one organization. |
 | `mm_tournament` | the retired Member-Member app's row (`supabase-setup.sql`). Archive only — no hub code reads or writes it. |
 | `service-role-grants.sql` | the service role's select / insert / update / delete on every public table (and on tables created later). The Edge Functions run as the service role; on Nov 19, 2026 it had lost those rights on every table, so `admin-users` could not read `flagstick_admins` and the portal said "Your login may not manage these logins" (and Open hub's one-click sign-in failed the same way). Run it again if a function starts answering 403 / empty reads. |
@@ -1759,6 +1761,31 @@ The hub's Tickets page shows station checks (table, server) alongside its own, a
   manager) rewrites `server` / `server_id`. **Shift** — `shiftStats(tickets)` (poscore): net sales, service, tax, tips, by
   payment type, per server, voids, items; the hub's Tickets page shows it per outlet with a branded PDF (`shiftPDF`); a
   manager at the station reads today's through `pos_shift` (More → Shift numbers).
+
+### The budget change log (`budgetlog.js`, `budget-log-setup.sql`, `tests/test_budgetlog.py`)
+The owner, Dec 11, 2026: "a logging feature for budget changes. We need to see the changes and who made them somehow." **No editor knows about it.**
+`pushCloud` (core.js) calls `budgetLogSaved(D, was, next)` the moment a save LANDS — `was` = the server's copy before it, `next` = the copy just written —
+and `budgetDiff(A, B)` (pure) turns every budget figure that differs into a row of the table `budget_log`: so a drawer, an import, an undo and anything built
+later are all caught, and a change merged in from another device is never put on this login (the comparison is against the server's copy, which already
+holds theirs). **What counts**: a tournament's income lines, expense lines, per-player items and meals & events (added, removed, name, group, budget,
+per-player amount, quantity, unit cost, a menu's total, the typed actual), its entry fee, skins fee, planned players and budget basis, the three typed
+actuals (`t.actuals`), its sponsors (added, removed, level, **pledged**); the organization's own lines and the dues (`s.lines`, `s.dues`); a fundraising event's
+goal, stream plans and expense lines; a tournament or an event added or removed (one row, no figures). **Not logged**: Treasury ledger entries and payments
+received (records of their own), notes, anything that is not a budget figure. Comparisons are tolerant (`blNum` to the cent, `blTxt` trimmed; blank = 0 = missing),
+a season's dues only when the old copy already carried them (a season saved without dues gets `newSeason`'s defaults on load — the test caught that as a phantom
+row), an event still carrying the old `budget.expenses` list is skipped (it folds on load); a save with more than `BL_MAX` (60) changes writes 59 and one line
+"n more changes in the same save". **Who**: `blWho()` = the login's e-mail (`ACCESS.email`) and the directory person of that e-mail, else the grant's name;
+the row's `by_email` and `at` are then overwritten by the database trigger, so they are the login's and the server's whatever the browser sent. **Two people on
+one login read as that login** (the owner's own login used by the pro shows as the owner). An admin link writes and reads through `hub_key_budget_log` /
+`hub_key_budget_log_read`: signed "Admin link · <label>", no e-mail. Nothing is written in local mode, and the first save of a brand-new row is not compared.
+**On the page** (`budgetLogCard(o)` → a card `[data-blog]`, `blInner`; never there in local mode): a tournament's Budget tab (`{scope:'tournament', id}`, the newest
+eight, *Show all n*), a fundraising event's Budget tab (`{scope:'event', id, tid}` — the linked tournament's rows too), the Budget page (`{scope:'year', year}`: the
+year's rows with a Program column, the newest fifteen) — When · Who (the e-mail in the hover title) · Change in words ("**Prizes** · Budget $500 → **$750** (+$250)",
+"Added **Sponsor · Acme Bank** · Pledged $2,500", "Removed … · Budget was $750"), and **CSV** (`budgetLogCSV`). `BLOG` holds the organization's last 500 rows
+(`blLoad`, PENDING while in flight, a `CACHE_RESETS` entry); the cards repaint in place (`blRepaint`, never a render: a drawer may be open) when this device's
+own rows are written, 2.5 s after another device's save is merged in (`budgetLogStale` from `mergeIn`), and when a card is painted more than 45 s after the last
+read. The log costs no write to `mga_hub` (test_sync's counts are unchanged). Not built: a log of who changed what OUTSIDE the budget (the field, the ledger,
+members), a filter by person or line, undo from the log, a notification when a budget changes, rows older than the last 500 on screen (they are in the table).
 
 ### Other
 Checklist (95-task 2026 template, assignees from members/board, notes, print). Golf (courses, WHS, flights,

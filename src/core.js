@@ -577,7 +577,8 @@ async function pushCloud(D){
         const {data:rows,error}=await q.select('id');
         if(error){ setSyncD(D,'offline',error); return; }
         landed=!!(rows&&rows.length); }
-      if(landed){ D.base=next; D.db._rev=next._rev; store.save(D.id,D.db);
+      if(landed){ const was=D.base; D.base=next; D.db._rev=next._rev; store.save(D.id,D.db);
+        if(typeof budgetLogSaved==='function') budgetLogSaved(D,was,next);   /* the budget change log (budgetlog.js): what this save changed, and who saved it */
         if(bare(D.db)!==bare(next)){ D.pushAgain=true; setSyncD(D,'saving'); } else setSyncD(D,'synced'); return; }
       // someone saved since we last looked (or the row doesn't exist yet): merge theirs into ours and try again
       const remote=await fetchRow(D.id);
@@ -597,7 +598,7 @@ function mergeIn(D,remote,opt){
   D.base=JSON.parse(JSON.stringify(remote));
   syncTo(D.db,merged); D.db._rev=remote._rev; store.save(D.id,D.db);          // same objects, new values
   const changed=stable(D.db)!==before;
-  if(changed){ lastRemoteAt=Date.now(); if(!(opt&&opt.noRender)) render(); if(!(opt&&opt.quiet)) noteRemote(); }
+  if(changed){ lastRemoteAt=Date.now(); if(typeof budgetLogStale==='function') budgetLogStale(); if(!(opt&&opt.noRender)) render(); if(!(opt&&opt.quiet)) noteRemote(); }
   return changed;
 }
 function noteRemote(){ showSync(); }

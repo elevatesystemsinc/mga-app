@@ -710,6 +710,15 @@ class FakeDB:
             if old: old.update(row)
             else: rows.append(row)
             return json.dumps({'data':True,'error':None})
+        if fn=='hub_key_budget_log':   # budget-log-setup.sql: the rows signed with the link's label, never with what the browser sent
+            if org is None: return err('invalid key')
+            hk=hashlib.sha256(a.get('p_key','').encode()).hexdigest(); lab=next((r.get('label') or '' for r in self._rows('hub_keys') if r['key_hash']==hk),'')
+            for r in (a.get('p_rows') or [])[:100]:
+                row=dict(r); row.update({'id':str(uuid.uuid4()),'tenant':tn,'org':org,'at':datetime.datetime.utcnow().isoformat()+'Z','by_email':None,'by_name':'Admin link'+(' · '+lab if lab else '')}); self._rows('budget_log').append(row)
+            return json.dumps({'data':len((a.get('p_rows') or [])[:100]),'error':None})
+        if fn=='hub_key_budget_log_read':
+            if org is None: return json.dumps({'data':[],'error':None})
+            return json.dumps({'data':sorted([copy.deepcopy(r) for r in self._rows('budget_log') if r.get('org')==org and r.get('tenant','wccc')==tn],key=lambda r:r.get('at') or '',reverse=True)[:500],'error':None})
         if fn=='hub_key_survey_results':
             if org is None: return err('invalid key')
             return json.dumps({'data':[{'answers':copy.deepcopy(r['answers']),'day':r['day']} for r in self._rows('survey_responses') if r['sid']==a['p_sid'] and r['org']==org],'error':None})

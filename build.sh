@@ -8,7 +8,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 rm -rf public; mkdir public; cp -R src/static/. public/
 BUILD=${BUILD:-$(date -u +%Y%m%d%H%M%S)}; export BUILD
-MODULES="modcore core ui logins portal office propcore proposals treasury golfcore golf games calccore pdffonts calcutta checklist ckcore checkin surveys raffle payouts billcore poscore billing pay pos poslib bookings staff calendar settings comms notices fund crm rounds signup memreg site points tour"
+MODULES="modcore core ui logins portal office propcore proposals treasury golfcore golf games calccore pdffonts calcutta checklist ckcore checkin surveys raffle payouts billcore poscore billing pay pos poslib bookings staff calendar settings comms notices fund crm rounds signup memreg site points budgetlog tour"
 { cat src/head.html; printf '<script>\n'; for m in $MODULES; do cat "src/$m.js"; done
   sed "s/__BUILD__/$BUILD/" src/autoupdate.js; printf 'boot();\n</script>\n</body>\n</html>\n'; } > public/index.html
 python3 - <<'PY'
