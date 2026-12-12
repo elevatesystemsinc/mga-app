@@ -110,7 +110,12 @@ h1{font-family:var(--serif);font-weight:700;color:var(--navy);font-size:32px;mar
 .lb.m{grid-template-columns:40px minmax(0,1fr) 36px 92px} .big .lb.m{grid-template-columns:clamp(40px,4.5vw,64px) minmax(0,1fr) clamp(36px,5vw,70px) clamp(92px,13vw,190px)} .big .lb .muted{font-size:clamp(12px,1.2vw,16px)}
 .fmtpill{display:inline-block;padding:4px 12px;border-radius:999px;background:#F6ECCF;border:1px solid #E5CF8E;color:#6B4F12;font-weight:800;font-size:12.5px}
 .pop{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--gold);margin-left:6px;vertical-align:2px}
-.big .lb .tp{font-size:clamp(18px,2vw,26px)} .big main{max-width:1100px} .big h1{font-size:clamp(24px,3vw,38px)!important;margin:4px 2px 14px!important;line-height:1.1}
+.big .lb .tp{font-size:clamp(18px,2vw,26px)} .big main{max-width:1100px} .big h1{font-size:clamp(24px,3vw,38px)!important;margin:0!important;line-height:1.1}
+/* the wall screen scrolls by itself: the title and the column heads stay under the navy bar while the rows pass beneath them */
+.big main{padding-top:0;transition:opacity .35s} .big main.fade{opacity:0}
+.big h1{position:sticky;top:var(--bt1,68px);z-index:6;background:var(--paper);padding:16px 2px 12px}
+.big .card{overflow:visible!important} .big .lb.h{position:sticky;top:var(--bt2,130px);z-index:5;border-radius:11px 11px 0 0;box-shadow:0 1px 0 var(--line)}
+html.bigv{scrollbar-width:none} html.bigv::-webkit-scrollbar{display:none} html.bigv,html.bigv body{height:auto;min-height:100%}   /* a body of exactly one screen would carry the sticky bar away with it */
 /* desktop: the same board with room to breathe — a wider card, larger rows, the title above the competitions */
 .ttl{display:none}
 @media (min-width:900px){
@@ -190,7 +195,7 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const CFG=window.MM_CONFIG||{}; const sb=(CFG.url&&CFG.anonKey&&window.supabase)?window.supabase.createClient(CFG.url,CFG.anonKey,{auth:{persistSession:false}}):null;
 const qs=new URLSearchParams(location.search), SLUG=(qs.get('e')||'').trim(), BIG=qs.get('view')==='board', SHEET=qs.get('view')==='rules'||/(^|\/)rules\.html$/.test(location.pathname), SCORE_PATH=location.pathname.replace(/rules\.html$/,'score.html');   // rules.html is this same page under its own address, so a link posted in BAND previews as the rules & pairings
-if(BIG) document.body.classList.add('big');
+if(BIG){ document.body.classList.add('big'); document.documentElement.classList.add('bigv'); }
 let pub=null, wrap=null, scores={}, groupId=null, code='', tab=BIG?'board':'score', holeIdx=0, lbFlight=qs.get('flight')||'', lbSort=null, lbView=qs.get('players')?'players':'teams', lbComp=null;
 const KEY='mga_score_'+SLUG, QKEY='mga_scoreq_'+SLUG;
 let queue=[]; try{ queue=JSON.parse(localStorage.getItem(QKEY)||'[]'); }catch(_){}
@@ -289,7 +294,7 @@ async function boot(){
   setInterval(refresh,30000); setInterval(()=>{ if(tab==='finish'&&!BIG) refresh(); },10000);
   setInterval(()=>{ if(code&&!BIG&&(tab==='score'||tab==='side')&&Date.now()-sideAt>9000&&!typing()) loadSide(); },10000);
   try{ ME=localStorage.getItem(MEKEY)||''; }catch(_){}
-  if(BIG) setInterval(()=>{ const fl=(pub&&pub.flights)||[]; if(fl.length<2||qs.get('flight')) return; lbFlight=fl[(fl.indexOf(lbFlight)+1)%fl.length]; render(); },12000);   // the wall screen walks through the flights, 12 s each; ?flight=A pins one
+  if(BIG){ requestAnimationFrame(bigTick); ['wheel','touchstart','keydown','mousedown'].forEach(e=>addEventListener(e,()=>{ BSC.hold=performance.now()+15000; },{passive:true})); }   // the wall screen scrolls by itself and walks through the flights (bigTick); ?flight=A pins one
   document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') refresh(); });
   const saved=(()=>{ try{ return JSON.parse(localStorage.getItem(KEY)||'null'); }catch(_){ return null; } })();
   const qg=(qs.get('g')||'').trim();
@@ -370,7 +375,7 @@ function render(){
   setSync(); const tb=$('tabs'); tb.hidden=BIG||!groupId; $('tabFinish').hidden=!isGame();
   const ts=$('tabSide'); ts.hidden=!(groupId&&sideOK()); const lab=side?sideGame(side.game).name:'Side game'; ts.querySelector('span').textContent=lab; ts.setAttribute('aria-label',lab); ts.querySelector('svg').innerHTML=SIDE_ICONS[side&&SIDE_ICONS[side.game]?side.game:'wolf'];
   tb.querySelectorAll('button').forEach(b=>{ b.classList.toggle('on',b.dataset.t===tab); b.onclick=()=>{ tab=b.dataset.t; if(tab==='board'||tab==='finish') loadScores().then(render); render(); window.scrollTo(0,0); }; });
-  if(BIG||tab==='board'&&groupId) return renderBoard();
+  if(BIG||tab==='board'&&groupId){ renderBoard(); if(BIG) bigAfter(); return; }
   if(!groupId) return renderJoin();
   if(tab==='card') return renderCard();
   if(tab==='finish'&&isGame()) return renderFinish();
@@ -879,6 +884,23 @@ function renderSkinsBoard(comp,fromJoin){
   const bj=$('backJoin'); if(bj) bj.onclick=()=>renderJoin();
   document.querySelectorAll('[data-comp]').forEach(b=>b.onclick=()=>{ lbComp=b.dataset.comp; renderBoard(fromJoin); }); chipIntoView();
   if(!BIG) document.querySelectorAll('[data-card]').forEach(r=>r.onclick=()=>{ const [gid,pid]=r.dataset.card.split('|'); showCardFor(gid,pid); });
+}
+/* ---------- the wall screen scrolls (the owner, Dec 12, 2026: "The scoreboard should be a scrolling scoreboard"): a board longer than the screen rests at the top,
+   crawls down at a reading pace, rests at the foot, fades and starts again — with several flights the next flight takes the screen at each restart (a flight that fits
+   gets 12 s). &speed=<pixels a second> sets the pace (36), &scroll=0 turns it off; a touch, the wheel or a key hands the page to the person for 15 s. ---------- */
+const BSC={y:0,phase:'top',since:0,last:0,hold:0,held:false,speed:+qs.get('speed')>0?Math.max(8,Math.min(400,+qs.get('speed'))):0   /* px a second; 0 = a twentieth of the screen's height a second, so a pass takes as long on any screen */,off:qs.get('scroll')==='0',rest:4};
+function bigAfter(){ const top=document.querySelector('header.top'), h=document.querySelector('#main h1'), a=top?top.offsetHeight:0; document.body.style.setProperty('--bt1',a+'px'); document.body.style.setProperty('--bt2',(a+(h?h.offsetHeight:0))+'px');
+  if(!BSC.off&&!BSC.held&&(BSC.phase==='down'||BSC.phase==='foot')) window.scrollTo(0,BSC.y); }   /* a repaint (new scores every 30 s) keeps the place */
+function bigNext(){ const fl=(pub&&pub.flights)||[]; if(fl.length>1&&!qs.get('flight')) lbFlight=fl[(fl.indexOf(lbFlight)+1)%fl.length]; }
+function bigTick(ts){ requestAnimationFrame(bigTick); const dt=Math.min(.1,(ts-(BSC.last||ts))/1000); BSC.last=ts;
+  if(!pub||BSC.off||scoringOff(pub)||document.querySelector('.ov')) return;
+  const max=Math.max(0,document.documentElement.scrollHeight-window.innerHeight), long=max>4;
+  if(ts<BSC.hold){ BSC.held=true; return; } if(BSC.held){ BSC.held=false; BSC.y=window.scrollY; BSC.phase=long?'down':'top'; BSC.since=0; }
+  BSC.since+=dt;
+  if(BSC.phase==='top'){ if(BSC.since<(long?BSC.rest:12)) return; BSC.since=0; if(!long){ const f=lbFlight; bigNext(); if(lbFlight!==f) render(); return; } BSC.phase='down'; BSC.y=window.scrollY; }
+  if(BSC.phase==='down'){ if(!long){ BSC.phase='top'; BSC.since=0; return; } BSC.y=Math.min(max,BSC.y+(BSC.speed||Math.max(24,window.innerHeight*.05))*dt); window.scrollTo(0,BSC.y); if(BSC.y>=max-.5){ BSC.phase='foot'; BSC.since=0; } return; }
+  if(BSC.phase==='foot'){ if(BSC.since<BSC.rest) return; BSC.phase='fade'; BSC.since=0; $('main').classList.add('fade'); return; }
+  if(BSC.phase==='fade'){ if(BSC.since<.4) return; BSC.y=0; bigNext(); render(); window.scrollTo(0,0); $('main').classList.remove('fade'); BSC.phase='top'; BSC.since=0; }
 }
 function renderBoard(fromJoin){
   const cs=liveComps(); if(lbComp==null||(lbComp&&!cs.some(c=>c.id===lbComp))) lbComp=gameBoards()?cs[0].id:'';

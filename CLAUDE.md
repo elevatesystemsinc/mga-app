@@ -177,6 +177,7 @@ python3 tests/test_skins.py    # other competitions on a round: Event details �
 python3 tests/test_eventcomms.py # a tournament's Communications tab against the fake: the templates written for the tournament, its own audiences (the field with a guest, entry fee not paid, said yes, not signed up, sponsors), a notice filed under the tournament and named in the main hub, another tournament's tab empty, a saved template, a blank in [brackets], Send again, the cursor kept through a background render, a phone
 python3 tests/test_budgetlog.py # the budget change log against the fake: two logins on two devices, a line added / changed / removed, an actual, the entry fee, a pledge, an organization line, the dues — each a row under the login that made it, once; browsing and non-budget edits log nothing; one edit still one write; the card on the Budget tab and the Budget page, the CSV, an admin link, the pure diff (an event, a fold, a 200-change save)
 python3 tests/test_teebox.py   # tee boxes played on the scoring page against the fake: the switch in Tournament details, no score before the tee box, a box used up struck out and refused by the server (a stale phone, another group's ID), the back nine fresh, a pick changed, the Tee box row on the phone's and the hub's scorecard, off, Reset setup → Scores
+python3 tests/test_boardscroll.py # the leaderboard screen scrolls by itself: rest, crawl with the title and column heads held, the foot, the fade, the top again; a repaint keeps the place; a hand on the page; a short board; scroll=0; two flights in turn; a phone's own board never moves
 git add -A && git commit && git push origin main  # Render deploys main to app.wcccmga.org
 ```
 Tests need `pip install playwright && playwright install chromium` and `cd tests && npm i xlsx@0.18.5`.
@@ -1005,6 +1006,17 @@ flight positions (lots matched by member id or name). **Results sheet (PDF)** = 
   drawer (`#fmOff`: the link will say so until it is on). The e-mail's **Open live scoring** button and the rules sheet's leaderboard QR are now printed whatever the state — they
   used to be left out of a draft event. The link, the group IDs and the QR codes never change with the switch. Not built: a time that turns it on by itself (the owner turns it on),
   the switch on a small group's game page (a game is on from the start; Close / Open scoring there as before).
+- **The leaderboard screen scrolls** (the owner, Dec 12, 2026, the day of the Fall Bash: "The scoreboard should be a scrolling scoreboard"). `score.html?e=<slug>&view=board` (`BIG` in
+  `score_src.html`; the rules sheet's QR and the hub's leaderboard-screen link) is a wall screen, and a field of four-man teams is three or four screens long. Now it scrolls by
+  itself: `BSC` + `bigTick` (one `requestAnimationFrame` loop) — a board longer than the screen **rests 4 s at the top, crawls down** (a twentieth of the screen's height a second,
+  36 px on a 720 screen; `&speed=<px a second>` sets it), **rests 4 s at the foot, fades and starts again from the top**; a board that fits never moves. The navy bar, the title
+  and the **column-head row stay pinned** while the rows pass under them (`.big h1` / `.big .lb.h` sticky at `--bt1` / `--bt2`, measured by `bigAfter()` after every render; `html.bigv`
+  drops the fixed one-screen body height that would carry the sticky bar away, and hides the scrollbar). The 30 s score refresh repaints in place and `bigAfter` puts the scroll
+  back where it was, so new scores never jump the screen. With several flights the screen shows one flight a pass and hands over to the next at each restart (`bigNext`; a flight
+  that fits gets 12 s — this replaces the old 12 s flight timer); `&flight=A` still pins one. A wheel, a touch, a key or a click hands the page to the person for 15 s, then it
+  carries on from where they left it. `&scroll=0` turns it off. Nothing scrolls while live scoring is off or a scorecard overlay is open, and a phone's own Leaderboard tab is
+  untouched (not `BIG`). `tests/test_boardscroll.py`. Not built: the same on GameCast's TV view (`gamecast.html?…&view=tv` still shows the top 14), a wall screen that cycles through a round's other
+  competitions (skins) by itself, a one-line row for a team so more teams fit a screen, a switch in the hub (it is the address that sets speed / off).
 - **The rules sheet and the pairings sheet as images** (the owner, Dec 10, 2026: "download images of the T-sheet and the rule sheet to be able to post to Band. Band doesn't allow
   PDF upload. I need the options for both… when I select download rule sheet, it should ask me if I want a PDF or an image"). Every **Rules sheet** / **Pairings sheet** button
   (Overview `#tRulesPdf`, Rounds tab `#rndRules`, the Groups step `#ggRules` / `#ggPair`) calls `sheetAsk(btn, t, opt)` (rounds.js): a two-line `popMenu` under the button —
