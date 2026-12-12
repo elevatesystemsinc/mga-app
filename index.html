@@ -1755,7 +1755,7 @@ const TT=[['overview','Overview'],['meals','Meals & events'],['field','Field'],[
 /* optional tabs per tournament (Overview, Field, Check-in and Rounds & results are always on) */
 const TOURNEY_FEATURES=[['meals','Meals & events'],['sponsors','Sponsors'],['budget','Budget'],['checklist','Checklist'],['calcutta','Calcutta'],['raffle','50/50 Drawing']];
 const tFeatures=t=>t.features||{};
-const tournamentTabs=t=>TT.filter(([k])=>(!(k in tFeatures(t))||tFeatures(t)[k])&&!(k==='raffle'&&isClub())&&!(k==='comms'&&(KEYMODE||typeof tComms!=='function')));
+const tournamentTabs=t=>TT.filter(([k])=>(!(k in tFeatures(t))||tFeatures(t)[k])&&!(k==='raffle'&&isClub())&&!(k==='comms'&&(KEYMODE||typeof tComms!=='function'))&&!(k==='skins'&&!(typeof tSkinsOn==='function'&&tSkinsOn(t))));   /* Skins payouts: only while a round carries a skins competition */
 const featuresHTML=(pre,cur)=>`<div class="fld"><span class="lbl">What this tournament uses</span><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px">${TOURNEY_FEATURES.filter(([k])=>!(k==='raffle'&&isClub())).map(([k,l])=>`<label class="check" style="font-weight:400"><input type="checkbox" id="${pre}${k}"${cur[k]?' checked':''}>${l}</label>`).join('')}</div><p class="hint">Registration (Field), Check-in and Rounds & results are always there. Turn on the Calcutta, sponsors, meals or the drawing only for the tournaments that have them.</p></div>`;
 const readFeatures=pre=>Object.fromEntries(TOURNEY_FEATURES.map(([k])=>[k,!!($(pre+k)&&$(pre+k).checked)]));
 function vTournament(m){
@@ -1774,7 +1774,7 @@ function vTournament(m){
   m.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{view.ttab=b.dataset.tab;render();});
   { const tb=m.querySelector('.tabs'), on=tb&&tb.querySelector('.tab.on'); if(on){ const a=on.getBoundingClientRect(), c=tb.getBoundingClientRect(); if(a.left<c.left||a.right>c.right) tb.scrollLeft+=a.left-c.left-(c.width-a.width)/2; } }   /* the tab bar scrolls sideways on a phone: keep the open tab in sight */
   $('tEdit').onclick=()=>editTournament(t);
-  ({overview:tOverview,meals:tMeals,field:tField,sponsors:tSponsors,budget:tBudget,calcutta:tCalcutta,checklist:tChecklist,checkin:tCheckin,raffle:tRaffle,rounds:tRounds,comms:typeof tComms==='function'?tComms:null}[view.ttab]||tOverview)($('tbody'),t);
+  ({overview:tOverview,meals:tMeals,field:tField,sponsors:tSponsors,budget:tBudget,calcutta:tCalcutta,checklist:tChecklist,checkin:tCheckin,raffle:tRaffle,rounds:tRounds,comms:typeof tComms==='function'?tComms:null,skins:typeof tSkins==='function'&&typeof tSkinsOn==='function'&&tSkinsOn(t)?tSkins:null}[view.ttab]||tOverview)($('tbody'),t);
 }
 function editTournament(t){
   const ev0=typeof tournamentRounds==='function'?tournamentRounds(t).map(roundEvent).find(Boolean):null, tee0=t.hcpTee||(ev0&&(hcpTeeOf(ev0)||ev0.defaultTee))||'White';
@@ -5993,7 +5993,7 @@ function skinsCardHTML(ev,pub,k){ const R=unitSkins(pub,scoresFor(ev),{net:k.net
       :`<div class="empty"><b>No skins yet</b><span>${esc(evSkinsRule(ev,k.net))}</span></div>`}
     ${by.length?`<div class="t" style="border-top:1px solid var(--line)"><div class="tr th" style="grid-template-columns:minmax(0,1fr) 90px 110px"><span>${k.team?'By team':'By player'}</span><span class="r">Skins</span><span class="r">Pays</span></div>
       ${by.map(x=>`<div class="tr num" data-skpay="${esc(x.key)}" style="grid-template-columns:minmax(0,1fr) 90px 110px"><div class="cell2">${who(x.w)}</div><span class="r">${x.n}</span><b class="r">${k.pot?fmt2(x.amt):'—'}</b></div>`).join('')}</div>`:''}
-    <p class="muted" data-skfoot style="margin:0;padding:10px 16px 14px;font-size:12.5px">${esc(evSkinsRule(ev,k.net))}${wait?' · '+esc(wait):''}${R.notStarted.length?` · ${R.notStarted.length} not started`:''}${ev.status!=='final'&&won.length?' · the amounts move until the round is final':''}</p></div>`; }
+    <p class="muted" data-skfoot style="margin:0;padding:10px 16px 14px;font-size:12.5px">${esc(evSkinsRule(ev,k.net))}${wait?' · '+esc(wait):''}${R.notStarted.length?` · ${R.notStarted.length} not started`:''}${ev.status!=='final'&&won.length?' · the amounts move until the round is final':''}${ev.tournamentId&&by.length?' · <a href="#" data-skpage>Who is paid what — the skins payout page</a>':''}</p></div>`; }
 /* another format on the same cards: its own standings, the event cut down to it exactly as the phones do (compPub) */
 function sideBoardHTML(ev,pub,k){ const side=(pub.sides||[]).find(x=>x.id===k.id); if(!side) return ''; const cp=compPub(pub,side), unit=unitOf(cp), net=k.net, lb=eventBoard(cp,scoresFor(ev),{sort:net?'net':'gross',view:'teams'});
   const val=r=>!r.n?'—':unit==='points'?ptsTxt(r):unit==='holes'?(r.holesUp>0?'+':'')+r.holesUp:toParTxt(net&&r.netToPar!=null?r.netToPar:r.toPar), cols='grid-template-columns:44px minmax(0,1fr) 56px 80px';
@@ -6002,7 +6002,21 @@ function sideBoardHTML(ev,pub,k){ const side=(pub.sides||[]).find(x=>x.id===k.id
       ${lb.map(r=>`<div class="tr num${r.groupId?' click':''}" data-skg="${esc(r.groupId||'')}" data-skp="${esc(r.team?(r.members||[])[0]:r.id)}" style="${cols}"><b>${r.posTxt}</b><div class="cell2"><b class="trunc">${esc(r.name)}</b></div><span class="r">${r.n?r.thru:'—'}</span><b class="r" style="font-size:15px">${val(r)}</b></div>`).join('')}</div>`
       :'<div class="empty"><b>No scores yet</b></div>'}</div>`; }
 function sidesBoardHTML(ev,pub){ const L=evSideList(ev); if(!L.length) return ''; return L.map(k=>k.kind==='skins'?skinsCardHTML(ev,pub,k):sideBoardHTML(ev,pub,k)).join('')+`<p class="muted" style="margin:-6px 2px 0;font-size:12.5px">Competitions are added and changed in <a href="#" id="sdEdit">Details</a>.</p>`; }
-function wireSidesBoard(el,ev){ const e=el.querySelector('#sdEdit'); if(e) e.onclick=x=>{ x.preventDefault(); editEvent(ev); }; el.querySelectorAll('[data-skg]').forEach(r=>{ if(r.dataset.skg) r.onclick=()=>viewCard(ev,ev.groups.find(g=>g.id===r.dataset.skg),r.dataset.skp); }); }
+/* a skins pot paid out: every unit's skins money and each player's share of it, to the cent (the odd cents to the first names on the team).
+   settled = nothing on any hole can still change: the round is final, or every unit has played all eighteen. Paid marks live on the event (never published). */
+const SKIN_PAY=['Cash','Shop credit','Club account','Check','Zelle'];
+function skinsPayout(ev,k,pub){ pub=pub||publicEvent(ev); const R=unitSkins(pub,scoresFor(ev),{net:k.net}), M=skinsPurse(k.pot,R.wins), won=R.wins.filter(w=>w.status==='won');
+  const nm={}; (pub.groups||[]).forEach(g=>g.players.forEach(p=>{ nm[p.id]=p.name; }));
+  const marks=((ev.sidePaid||{})[k.id])||{}, final=ev.status==='final', settled=final||(R.units>0&&R.started===R.units&&!R.leading&&!R.waitingOn&&!R.incomplete);
+  const units=Object.keys(R.per).map(key=>{ const ws=won.filter(w=>w.pid===key), w0=ws[0], amt=M.units[key]||0, ids=w0.members.slice(), c=Math.round(amt*100), base=Math.floor(c/Math.max(1,ids.length)); let rem=c-base*ids.length;
+    const players=ids.map(id=>{ const a=(base+(rem>0?1:0))/100; if(rem>0) rem--; const pd=marks[id]||null; return {id,name:nm[id]||'',amt:a,paid:pd,stale:!!(pd&&k.pot&&Math.round((+pd.amt||0)*100)!==Math.round(a*100))}; });
+    return {key,label:w0.label||'',name:w0.name,team:ids.length>1,holes:ws.map(w=>w.hole),n:ws.length,amt,groupId:w0.groupId,players}; })
+    .sort((a,b)=>b.n-a.n||String(a.label||a.name).localeCompare(String(b.label||b.name),undefined,{numeric:true}));
+  const ps=units.flatMap(u=>u.players), paid=ps.filter(p=>p.paid);
+  return {R,M,won,units,final,settled,pot:k.pot,each:M.each,total:Math.round(units.reduce((a,u)=>a+u.amt,0)*100)/100,players:ps.length,paidN:paid.length,paidAmt:Math.round(paid.reduce((a,p)=>a+p.amt,0)*100)/100,stale:ps.filter(p=>p.stale).length}; }
+function setSkinPaid(ev,k,ids,method){ const P=skinsPayout(ev,k), by=new Map(P.units.flatMap(u=>u.players).map(p=>[p.id,p])); ev.sidePaid=Object.assign({},ev.sidePaid||{}); const o=ev.sidePaid[k.id]=Object.assign({},ev.sidePaid[k.id]||{});
+  ids.forEach(id=>{ const p=by.get(id); if(method&&p) o[id]={method,amt:p.amt,at:new Date().toISOString()}; else delete o[id]; }); persist(); }
+function wireSidesBoard(el,ev){ const e=el.querySelector('#sdEdit'); if(e) e.onclick=x=>{ x.preventDefault(); editEvent(ev); }; el.querySelectorAll('[data-skpage]').forEach(l=>l.onclick=x=>{ x.preventDefault(); go('tournament',{tid:ev.tournamentId,ttab:'skins'}); }); el.querySelectorAll('[data-skg]').forEach(r=>{ if(r.dataset.skg) r.onclick=()=>viewCard(ev,ev.groups.find(g=>g.id===r.dataset.skg),r.dataset.skp); }); }
 function publicEvent(ev){
   const courses={}; const tt=db.tournaments.find(x=>x.id===ev.tournamentId); const ftm=new Map(tt?tt.field.map(p=>[p.memberId,'T'+(p.team||0)]):[]);
   for(const g of ev.groups){ if(!courses[g.course]){ const c=courseById(g.course); if(c) courses[g.course]=Object.assign({name:c.name,par:c.par,hcp:c.hcp,tees:Object.fromEntries(c.tees.map(t=>[t.name,t.yards||null]))},c.geo?{geo:c.geo}:{}); } }
@@ -13111,6 +13125,7 @@ NAV_GATE.companies=()=>crmOn()&&!contactsOn(); NAV_GATE.contacts=()=>contactsOn(
    t.flights={count,names,of:{unitKey:flight},basis:'index',unit,groupSize,perGroup,plan:{flight:{course,start,first,gap,hole}}}
    ===================================================================== */
 TT.splice((TT.findIndex(x=>x[0]==='checkin')>=0?TT.findIndex(x=>x[0]==='checkin'):TT.findIndex(x=>x[0]==='field'))+1,0,['rounds','Rounds & results']);
+TT.splice(TT.findIndex(x=>x[0]==='rounds')+1,0,['skins','Skins payouts']);   /* shown only while a round carries a skins competition (tournamentTabs) */
 view.rflight='';
 const tournamentRounds=t=>{ t.rounds=t.rounds||[]; return t.rounds; };
 const roundEvent=r=>r&&r.eventId?golfData().events.find(e=>e.id===r.eventId):null;
@@ -13349,6 +13364,83 @@ function pairByStandings(t,r){
     save:()=>{ ev.groups=gs.map(({flight,...g})=>g); ev.pool=[]; golfSave(ev); toast(`${ev.groups.length} groups paired by standings`); }});
 }
 /* ---------- results sheet (PDF) ---------- */
+/* ---------- Skins payouts: a tournament's skins pots — who won what, each player's share, who has been paid ---------- */
+const tSkinsRounds=t=>(t.rounds||[]).slice().sort((a,b)=>a.day-b.day).map(r=>({r,ev:roundEvent(r)})).filter(x=>x.ev).flatMap(x=>evSideList(x.ev).filter(k=>k.kind==='skins').map(k=>Object.assign({k},x)));
+const tSkinsOn=t=>{ try{ return tSkinsRounds(t).length>0; }catch(_){ return false; } };
+const skHoles=a=>a.length?(a.length===1?'hole ':'holes ')+a.join(', '):'';
+function tSkins(el,t){ const L=tSkinsRounds(t);
+  L.forEach(x=>{ if(CLOUD&&sessionOK&&!golfScores[x.ev.id]) setTimeout(()=>loadScores(x.ev),0); });
+  const sec=x=>{ const {k,r,ev}=x, P=skinsPayout(ev,k), R=P.R, key=ev.id+'|'+k.id, money=k.pot>0, canPay=P.settled&&money, cols='grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) 110px 160px';
+    const state=P.final?'<span class="chip navy">Final</span>':P.settled?'<span class="chip ok">Every hole is in</span>':'<span class="chip warn">Provisional</span>';
+    const sel=(p,lab)=>`<select class="inp po-pay${p.paid?' paid':''}" data-skpd="${esc(key)}|${esc(p.id)}"${canPay||p.paid?'':' disabled'} aria-label="Paid to ${esc(lab)}"><option value="">Not paid</option>${SKIN_PAY.map(m=>`<option${p.paid&&p.paid.method===m?' selected':''}>${m}</option>`).join('')}</select>`;
+    const stale=p=>p.stale?`<small style="color:var(--neg)">marked paid at ${fmt2(p.paid.amt)} — it is ${fmt2(p.amt)} now</small>`:'';
+    const urow=u=>{ const all=u.players.every(p=>p.paid);
+      if(!u.team){ const p=u.players[0]; return `<div class="tr num po-row${p.paid?' win':''}" data-sku="${esc(u.key)}" style="${cols}"><div class="cell2"><b class="trunc">${esc(u.name)}</b>${stale(p)}</div><span class="muted" style="font-size:13px">${u.n} skin${u.n===1?'':'s'} · ${skHoles(u.holes)}</span><b class="r">${money?fmt2(u.amt):'—'}</b>${money?sel(p,u.name):'<span></span>'}</div>`; }
+      return `<div class="tr num po-row${all?' win':''}" data-sku="${esc(u.key)}" style="${cols};border-top:1px solid var(--line)"><div class="cell2"><b class="trunc">${esc(u.label||u.name)}</b><small>${u.players.length} players${money?` · ${fmt2(u.players[u.players.length-1].amt)}${u.players[0].amt!==u.players[u.players.length-1].amt?'–'+fmt2(u.players[0].amt):''} each`:''}</small></div><span class="muted" style="font-size:13px">${u.n} skin${u.n===1?'':'s'} · ${skHoles(u.holes)}</span><b class="r" style="font-size:15px">${money?fmt2(u.amt):'—'}</b>
+          ${money?`<select class="inp po-pay${all?' paid':''}" data-skt="${esc(key)}|${esc(u.key)}"${canPay||u.players.some(p=>p.paid)?'':' disabled'} aria-label="Pay ${esc(u.label||u.name)}"><option value="">${all?'Team paid':u.players.some(p=>p.paid)?'Partly paid':'Pay the team…'}</option>${SKIN_PAY.map(m=>`<option value="${m}">Whole team — ${m}</option>`).join('')}${u.players.some(p=>p.paid)?'<option value="clear">Mark the team not paid</option>':''}</select>`:'<span></span>'}</div>
+        ${u.players.map(p=>`<div class="tr num" data-skpl="${esc(p.id)}" style="${cols};background:${p.paid?'#F3F8F4':'#fff'}"><div class="cell2" style="padding-left:18px"><span class="trunc">${esc(p.name)}</span>${stale(p)}</div><span></span><span class="r">${money?fmt2(p.amt):'—'}</span>${money?sel(p,p.name):'<span></span>'}</div>`).join('')}`; };
+    const hcols='grid-template-columns:56px minmax(0,1fr) 120px 150px 100px', who=w=>w.label?`<b class="trunc">${esc(w.label)}</b><small class="trunc">${esc(w.name)}</small>`:`<b class="trunc">${esc(w.name)}</b>`;
+    const wait=R.waitingOn?`hole ${R.waitingOn.hole} waits on ${R.waitingOn.names.length<=3?R.waitingOn.names.join(', '):R.waitingOn.names.length+(k.team?' teams':' players')}`:'';
+    return `<div data-skins="${esc(key)}" class="stack">
+      <div class="card" style="overflow:hidden"><div class="cardhead"><div><h2 class="h2">${esc(k.name)}${L.length>1?' — '+esc(roundLabel(t,r)):''}</h2><span class="muted">${esc(dayLabel(t,r.day).split(' · ')[0])} · ${esc(formatSummary(r))}${money?' · one pot, split evenly over the skins won':''}</span></div>
+          <div class="actions">${state}<button class="btn sm" data-skpot="${esc(key)}">${money?'Change the pot':'Set the pot'}</button><button class="btn sm" data-skboard="${esc(key)}">Leaderboard</button>${P.won.length?`<button class="btn sm pri" data-skpdf="${esc(key)}">Payout sheet (PDF)</button>`:''}</div></div>
+        <div class="grid g4" style="padding:14px 16px">${kpi('Pot',money?fmt2(k.pot):'—',money?'split evenly over the skins won':'no pot set — the page shows the skins only')}${kpi('Skins won',P.won.length,`${R.ties.length} hole${R.ties.length===1?'':'s'} tied${R.leading?` · ${R.leading} leading`:''}`)}${kpi('Each skin',money&&P.won.length?fmt2(P.each):'—',P.won.length?`${P.units.length} ${k.team?'team':'player'}${P.units.length===1?'':'s'} paid`:'nothing won yet')}${kpi('Paid out',money?fmt2(P.paidAmt):'—',money?`of ${fmt2(P.total)} · ${P.paidN} of ${P.players} players`:'',money&&P.players&&P.paidN===P.players?'pos':'')}</div>
+        ${!P.settled?`<div class="banner" data-skprov style="margin:0 16px 14px"><b>Provisional.</b> ${R.started<R.units?`${R.units-R.started} ${k.team?'team':'player'}${R.units-R.started===1?' has':'s have'} not started. `:''}${wait?esc(wait.charAt(0).toUpperCase()+wait.slice(1))+'. ':''}A hole only settles once everyone has played it, so the skins and what each is worth move until the last card is in. Paying opens when every hole is in, or when scoring is closed on the round.</div>`:''}
+        ${P.stale?`<div class="banner" data-skstale style="margin:0 16px 14px;border-color:#EBC2B3;background:#F8E6DF;color:var(--neg)"><b>${P.stale} payment${P.stale===1?' was':'s were'} marked at an amount that has since changed</b> — a score was corrected after it was paid. They are flagged below.</div>`:''}
+        ${P.units.length?`<div class="tw"><div class="t" style="min-width:600px"><div class="tr th" style="${cols}"><span>${k.team?'Team · player':'Player'}</span><span>Skins</span><span class="r">Pays</span><span>Paid</span></div>${P.units.map(urow).join('')}</div></div>`
+          :`<div class="empty"><b>No skins won yet</b><span>${R.leading?`${R.leading} leading — a skin is won once every ${k.team?'team':'player'} has played the hole.`:'They show here as the holes settle.'}</span></div>`}
+        <p class="muted" data-skrule style="margin:0;padding:10px 16px 14px;font-size:12.5px">${esc(evSkinsRule(ev,k.net))}${money&&P.units.some(u=>u.team&&u.players[0].amt!==u.players[u.players.length-1].amt)?' A team’s money that does not divide evenly gives the odd cents to the first names on the team.':''}</p></div>
+      <div class="card" style="overflow:hidden"><div class="cardhead"><div><h2 class="h2">By hole</h2><span class="muted">${R.ties.length?`No skin on ${skHoles(R.ties.map(x=>x.hole))} — tied`:'No hole is tied'}${R.incomplete?` · ${R.incomplete} hole${R.incomplete===1?'':'s'} not played yet`:''}</span></div></div>
+        ${R.wins.length?`<div class="tw"><div class="t" style="min-width:560px"><div class="tr th" style="${hcols}"><span>Hole</span><span>${k.team?'Team':'Player'}</span><span class="r">Score</span><span class="r">Skin</span><span class="r">Worth</span></div>
+          ${R.wins.map(w=>`<div class="tr num${w.groupId?' click':''}" data-skh="${w.hole}" data-skg="${esc(w.groupId)}" data-skm="${esc(w.members[0]||'')}" style="${hcols}"><b>${w.hole}</b><div class="cell2">${who(w)}</div><span class="r">${w.score}${k.net&&w.net!==w.score?` <small class="muted">(net ${w.net})</small>`:''}</span><span class="r">${w.status==='won'?'<span class="chip ok">Won</span>':`<span class="chip">Leading · ${w.open} to play</span>`}</span><b class="r">${w.status==='won'&&money?fmt2(P.M.by[w.hole]):'<span class="muted">—</span>'}</b></div>`).join('')}</div></div>`:'<div class="empty"><span>No hole has a leader yet.</span></div>'}</div></div>`; };
+  el.innerHTML=L.length?`<div class="stack">${L.map(sec).join('')}<p class="muted" style="margin:0 2px;font-size:12.5px">The pot and its amounts are never on the phones or the public pages — only who won which hole. Skins are added and changed in the round’s Details.</p></div>`
+    :'<div class="card"><div class="empty"><b>No skins on this tournament</b><span>Add skins to a round from its event: Details → Other competitions on this round.</span></div></div>';
+  const find=key=>L.find(x=>x.ev.id+'|'+x.k.id===key);
+  el.querySelectorAll('[data-skpd]').forEach(s=>s.onchange=()=>{ const a=s.dataset.skpd.split('|'), x=find(a[0]+'|'+a[1]); if(!x) return; setSkinPaid(x.ev,x.k,[a[2]],s.value); render(); });
+  el.querySelectorAll('[data-skt]').forEach(s=>s.onchange=()=>{ const a=s.dataset.skt.split('|'), x=find(a[0]+'|'+a[1]); if(!x||!s.value) return; const u=skinsPayout(x.ev,x.k).units.find(u=>u.key===a[2]); if(!u) return; setSkinPaid(x.ev,x.k,u.players.map(p=>p.id),s.value==='clear'?'':s.value); render(); toast(s.value==='clear'?`${u.label||u.name} marked not paid`:`${u.label||u.name} paid — ${fmt2(u.amt)} by ${s.value}`); });
+  el.querySelectorAll('[data-skpot]').forEach(b=>b.onclick=()=>{ const x=find(b.dataset.skpot); if(x) editEvent(x.ev); });
+  el.querySelectorAll('[data-skboard]').forEach(b=>b.onclick=()=>{ const x=find(b.dataset.skboard); if(!x) return; view.geid=x.ev.id; view.getab='board'; go('golf'); loadScores(GEV()); });
+  el.querySelectorAll('[data-skpdf]').forEach(b=>b.onclick=()=>skinsPayoutPDF(t));
+  el.querySelectorAll('[data-skh]').forEach(w=>{ if(w.dataset.skg) w.onclick=()=>{ const x=find(w.closest('[data-skins]').dataset.skins), grp=x&&x.ev.groups.find(g=>g.id===w.dataset.skg); if(grp) viewCard(x.ev,grp,w.dataset.skm); }; });
+}
+/* the payout sheet: for the table where the money is handed out — every team, every player's share, a box to tick; then the skins hole by hole */
+async function skinsPayoutPDF(t,opt){
+  opt=opt||{}; const Ls=tSkinsRounds(t).map(x=>Object.assign({P:skinsPayout(x.ev,x.k)},x)).filter(x=>x.P.R.wins.length); if(!Ls.length){ toast('No skins yet'); return; }
+  try{ await loadJsPDF(); }catch(e){ toast(e.message); return; }
+  const crest=await crestPNG().catch(()=>null), doc=new window.jspdf.jsPDF({unit:'pt',format:'letter'});
+  [['ps400','PS-400.ttf','PublicSans','normal'],['ps700','PS-700.ttf','PublicSans','bold'],['ps800','PS-800.ttf','PublicSansXB','normal'],['cg700','CG-700.ttf','Cormorant','bold']].forEach(([k,f,fam,st])=>{ doc.addFileToVFS(f,PDF_FONTS[k]); doc.addFont(f,fam,st); });
+  const NAVY=[15,42,56],GOLD=[199,161,58],GOLDL=[216,183,95],GOLDDK=[126,95,26],IVORY=[251,250,245],LINE=[225,217,198],INK=[20,34,43],MUTED=[86,98,106],POS=[31,107,74];
+  const L=40,R2=572,W=612,H=792, font=(f,s,z,c)=>{ doc.setFont(f,s); doc.setFontSize(z); doc.setTextColor(...c); }, page=()=>{ doc.setFillColor(...IVORY); doc.rect(0,0,W,H,'F'); };
+  const allFinal=Ls.every(x=>x.P.final), allSet=Ls.every(x=>x.P.settled), one=Ls.length===1?Ls[0]:null, m$=v=>fmt2(v).replace('−','-');
+  page();
+  font('PublicSans','normal',8.4,[214,218,220]); const sub=doc.splitTextToSize(`${dateRange(t)}${one?` · ${one.k.name}${one.k.pot?` · ${m$(one.k.pot)} pot · ${one.P.won.length} skin${one.P.won.length===1?'':'s'} · ${m$(one.P.each)} each`:''}`:''}${allFinal?'':allSet?' · every hole is in':' · PROVISIONAL, as of '+new Date().toLocaleString()}`,R2-L-90);
+  const bandH=74+Math.max(0,sub.length-1)*11;
+  doc.setFillColor(...GOLD); doc.roundedRect(L,32,R2-L,bandH+4,8,8,'F'); doc.setFillColor(...NAVY); doc.roundedRect(L,32,R2-L,bandH,8,8,'F'); doc.rect(L,32+bandH-12,R2-L,8,'F');
+  const lw=drawCrest(doc,crest,L+16,42,54), TX=L+16+(lw||45)+15;
+  font('PublicSansXB','normal',6.8,GOLDL); doc.text(`${(orgName()||'').toUpperCase()} · ${t.season||''}`,TX,56,{charSpace:1.2});
+  { const title=`${t.name} — Skins Payouts`; let fs=24; font('Cormorant','bold',fs,[255,255,255]); while(fs>13&&doc.getTextWidth(title)>R2-TX-10){ fs-=1; doc.setFontSize(fs); } doc.text(title,TX,80); }
+  font('PublicSans','normal',8.4,[214,218,220]); doc.text(sub,TX,96);
+  let y=32+bandH+26; const need=h=>{ if(y+h>H-44){ doc.addPage(); page(); y=48; return true; } return false; };
+  const head=(label,cols)=>{ need(40); font('PublicSansXB','normal',7.4,GOLDDK); doc.text(label.toUpperCase(),L,y,{charSpace:1.1}); y+=6; doc.setDrawColor(...GOLD); doc.setLineWidth(1); doc.line(L,y,R2,y); y+=12; font('PublicSans','bold',7.6,MUTED); cols.forEach(([txt,x,al])=>doc.text(txt,x,y,al?{align:al}:undefined)); y+=11; };
+  const AX=R2-86, PX=R2-70, fit=(s,w)=>doc.splitTextToSize(String(s||''),w)[0]||'';
+  Ls.forEach((x,i)=>{ const {k,P}=x, R=P.R, money=k.pot>0; if(i) y+=14;
+    if(!one){ need(60); font('Cormorant','bold',15,NAVY); doc.text(`${k.name} — ${roundLabel(t,x.r)}`,L,y); y+=13; font('PublicSans','normal',8.6,MUTED); doc.text(`${money?`${m$(k.pot)} pot · `:''}${P.won.length} skin${P.won.length===1?'':'s'} won${money&&P.won.length?` · ${m$(P.each)} each`:''}${P.final?' · final':P.settled?'':' · provisional'}`,L,y); y+=18; }
+    if(P.units.length){ const pc=[[k.team?'TEAM · PLAYER':'PLAYER',L],['SKINS',L+250],['AMOUNT',AX,'right'],['PAID',PX]]; head('Who is paid',pc);
+      const box=(p,yy)=>{ if(p.paid){ font('PublicSans','bold',8.2,POS); doc.text(fit(p.paid.method,68),PX,yy); } else { doc.setDrawColor(...MUTED); doc.setLineWidth(.8); doc.rect(PX,yy-8,9,9); } };
+      P.units.forEach(u=>{ if(need(u.team?20+u.players.length*14:16)) head('Who is paid — continued',pc);
+        if(!u.team){ const p=u.players[0]; font('PublicSans','bold',9.6,INK); doc.text(fit(u.name,240),L,y); font('PublicSans','normal',8.6,MUTED); doc.text(fit(`${u.n} · ${skHoles(u.holes)}`,AX-70-(L+250)),L+250,y); font('PublicSans','bold',10,INK); doc.text(money?m$(u.amt):'—',AX,y,{align:'right'}); if(money) box(p,y); y+=16; return; }
+        doc.setFillColor(255,255,255); doc.rect(L-4,y-10,R2-L+8,16,'F'); font('PublicSans','bold',10,NAVY); doc.text(fit(u.label||u.name,240),L,y); font('PublicSans','normal',8.6,MUTED); doc.text(fit(`${u.n} skin${u.n===1?'':'s'} · ${skHoles(u.holes)}`,AX-70-(L+250)),L+250,y); font('PublicSans','bold',10.4,INK); doc.text(money?m$(u.amt):'—',AX,y,{align:'right'}); y+=16;
+        u.players.forEach(p=>{ font('PublicSans','normal',9.4,INK); doc.text(fit(p.name,230),L+14,y); font('PublicSans','normal',9.4,INK); doc.text(money?m$(p.amt):'—',AX,y,{align:'right'}); if(money) box(p,y); y+=14; }); y+=5; });
+      if(money){ need(22); doc.setDrawColor(...LINE); doc.setLineWidth(.8); doc.line(L,y-4,R2,y-4); y+=8; font('PublicSans','bold',9.6,INK); doc.text(`Total paid out of the pot`,L,y); doc.text(m$(P.total),AX,y,{align:'right'}); y+=20; } else y+=8; }
+    const hc=[['HOLE',L],[k.team?'TEAM':'PLAYER',L+44],['SCORE',AX-70,'right'],['WORTH',R2-2,'right']]; head('Skins by hole',hc);
+    R.wins.forEach((w,j)=>{ if(need(15)) head('Skins by hole — continued',hc); if(j%2===0){ doc.setFillColor(255,255,255); doc.rect(L-4,y-9,R2-L+8,14,'F'); }
+      font('PublicSans','bold',9.4,INK); doc.text(String(w.hole),L,y); font('PublicSans','normal',9.2,INK); doc.text(fit(w.label?`${w.label} — ${String(w.name).split(' / ').map(n=>n.trim().split(' ').slice(-1)[0]).join(', ')}`:w.name,AX-120-(L+44)),L+44,y);
+      doc.text(`${w.score}${k.net&&w.net!==w.score?` (net ${w.net})`:''}`,AX-70,y,{align:'right'}); font('PublicSans','bold',9.4,w.status==='won'?INK:MUTED); doc.text(w.status==='won'?(money?m$(P.M.by[w.hole]):'Won'):`leading · ${w.open} to play`,R2-2,y,{align:'right'}); y+=14; });
+    y+=4; need(14); font('PublicSans','normal',8.4,MUTED); doc.text(doc.splitTextToSize(`${R.ties.length?`No skin on ${skHoles(R.ties.map(z=>z.hole))} (tied). `:''}${evSkinsRule(x.ev,k.net)}`,R2-L),L,y); y+=22; });
+  const n=doc.getNumberOfPages(); for(let i=1;i<=n;i++){ doc.setPage(i); font('PublicSans','normal',7.6,MUTED); doc.text(`${allFinal?'':'Not final — the amounts can still move. '}For the committee: the pot and the amounts are not published to players. Generated by the ${orgShort()} hub, ${new Date().toLocaleString()}.${n>1?`  Page ${i} of ${n}`:''}`,L,H-28,{maxWidth:R2-L}); }
+  if(opt.returnDoc) return doc;
+  doc.save(`${slugify(t.name)}-skins-payouts${allFinal?'-final':''}.pdf`); toast('Skins payout sheet downloaded');
+}
 async function resultsPDF(t,opt){
   opt=opt||{}; const R=tournamentResults(t,t.resultsBasis||'net'); if(!R.list.length){ toast('No results yet'); return; }
   try{ await loadJsPDF(); }catch(e){ toast(e.message); return; }
@@ -14612,7 +14704,7 @@ if(tourWanted()) setInterval(tourAuto,500);
    page counts, and a reload is tried once per build — if the page that comes back is still the old one, the CDN
    hasn't caught up; wait a while before trying that build again. */
 (function(){
-  const ME='20261212200238', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
+  const ME='20261212202950', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
   const typing=()=>{ const a=document.activeElement; return a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value&&a.type!=='search'; };
   const safe=()=>!typing()&&(typeof window.__canReload!=='function'||window.__canReload());
   const tried=()=>{ try{ const [b,t]=(sessionStorage.getItem(KEY)||'').split('|'); return b?{build:b,at:+t||0}:null; }catch(_){ return null; } };

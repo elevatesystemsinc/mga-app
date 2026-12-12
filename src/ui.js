@@ -404,7 +404,7 @@ const TT=[['overview','Overview'],['meals','Meals & events'],['field','Field'],[
 /* optional tabs per tournament (Overview, Field, Check-in and Rounds & results are always on) */
 const TOURNEY_FEATURES=[['meals','Meals & events'],['sponsors','Sponsors'],['budget','Budget'],['checklist','Checklist'],['calcutta','Calcutta'],['raffle','50/50 Drawing']];
 const tFeatures=t=>t.features||{};
-const tournamentTabs=t=>TT.filter(([k])=>(!(k in tFeatures(t))||tFeatures(t)[k])&&!(k==='raffle'&&isClub())&&!(k==='comms'&&(KEYMODE||typeof tComms!=='function')));
+const tournamentTabs=t=>TT.filter(([k])=>(!(k in tFeatures(t))||tFeatures(t)[k])&&!(k==='raffle'&&isClub())&&!(k==='comms'&&(KEYMODE||typeof tComms!=='function'))&&!(k==='skins'&&!(typeof tSkinsOn==='function'&&tSkinsOn(t))));   /* Skins payouts: only while a round carries a skins competition */
 const featuresHTML=(pre,cur)=>`<div class="fld"><span class="lbl">What this tournament uses</span><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px">${TOURNEY_FEATURES.filter(([k])=>!(k==='raffle'&&isClub())).map(([k,l])=>`<label class="check" style="font-weight:400"><input type="checkbox" id="${pre}${k}"${cur[k]?' checked':''}>${l}</label>`).join('')}</div><p class="hint">Registration (Field), Check-in and Rounds & results are always there. Turn on the Calcutta, sponsors, meals or the drawing only for the tournaments that have them.</p></div>`;
 const readFeatures=pre=>Object.fromEntries(TOURNEY_FEATURES.map(([k])=>[k,!!($(pre+k)&&$(pre+k).checked)]));
 function vTournament(m){
@@ -423,7 +423,7 @@ function vTournament(m){
   m.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{view.ttab=b.dataset.tab;render();});
   { const tb=m.querySelector('.tabs'), on=tb&&tb.querySelector('.tab.on'); if(on){ const a=on.getBoundingClientRect(), c=tb.getBoundingClientRect(); if(a.left<c.left||a.right>c.right) tb.scrollLeft+=a.left-c.left-(c.width-a.width)/2; } }   /* the tab bar scrolls sideways on a phone: keep the open tab in sight */
   $('tEdit').onclick=()=>editTournament(t);
-  ({overview:tOverview,meals:tMeals,field:tField,sponsors:tSponsors,budget:tBudget,calcutta:tCalcutta,checklist:tChecklist,checkin:tCheckin,raffle:tRaffle,rounds:tRounds,comms:typeof tComms==='function'?tComms:null}[view.ttab]||tOverview)($('tbody'),t);
+  ({overview:tOverview,meals:tMeals,field:tField,sponsors:tSponsors,budget:tBudget,calcutta:tCalcutta,checklist:tChecklist,checkin:tCheckin,raffle:tRaffle,rounds:tRounds,comms:typeof tComms==='function'?tComms:null,skins:typeof tSkins==='function'&&typeof tSkinsOn==='function'&&tSkinsOn(t)?tSkins:null}[view.ttab]||tOverview)($('tbody'),t);
 }
 function editTournament(t){
   const ev0=typeof tournamentRounds==='function'?tournamentRounds(t).map(roundEvent).find(Boolean):null, tee0=t.hcpTee||(ev0&&(hcpTeeOf(ev0)||ev0.defaultTee))||'White';

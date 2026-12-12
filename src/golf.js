@@ -204,7 +204,7 @@ function skinsCardHTML(ev,pub,k){ const R=unitSkins(pub,scoresFor(ev),{net:k.net
       :`<div class="empty"><b>No skins yet</b><span>${esc(evSkinsRule(ev,k.net))}</span></div>`}
     ${by.length?`<div class="t" style="border-top:1px solid var(--line)"><div class="tr th" style="grid-template-columns:minmax(0,1fr) 90px 110px"><span>${k.team?'By team':'By player'}</span><span class="r">Skins</span><span class="r">Pays</span></div>
       ${by.map(x=>`<div class="tr num" data-skpay="${esc(x.key)}" style="grid-template-columns:minmax(0,1fr) 90px 110px"><div class="cell2">${who(x.w)}</div><span class="r">${x.n}</span><b class="r">${k.pot?fmt2(x.amt):'—'}</b></div>`).join('')}</div>`:''}
-    <p class="muted" data-skfoot style="margin:0;padding:10px 16px 14px;font-size:12.5px">${esc(evSkinsRule(ev,k.net))}${wait?' · '+esc(wait):''}${R.notStarted.length?` · ${R.notStarted.length} not started`:''}${ev.status!=='final'&&won.length?' · the amounts move until the round is final':''}</p></div>`; }
+    <p class="muted" data-skfoot style="margin:0;padding:10px 16px 14px;font-size:12.5px">${esc(evSkinsRule(ev,k.net))}${wait?' · '+esc(wait):''}${R.notStarted.length?` · ${R.notStarted.length} not started`:''}${ev.status!=='final'&&won.length?' · the amounts move until the round is final':''}${ev.tournamentId&&by.length?' · <a href="#" data-skpage>Who is paid what — the skins payout page</a>':''}</p></div>`; }
 /* another format on the same cards: its own standings, the event cut down to it exactly as the phones do (compPub) */
 function sideBoardHTML(ev,pub,k){ const side=(pub.sides||[]).find(x=>x.id===k.id); if(!side) return ''; const cp=compPub(pub,side), unit=unitOf(cp), net=k.net, lb=eventBoard(cp,scoresFor(ev),{sort:net?'net':'gross',view:'teams'});
   const val=r=>!r.n?'—':unit==='points'?ptsTxt(r):unit==='holes'?(r.holesUp>0?'+':'')+r.holesUp:toParTxt(net&&r.netToPar!=null?r.netToPar:r.toPar), cols='grid-template-columns:44px minmax(0,1fr) 56px 80px';
@@ -213,7 +213,21 @@ function sideBoardHTML(ev,pub,k){ const side=(pub.sides||[]).find(x=>x.id===k.id
       ${lb.map(r=>`<div class="tr num${r.groupId?' click':''}" data-skg="${esc(r.groupId||'')}" data-skp="${esc(r.team?(r.members||[])[0]:r.id)}" style="${cols}"><b>${r.posTxt}</b><div class="cell2"><b class="trunc">${esc(r.name)}</b></div><span class="r">${r.n?r.thru:'—'}</span><b class="r" style="font-size:15px">${val(r)}</b></div>`).join('')}</div>`
       :'<div class="empty"><b>No scores yet</b></div>'}</div>`; }
 function sidesBoardHTML(ev,pub){ const L=evSideList(ev); if(!L.length) return ''; return L.map(k=>k.kind==='skins'?skinsCardHTML(ev,pub,k):sideBoardHTML(ev,pub,k)).join('')+`<p class="muted" style="margin:-6px 2px 0;font-size:12.5px">Competitions are added and changed in <a href="#" id="sdEdit">Details</a>.</p>`; }
-function wireSidesBoard(el,ev){ const e=el.querySelector('#sdEdit'); if(e) e.onclick=x=>{ x.preventDefault(); editEvent(ev); }; el.querySelectorAll('[data-skg]').forEach(r=>{ if(r.dataset.skg) r.onclick=()=>viewCard(ev,ev.groups.find(g=>g.id===r.dataset.skg),r.dataset.skp); }); }
+/* a skins pot paid out: every unit's skins money and each player's share of it, to the cent (the odd cents to the first names on the team).
+   settled = nothing on any hole can still change: the round is final, or every unit has played all eighteen. Paid marks live on the event (never published). */
+const SKIN_PAY=['Cash','Shop credit','Club account','Check','Zelle'];
+function skinsPayout(ev,k,pub){ pub=pub||publicEvent(ev); const R=unitSkins(pub,scoresFor(ev),{net:k.net}), M=skinsPurse(k.pot,R.wins), won=R.wins.filter(w=>w.status==='won');
+  const nm={}; (pub.groups||[]).forEach(g=>g.players.forEach(p=>{ nm[p.id]=p.name; }));
+  const marks=((ev.sidePaid||{})[k.id])||{}, final=ev.status==='final', settled=final||(R.units>0&&R.started===R.units&&!R.leading&&!R.waitingOn&&!R.incomplete);
+  const units=Object.keys(R.per).map(key=>{ const ws=won.filter(w=>w.pid===key), w0=ws[0], amt=M.units[key]||0, ids=w0.members.slice(), c=Math.round(amt*100), base=Math.floor(c/Math.max(1,ids.length)); let rem=c-base*ids.length;
+    const players=ids.map(id=>{ const a=(base+(rem>0?1:0))/100; if(rem>0) rem--; const pd=marks[id]||null; return {id,name:nm[id]||'',amt:a,paid:pd,stale:!!(pd&&k.pot&&Math.round((+pd.amt||0)*100)!==Math.round(a*100))}; });
+    return {key,label:w0.label||'',name:w0.name,team:ids.length>1,holes:ws.map(w=>w.hole),n:ws.length,amt,groupId:w0.groupId,players}; })
+    .sort((a,b)=>b.n-a.n||String(a.label||a.name).localeCompare(String(b.label||b.name),undefined,{numeric:true}));
+  const ps=units.flatMap(u=>u.players), paid=ps.filter(p=>p.paid);
+  return {R,M,won,units,final,settled,pot:k.pot,each:M.each,total:Math.round(units.reduce((a,u)=>a+u.amt,0)*100)/100,players:ps.length,paidN:paid.length,paidAmt:Math.round(paid.reduce((a,p)=>a+p.amt,0)*100)/100,stale:ps.filter(p=>p.stale).length}; }
+function setSkinPaid(ev,k,ids,method){ const P=skinsPayout(ev,k), by=new Map(P.units.flatMap(u=>u.players).map(p=>[p.id,p])); ev.sidePaid=Object.assign({},ev.sidePaid||{}); const o=ev.sidePaid[k.id]=Object.assign({},ev.sidePaid[k.id]||{});
+  ids.forEach(id=>{ const p=by.get(id); if(method&&p) o[id]={method,amt:p.amt,at:new Date().toISOString()}; else delete o[id]; }); persist(); }
+function wireSidesBoard(el,ev){ const e=el.querySelector('#sdEdit'); if(e) e.onclick=x=>{ x.preventDefault(); editEvent(ev); }; el.querySelectorAll('[data-skpage]').forEach(l=>l.onclick=x=>{ x.preventDefault(); go('tournament',{tid:ev.tournamentId,ttab:'skins'}); }); el.querySelectorAll('[data-skg]').forEach(r=>{ if(r.dataset.skg) r.onclick=()=>viewCard(ev,ev.groups.find(g=>g.id===r.dataset.skg),r.dataset.skp); }); }
 function publicEvent(ev){
   const courses={}; const tt=db.tournaments.find(x=>x.id===ev.tournamentId); const ftm=new Map(tt?tt.field.map(p=>[p.memberId,'T'+(p.team||0)]):[]);
   for(const g of ev.groups){ if(!courses[g.course]){ const c=courseById(g.course); if(c) courses[g.course]=Object.assign({name:c.name,par:c.par,hcp:c.hcp,tees:Object.fromEntries(c.tees.map(t=>[t.name,t.yards||null]))},c.geo?{geo:c.geo}:{}); } }

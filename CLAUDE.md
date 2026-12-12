@@ -178,6 +178,7 @@ python3 tests/test_eventcomms.py # a tournament's Communications tab against the
 python3 tests/test_budgetlog.py # the budget change log against the fake: two logins on two devices, a line added / changed / removed, an actual, the entry fee, a pledge, an organization line, the dues — each a row under the login that made it, once; browsing and non-budget edits log nothing; one edit still one write; the card on the Budget tab and the Budget page, the CSV, an admin link, the pure diff (an event, a fold, a 200-change save)
 python3 tests/test_teebox.py   # tee boxes played on the scoring page against the fake: the switch in Tournament details, no score before the tee box, a box used up struck out and refused by the server (a stale phone, another group's ID), the back nine fresh, a pick changed, the Tee box row on the phone's and the hub's scorecard, off, Reset setup → Scores
 python3 tests/test_boardscroll.py # the leaderboard screen scrolls by itself: rest, crawl with the title and column heads held, the foot, the fade, the top again; a repaint keeps the place; a hand on the page; a short board; scroll=0; two flights in turn; a phone's own board never moves
+python3 tests/test_skinspay.py # a tournament's Skins payouts tab against the fake: no tab without skins, provisional mid-round, each team's money and each player's share to the cent, paying a team / a player (marks on the event, never published), a score corrected after paying, Final, the payout sheet PDF, a phone, no pot, removed
 git add -A && git commit && git push origin main  # Render deploys main to app.wcccmga.org
 ```
 Tests need `pip install playwright && playwright install chromium` and `cd tests && npm i xlsx@0.18.5`.
@@ -1099,6 +1100,22 @@ flight positions (lots matched by member id or name). **Results sheet (PDF)** = 
   names, score, ✓ or ▲ leading) and a format uses the existing `renderCompBoard`. Not built: the competitions on GameCast and on the leaderboard screen (`?view=board` shows the
   round's board only), on the rules sheet / the rules page, a printed or PDF sheet, a pot or payouts on a format competition, an entry-fee pot (the pot is the amount typed), a
   competition for part of the field, its own handicap allowance, skins validation or carry-overs, dots and the by-hand side games.
+  **The Skins payouts tab** (the owner, Dec 12, 2026, the day of the Fall Bash: "I also need a skins payout page for the tournament"). `tests/test_skinspay.py`. No SQL. A tournament
+  tab **Skins payouts** (`TT` 'skins', right after Rounds & results; `tournamentTabs` shows it only while a round carries a skins competition — `tSkinsOn(t)` / `tSkinsRounds(t)`,
+  rounds.js) → `tSkins(el,t)`: a block per skins competition (`[data-skins]`): Final / **Every hole is in** / **Provisional** chip, *Change the pot* (Event details), Leaderboard,
+  **Payout sheet (PDF)**; four KPIs (Pot · Skins won, with the tied holes · Each skin · Paid out "$312.50 of $1,000.00 · 5 of 16 players"); **who is paid** — a row per team
+  (`[data-sku]`: its skins and holes, its money) and under it **every player's share** (`[data-skpl]`), then **By hole** (`[data-skh]`; a row opens the scorecard; the tied holes
+  named). golf.js **`skinsPayout(ev, k)`** is the one sum (on top of `unitSkins` / `skinsPurse`): `{R, M, won, units [{key, label, name, team, holes, n, amt, players [{id, name,
+  amt, paid, stale}]}], final, settled, pot, each, total, players, paidN, paidAmt, stale}` — a team's money ÷ its players to the cent, **the odd cents to the first names on the
+  team**; `settled` = the round is final, or every unit has started and no hole is leading, waiting or unplayed. **Paid marks**: a select per player (`SKIN_PAY`: Cash · Shop credit ·
+  Club account · Check · Zelle) and one on the team row that pays the whole team (or marks it not paid) → `setSkinPaid(ev, k, ids, method)` writes `ev.sidePaid[<side id>][<player id>]
+  = {method, amt, at}` on the event — one write to the organization's document, **never published** (`publicEvent` does not carry it, nor the pot). **Nothing can be marked paid
+  while it is provisional** (the selects are off and the banner says what is still out); a score corrected after a payment flags it ("marked paid at $62.50 — it is $50.00 now",
+  the `[data-skstale]` banner) rather than changing the record. With no pot set the page lists the skins with no money. `skinsPayoutPDF(t, {returnDoc})` (jsPDF, the results sheet's
+  band): *Who is paid* — team, its skins and holes, the amount, each player's share with a tick box (or the method once paid) — the total, then *Skins by hole* and the tied holes;
+  names only, and the foot says it is for the committee. The event's skins card on the Leaderboard tab links to the page (`[data-skpage]`). Not built: the page for a Golf event
+  that is not a tournament round or for individual formats beyond what `unitSkins` already gives (a one-player unit is one row), a winners sheet without money for posting (the
+  phones' skins board is that), a CSV, posting skins money to member accounts or the Treasury ledger, an image for BAND, uneven splits inside a team.
   **Special holes with one team score** (the owner, the same day, on his rule sheet's "Holes #1 & #18 - Round Robin: Players alternate shots in rotation until the ball is
   holed. Record one team score" — 18 sits in the shamble nine: "make sure that you also take into account the rules on hole 1 and 18… scoring should take that into account as
   well"): Event details → **One team score on holes** (`#geTH`, "1, 18"; shown on a team round with an own-ball nine) → `ev.teamHoles` (in `ROUND_KEYS`, so the round carries
