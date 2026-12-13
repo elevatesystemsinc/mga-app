@@ -152,13 +152,14 @@ function tournamentResults(t,basis){
       const val=unit==='strokes'?(basis==='net'&&row.netToPar!=null?row.netToPar:row.toPar):unit==='points'?row.pts:unit==='holes'?row.holesUp:row.pts;
       u.rounds[r.id]={unit,val,n:row.n,thru:row.thru,complete:row.thru==='F'||!!row.over,gross:row.gross,net:row.net,groupId:row.groupId||'',pid:row.team?((row.members||[])[0]||''):row.id,txt:unit==='strokes'?toParTxt(val):unit==='match'?row.status:((unit==='holes'&&val>0?'+':'')+val)}; }); });
   const unit=kinds.length?(new Set(kinds).size>1?'mixed':kinds[0]):'', mixed=unit==='mixed';
-  const list=[...units.values()].map(u=>{ const played=rs.filter(r=>u.rounds[r.id]&&u.rounds[r.id].n>0); const total=played.reduce((a,r)=>a+u.rounds[r.id].val,0);
-    return Object.assign(u,{played:played.length,total,complete:played.length===rs.length&&played.every(r=>u.rounds[r.id].complete),totalTxt:unit==='strokes'?toParTxt(total):unit==='holes'&&total>0?'+'+total:String(total)}); }).filter(u=>u.played);
+  const every=[...units.values()].map(u=>{ const played=rs.filter(r=>u.rounds[r.id]&&u.rounds[r.id].n>0); const total=played.reduce((a,r)=>a+u.rounds[r.id].val,0);
+    return Object.assign(u,{played:played.length,total,complete:played.length===rs.length&&played.every(r=>u.rounds[r.id].complete),totalTxt:unit==='strokes'?toParTxt(total):unit==='holes'&&total>0?'+'+total:String(total)}); });
+  const waiting=every.filter(u=>!u.complete).map(u=>({key:u.key,name:u.name,isTeam:u.isTeam,played:u.played})), list=every.filter(u=>u.played);   /* waiting = on a round's board without a finished card in every round */
   const key=u=>mixed?0:unit==='strokes'?u.total:-u.total;
   list.sort((a,b)=>key(a)-key(b)||b.played-a.played||a.name.localeCompare(b.name));
   const rank=(arr,prop)=>{ let pos=0,prev=null; arr.forEach((u,i)=>{ const k=key(u)*1000+(rs.length-u.played); if(prev===null||k!==prev){ pos=i+1; prev=k; } u[prop]=pos; }); arr.forEach(u=>{ u[prop+'Txt']=(arr.filter(x=>x[prop]===u[prop]).length>1?'T':'')+u[prop]; }); };
   rank(list,'pos'); [...new Set(list.map(u=>u.flight))].forEach(f=>rank(list.filter(u=>u.flight===f),'flightPos'));
-  return {rounds:rs,unit,mixed,list,final:rs.length>0&&rs.every(r=>roundEvent(r).status==='final')};
+  return {rounds:rs,unit,mixed,list,waiting,final:rs.length>0&&rs.every(r=>roundEvent(r).status==='final')};
 }
 /* finishes per flight → the Calcutta lots' places (teams matched by member) */
 function sendFinishesToCalcutta(t,R){

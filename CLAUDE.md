@@ -179,6 +179,7 @@ python3 tests/test_budgetlog.py # the budget change log against the fake: two lo
 python3 tests/test_teebox.py   # tee boxes played on the scoring page against the fake: the switch in Tournament details, no score before the tee box, a box used up struck out and refused by the server (a stale phone, another group's ID), the back nine fresh, a pick changed, the Tee box row on the phone's and the hub's scorecard, off, Reset setup → Scores
 python3 tests/test_boardscroll.py # the leaderboard screen scrolls by itself: rest, crawl with the title and column heads held, the foot, the fade, the top again; a repaint keeps the place; a hand on the page; a short board; scroll=0; two flights in turn; a phone's own board never moves
 python3 tests/test_skinspay.py # a tournament's Skins payouts tab against the fake: no tab without skins, provisional mid-round, each team's money and each player's share to the cent, paying a team / a player (marks on the event, never published), a score corrected after paying, Final, the payout sheet PDF, a phone, no pot, removed
+python3 tests/test_resultsmail.py # the Results template on a tournament's Communications tab: the top three filled in from the scores with scoring still open and no scores loaded, a fresh read on the pick, a tie, an unfinished card named in a [bracket], closed, Start from, nothing scored
 git add -A && git commit && git push origin main  # Render deploys main to app.wcccmga.org
 ```
 Tests need `pip install playwright && playwright install chromium` and `cd tests && npm i xlsx@0.18.5`.
@@ -1831,8 +1832,7 @@ again, Send again reopens it on the tournament). **Templates written for that to
 team size and round formats, entry fee, the shotgun time, the links its pages have right now — the sign-up page while registration is open, the rules & pairings
 page once groups exist, live scoring and the leaderboard — who is in, who has not paid, the sponsors): Registration is open · Last call to sign up (both to *active
 members not signed up*) · What to know before you play (with the schedule) · Pairings & hole assignments are posted · Entry fee reminder (only while someone is not
-marked paid; to them) · Schedule change or weather (a blank in [brackets]) · Live scoring is on · Results (the top three of each flight from `tournamentResults` once
-every round is final, else a blank; to all active members) · Thank you (names the sponsors). Each fills the subject, the e-mail, a short text and the audience; all
+marked paid; to them) · Schedule change or weather (a blank in [brackets]) · Live scoring is on · Results (the top three of each flight, filled in from the scores — see *The Results template fills itself* below; to all active members) · Thank you (names the sponsors). Each fills the subject, the e-mail, a short text and the audience; all
 of it is editable before it goes. **A board's own**: the composer's *Save as a template* keeps the notice on the tournament (`t.commsTpl = [{id, name, subject, html,
 sms, band, aud}]`, one write to the organization's document), listed under *Start from* and as a tile with ✕. **The composer is the hub's** (`ntComposer`), opened
 with `NT.draft.scope = <tournament id>` (`ntEventDraft(t, template)`): it renders inside the tab (`emb`), adds *Start from* (asks before replacing what is written),
@@ -1844,7 +1844,18 @@ address typed on the sponsor), then all active members · everyone · the board 
 picker with the event preset to the tournament. **Send asks first when a blank in [brackets] is still in the message** (any notice). **Found on the way**: a
 background render (a remote save, the 20 s live-score poll on a tournament page) rebuilt the rich editor under the cursor — `render()` now keeps a contenteditable
 box's cursor (`caretOffset` / `caretSet`, ui.js) and `scoresShown()` holds the poll while one is focused; the tournament's tab bar keeps the open tab in sight when
-it scrolls sideways. Not built: templates shared across tournaments or kept for next year's copy of the tournament, a notice sent by itself on a schedule (the night
+it scrolls sideways. **The Results template fills itself** (the owner, Dec 13, 2026, the day after the Fall Bash, on a Results notice that still read
+"[The winners]": "the winners should be automatically filled in on these templates… Send the top 3 automatically when I go to send results"). Two causes: the
+template waited for every round to be CLOSED (`R.final`), and this tab never loaded the scores, so a hub opened straight onto Communications had none.
+Now `ntEventWinners(t)` → `{lines, lead, out, final}` ranks the units with a FINISHED card in every round (`tournamentResults` answers `waiting` = those
+without one) and lists the top three of each flight — "1. Team 6 — names (−22)", a tie as "T2", the team number when the unit is a field team — whether
+or not anyone pressed Close scoring; `lead` (first place, last names) goes into the typed text ("Winners: …"; a club on Flagstick's own notices keeps
+Flagstick's words). While scoring is open and a team has no finished card, the e-mail carries one line in [brackets] naming them ("[No finished card yet
+for Team 4, Team 6 — check the top three before sending]"), which Send asks about; a closed round carries none. **The scores are read fresh the moment
+the template is picked** (`ntEventTemplate(t, id)` → `ntScoresFresh(t)` for a template marked `scores`; the tile and the composer's *Start from* both go
+through it), and the tab loads them for the tile's hint. Rounds in different units (`R.mixed`) still leave the blank. `tests/test_resultsmail.py`. Not
+built: the skins winners or the full finishing order in the notice, gross winners beside net, the winners in Flagstick's own text notice.
+Not built: templates shared across tournaments or kept for next year's copy of the tournament, a notice sent by itself on a schedule (the night
 before, on publishing pairings), a per-round audience by tee time or flight, a filter on the main hub by tournament, the same tab on a Golf event that is not a
 tournament or on a small group's game, a tournament's text threads (replies stay in Settings → Communications → the inbox).
 

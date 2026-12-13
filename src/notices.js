@@ -158,9 +158,22 @@ function ntEventFacts(t){ const rs=(typeof tournamentRounds==='function'?tournam
   const reg=t.reg&&t.reg.token&&t.reg.status==='open'&&typeof signupLink==='function'?signupLink(t):'', live=ev&&ev.slug&&typeof scoringLink==='function'?scoringLink(ev):'';
   let formats=''; try{ const f=rs.map(r=>({d:dayLabel(t,r.day),f:typeof formatSummary==='function'?formatSummary(r):''})).filter(x=>x.f); formats=f.length>1?f.map(x=>x.d.replace(/ · Day \d+$/,'')+': '+x.f).join('; '):(f[0]||{}).f||''; }catch(_){ }
   return {t,rs,ev,grouped,course,when,fee,size,formats,shotgun:sg&&typeof fmtTime==='function'?fmtTime(sg):sg,reg,rules:grouped&&ev.slug&&typeof rulesLink==='function'?rulesLink(ev):'',score:live,board:live?live+'&view=board':'',inField:ntFieldPeople(t).length,unpaid:fee>0?ntFieldPeople(t,f=>!f.paid).length:0,sponsors:(t.sponsors||[]).map(s=>s.company||s.name||'').filter(Boolean)}; }
-/* the winners, once every round is final: the top three of each flight, names and totals only */
-function ntEventWinners(t){ try{ if(typeof tournamentResults!=='function') return []; const R=tournamentResults(t,'net'); if(!R.final||!R.list.length) return []; const fl=[...new Set(R.list.map(u=>u.flight||''))].sort(); const out=[];
-    fl.forEach(f=>R.list.filter(u=>(u.flight||'')===f).sort((a,b)=>a.flightPos-b.flightPos).filter(u=>u.flightPos<=3).forEach(u=>out.push((f&&fl.length>1?'Flight '+f+' — ':'')+(fl.length>1?u.flightPosTxt:u.posTxt)+'. '+u.name+(R.mixed?'':' ('+u.totalTxt+')')))); return out; }catch(_){ return []; } }
+/* the winners for a results notice: the top three of each flight among those who have finished, from the scores as they stand — it never waits for
+   Close scoring (the owner, Dec 13, 2026, the day after the Fall Bash, on a Results template that still read "[The winners]": "Send the top 3 automatically
+   when I go to send results"). → {lines (the e-mail's list), lead (first place, last names, for a text), out (names without a finished card while scoring is open)} */
+function ntEventWinners(t){ const W={lines:[],lead:[],out:[],final:false}; try{ if(typeof tournamentResults!=='function') return W; const R=tournamentResults(t,'net'); W.final=!!R.final; if(R.mixed) return W;
+    const fin=R.list.filter(u=>u.complete), use=fin.length?fin:(R.final?R.list:[]); if(!use.length) return W;
+    const last=s=>String(s||'').split(' / ').map(x=>x.trim().split(/\s+/).pop()).join(' / '), tm=u=>u.isTeam&&/^T\d+$/.test(u.key)?'Team '+u.key.slice(1):'';
+    if(!R.final) W.out=(R.waiting||[]).map(u=>tm(u)||u.name);
+    const fl=[...new Set(use.map(u=>u.flight||''))].sort(), many=fl.length>1;
+    fl.forEach(f=>{ const a=use.filter(u=>(u.flight||'')===f), pos=new Map(); let at=0, prev=null; a.forEach((u,i)=>{ if(prev===null||u.total!==prev){ at=i+1; prev=u.total; } pos.set(u,at); });
+      a.filter(u=>pos.get(u)<=3).forEach(u=>{ const tie=a.filter(x=>pos.get(x)===pos.get(u)).length>1; W.lines.push((many?'Flight '+f+' — ':'')+(tie?'T':'')+pos.get(u)+'. '+(tm(u)?tm(u)+' — ':'')+u.name+' ('+u.totalTxt+')'); });
+      const first=a.filter(u=>pos.get(u)===1); if(first.length) W.lead.push((many?'Flight '+f+': ':'')+first.map(u=>last(u.name)).join(' and ')+' ('+first[0].totalTxt+')'); }); }catch(_){ } return W; }
+/* the scores behind a tournament's results, read fresh — this tab never loaded them, so a hub opened straight onto Communications had none and the winners stayed blank */
+function ntScoresFresh(t){ if(typeof CLOUD==='undefined'||!CLOUD||!sessionOK||typeof fetchScores!=='function'||typeof roundEvent!=='function') return Promise.resolve();
+  return Promise.all((t.rounds||[]).map(r=>roundEvent(r)).filter(Boolean).map(ev=>fetchScores(ev).catch(()=>false))).then(()=>{},()=>{}); }
+/* a template for a tournament, by id, written now; one that quotes the results reads the scores first */
+function ntEventTemplate(t,id){ const of=()=>ntEventTemplates(t).find(x=>x.id===id)||null, tp=of(); return tp&&tp.scores?ntScoresFresh(t).then(of):Promise.resolve(tp); }
 /* the notices a tournament usually sends, already written for this one — each is a starting point the sender edits; the board's own saved ones follow */
 function ntEventTemplates(t){ const F=ntEventFacts(t), N=esc(t.name), n=t.name, P=x=>'<p>'+x+'</p>', A=(u,l)=>`<a href="${esc(u)}">${esc(l)}</a>`, UL=a=>a.length?'<ul>'+a.map(x=>'<li>'+x+'</li>').join('')+'</ul>':'';
   const where=(F.when?', '+esc(F.when):'')+(F.course?' at '+esc(F.course):''), whenT=F.when?', '+F.when:'';
@@ -188,9 +201,10 @@ function ntEventTemplates(t){ const F=ntEventFacts(t), N=esc(t.name), n=t.name, 
   add({id:'live',name:'Live scoring is on',aud:'field',house:'scoring',hint:F.score?'With the scoring and leaderboard links':'The links appear once the round has its scoring event',
     subject:n+' — live scoring is on',html:P(`Live scoring is on for the <b>${N}</b>. One player in each group keeps the scores, with the group ID on your scorecard.`)+(F.score?P(A(F.score,'Open live scoring')+' · '+A(F.board,'Watch the leaderboard')):''),
     sms:`Live scoring is on for the ${n}.${F.board?' Leaderboard: '+F.board:''}`});
-  add({id:'results',name:'Results',aud:'active',house:'results',hint:win.length?'With the winners, from the final results':'The winners fill in once every round is closed',
-    subject:n+' — results',html:P(`The <b>${N}</b> is in the books. Congratulations to the winners:`)+(win.length?UL(win.map(esc)):P('[The winners]'))+(F.board?P(A(F.board,'The full leaderboard')):'')+P('Thank you to everyone who played.'),
-    sms:`Results are in for the ${n}.${F.board?' '+F.board:''}`});
+  const wl=win.lines, wo=win.out, outTxt=wo.length?wo.slice(0,4).join(', ')+(wo.length>4?' and '+(wo.length-4)+' more':''):'';
+  add({id:'results',name:'Results',aud:'active',house:'results',scores:true,hint:wl.length?(wo.length?'The top three so far — '+wo.length+' still to finish':'With the top three'+(win.lines.some(x=>/^Flight /.test(x))?' of each flight':'')+', from the scores'):'The top three fill in from the scores as the cards come in',
+    subject:n+' — results',html:P(`The <b>${N}</b> is in the books. Congratulations to the winners:`)+(wl.length?UL(wl.map(esc))+(wo.length?P(esc('[No finished card yet for '+outTxt+' — check the top three before sending]')):''):P('[The winners]'))+(F.board?P(A(F.board,'The full leaderboard')):'')+P('Thank you to everyone who played.'),
+    sms:`Results are in for the ${n}.${win.lead.length&&win.lead.length<=3?' '+(win.lead.length>1?'Winners — ':'Winners: ')+win.lead.join('; ')+'.':''}${F.board?' '+F.board:''}`});
   add({id:'thanks',name:'Thank you',aud:'field',house:'',hint:F.sponsors.length?'To the field, naming the sponsors':'To the field',
     subject:'Thank you — '+n,html:P(`Thank you for playing in the <b>${N}</b>.`)+(F.sponsors.length?P('And thank you to our sponsors: '+esc(F.sponsors.join(', '))+'.'):'')+P('We hope to see you at the next one.'),
     sms:`Thank you for playing in the ${n}. See you at the next one.`});
@@ -203,6 +217,7 @@ function tComms(el,t){
   if(KEYMODE){ el.innerHTML='<div class="card"><div class="empty"><b>Notices need a signed-in login</b><span>An admin link cannot send e-mail or texts. Sign in with a board or staff login to write to the field.</span></div></div>'; return; }
   if(!NT.loaded){ ntLoad().then(()=>render()); } if(typeof BAND!=='undefined'&&!BAND.loaded){ bandLoad().then(()=>render()); } if(!NT.deliv&&ntDelivOn()){ ntDelivLoad().then(()=>render()); } if(typeof SMS!=='undefined'&&!SMS.loaded){ smsLoad().then(()=>render()); }
   ntLoadT(t.id);
+  if(CLOUD&&sessionOK&&typeof loadScores==='function'&&typeof roundEvent==='function') (t.rounds||[]).forEach(r=>{ const ev=roundEvent(r); if(ev&&!golfScores[ev.id]) setTimeout(()=>loadScores(ev),0); });
   if(NT.draft&&NT.draft.scope===t.id) return ntComposer(el);
   const rows=ntRowsFor(t), TP=ntEventTemplates(t), F=ntEventFacts(t), fld=ntFieldPeople(t), mail=fld.filter(ntMailOK).length, txt=ntTextRecipients('field',{tid:t.id}).to.length;
   const tile=x=>`<div class="tplc" role="button" tabindex="0" data-tpl="${esc(x.id)}"><b>${esc(x.name)}</b><small>${esc(x.hint||'')}</small>${x.saved?`<button class="ib tplx" data-tplrm="${esc(x.id)}" title="Remove this saved template" aria-label="Remove this saved template">×</button>`:''}</div>`;
@@ -215,7 +230,7 @@ function tComms(el,t){
       <div class="t fit" id="tcRows">${rows.length?rows.map(x=>ntRowHTML(x,{noT:true})).join(''):'<div class="tr"><span class="muted">Nothing sent about this tournament yet. Pick a template above, or Send new notice for a blank one.</span></div>'}</div></div>`;
   $('tcNew').onclick=()=>{ NT.draft=ntEventDraft(t,null); render(); };
   const pb=$('tcPair'); if(pb) pb.onclick=()=>emailFieldDrawer(t);
-  el.querySelectorAll('[data-tpl]').forEach(b=>{ const open=()=>{ NT.draft=ntEventDraft(t,TP.find(x=>x.id===b.dataset.tpl)); render(); }; b.onclick=open; b.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); open(); } }; });
+  el.querySelectorAll('[data-tpl]').forEach(b=>{ const open=()=>{ if(b.classList.contains('busy')) return; b.classList.add('busy'); ntEventTemplate(t,b.dataset.tpl).then(tp=>{ NT.draft=ntEventDraft(t,tp||TP.find(x=>x.id===b.dataset.tpl)); render(); }); }; b.onclick=open; b.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); open(); } }; });
   el.querySelectorAll('[data-tplrm]').forEach(b=>b.onclick=e=>{ e.stopPropagation(); if(!confirm('Remove this saved template?')) return; t.commsTpl=(t.commsTpl||[]).filter(x=>x.id!==b.dataset.tplrm); persist(); render(); });
   el.querySelectorAll('[data-nt]').forEach(x=>x.onclick=()=>ntView(rows.find(y=>y.id===x.dataset.nt),t));
 }
@@ -278,7 +293,7 @@ function ntComposer(m){ const d=NT.draft, A=ntAudiences(); const opt=()=>({tid:d
   const L=$('ntL'), Q=$('ntQ'), CH=$('ntChosen'); const paintChosen=()=>{ CH.innerHTML=d.picked.map(p=>`<span class="chip">${esc(memberName(p))} <button class="ib" data-rm="${esc(p.id)}" style="width:18px;height:18px">×</button></span>`).join(''); CH.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{ d.picked=d.picked.filter(p=>p.id!==b.dataset.rm); paintChosen(); paintCount(); }); };
   Q.oninput=()=>{ const q=Q.value.trim().toLowerCase(); L.innerHTML=q?pool.filter(p=>memberName(p).toLowerCase().includes(q)&&!d.picked.some(x=>x.id===p.id)).slice(0,8).map(p=>`<div class="mr" style="grid-template-columns:1fr auto;cursor:pointer" data-add="${esc(p.id)}"><span>${esc(memberName(p))}</span><span class="muted" style="font-size:12px">${esc(p.email||(p.phone?smsPretty(p.phone):'no e-mail or mobile'))}</span></div>`).join('')||'<div class="mr muted">No one by that name</div>':''; L.querySelectorAll('[data-add]').forEach(x=>x.onclick=()=>{ const p=pool.find(y=>y.id===x.dataset.add); if(p) d.picked.push(p); Q.value=''; L.innerHTML=''; paintChosen(); paintCount(); }); };
   paintChosen(); paintCount(); paintSms();
-  if(sc){ $('ntTpl').onchange=()=>{ save(); const tp=TP.find(x=>x.id===fv('ntTpl')); if(!tp){ d.tpl=''; return; } if((d.subject||mailText(ntBodyOnly(d.html||'')).trim()||d.sms||d.band)&&!confirm('Replace what is written with “'+tp.name+'”?')){ $('ntTpl').value=d.tpl||''; return; } ntApplyTemplate(d,tp,sc); render(); };
+  if(sc){ $('ntTpl').onchange=()=>{ save(); const tp=TP.find(x=>x.id===fv('ntTpl')); if(!tp){ d.tpl=''; return; } if((d.subject||mailText(ntBodyOnly(d.html||'')).trim()||d.sms||d.band)&&!confirm('Replace what is written with “'+tp.name+'”?')){ $('ntTpl').value=d.tpl||''; return; } ntEventTemplate(sc,tp.id).then(x=>{ ntApplyTemplate(d,x||tp,sc); render(); }); };
     $('ntTplSave').onclick=()=>{ save(); const name=(prompt('Name this template — it is kept with '+sc.name,d.subject||'')||'').trim(); if(!name) return; const id=uid(); sc.commsTpl=(sc.commsTpl||[]).concat([{id,name,subject:d.subject,html:d.src?ntBodyOnly(d.html):d.html,sms:d.sms,band:d.band,aud:d.aud}]); d.tpl=id; persist(); toast('Saved — it is under Start from on this tournament'); render(); }; }
   if(house) houseWire(m,'ntH',d.smsT,()=>{ $('ntSms').value=housePreview(d.smsT); save(); paintSms(); });
   // the toolbar: execCommand is what every browser still runs contenteditable on
