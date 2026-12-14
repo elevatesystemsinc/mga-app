@@ -7567,7 +7567,7 @@ function vGameDesign(m){
   <div class="card pad" style="display:flex;flex-direction:column;gap:14px"><h2 class="h2">The day</h2>
     <div class="frow2">${field('Name','gdName',d.name,{ph:'e.g. Friday game'})}<div class="frow2"><div class="fld"><label class="lbl" for="gdCourse">Course</label><select class="inp" id="gdCourse">${courseOptionsHTML(d.course)}</select></div>${field('Tee','gdTee',d.tee||'White',{type:'select',options:((courseById(d.course)||courses[0]||{tees:[]}).tees||[]).map(t=>[t.name,t.name]),hint:'The game default — any group or player can differ'})}</div></div>
     <div class="frow2">${field('Date','gdDate',d.date,{type:'date'})}${field('Tee time','gdTime',d.time||'',{type:'time'})}</div>
-    ${field('When a skin fails validation, the call-out says','gdFail',d.failWord||'',{ph:'Didn’t validate',hint:'This game only. Leave blank for the usual wording; the phones say the same.'})}
+    ${d.pots.some(p=>p.kind==='skins')?field('When a skin fails validation, the call-out says','gdFail',d.failWord||'',{ph:'Didn’t validate',hint:'This game only. Leave blank for the usual wording; the phones say the same.'}):''}
     <div class="frow2"${cart?' hidden':''}><div class="fld"><span class="lbl">Money changes hands</span>${seg('gdWhen',[['after','After the round'],['before','Before the round']],d.payWhen||'after')}<p class="hint">After: the sheet leads with results and the settlement. Before: it leads with who has paid in.</p></div>
       <div class="fld"><span class="lbl">Settlement</span>${seg('gdSettle',[['pot','Pot — everyone puts in, winners pull out'],['net','Net — one figure per player']],d.settle||'pot')}</div>
       <div class="fld"><span class="lbl">Handicaps</span>${seg('gdHcp',[['full','Full — one allowance across the board'],['usga','USGA allowances — 95% stroke play, 85% best ball…']],d.hcp||'full')}<div style="display:flex;gap:10px;align-items:center;margin-top:8px"><input class="inp" id="gdAllow" type="number" inputmode="decimal" min="1" max="150" step="1" value="${d.allowPct!=null&&d.allowPct!==''?esc(d.allowPct):''}" placeholder="100" style="width:96px" aria-label="Allowance for the day"><span class="muted" style="font-size:13px">% allowance for the day — blank is 100%; a competition below may make its own exception</span></div></div></div>
@@ -7588,7 +7588,7 @@ function vGameDesign(m){
   const rerender=()=>render();
   $('gdBack').onclick=$('gdCancel').onclick=()=>{ if(!confirm('Leave without saving?')) return; GD=null; view.gdesign=null; render(); };
   const del=$('gdDelete'); if(del) del.onclick=()=>{ const g=gamesData().find(x=>x.id===GD.id); if(!g) return; if(!confirm(`Delete ${gameTitle(g)} on ${shortDate(g.date)}? Its scoring event, scores and money record go with it.`)) return; deleteGame(g); GD=null; view.gdesign=null; view.gameId=null; persist(); render(); toast('Game deleted'); };
-  const readAll=()=>{ d.name=fv('gdName'); d.course=fv('gdCourse'); d.tee=fv('gdTee')||d.tee||'White'; d.date=fv('gdDate'); d.time=fv('gdTime'); d.notes=fv('gdNotes'); d.rules=fv('gdRules'); d.payWhen=$('gdWhen').dataset.val; d.settle=$('gdSettle').dataset.val; d.hcp=$('gdHcp').dataset.val; d.failWord=fv('gdFail').trim(); { const a=parsePct(fv('gdAllow')); if(a==null||a===100) delete d.allowPct; else d.allowPct=a; }
+  const readAll=()=>{ d.name=fv('gdName'); d.course=fv('gdCourse'); d.tee=fv('gdTee')||d.tee||'White'; d.date=fv('gdDate'); d.time=fv('gdTime'); d.notes=fv('gdNotes'); d.rules=fv('gdRules'); d.payWhen=$('gdWhen').dataset.val; d.settle=$('gdSettle').dataset.val; d.hcp=$('gdHcp').dataset.val; if($('gdFail')) d.failWord=fv('gdFail').trim();   /* the box is only there when the game has skins; a hidden box never clears the word */ { const a=parsePct(fv('gdAllow')); if(a==null||a===100) delete d.allowPct; else d.allowPct=a; }
     for(const pot of d.pots){ const v=id=>fv(id+'_'+pot.id); pot.name=v('gdN')||pot.name; if(pot.kind!=='manual'&&pot.kind!=='swing') pot.entry=n0(v('gdE'));
       if(pot.kind==='swing'){ const r=swingRules(pot); if($('gdSwF_'+pot.id)){ r.front=Math.max(0,n0(v('gdSwF'))); r.back=Math.max(0,n0(v('gdSwB'))); } pot.entry=0; pot.rules.live=$('gdLive_'+pot.id)?$('gdLive_'+pot.id).checked:pot.rules.live!==false; }
       const NP=$('gdNP3_'+pot.id); if(NP) pot.rules.noPar3=NP.checked; const AL=$('gdAl_'+pot.id); if(AL){ const a=parsePct(AL.value); if(a==null) delete pot.rules.allow; else pot.rules.allow=a; }
@@ -14818,7 +14818,7 @@ if(tourWanted()) setInterval(tourAuto,500);
    page counts, and a reload is tried once per build — if the page that comes back is still the old one, the CDN
    hasn't caught up; wait a while before trying that build again. */
 (function(){
-  const ME='20261214170426', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
+  const ME='20261214170758', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
   const typing=()=>{ const a=document.activeElement; return a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value&&a.type!=='search'; };
   const safe=()=>!typing()&&(typeof window.__canReload!=='function'||window.__canReload());
   const tried=()=>{ try{ const [b,t]=(sessionStorage.getItem(KEY)||'').split('|'); return b?{build:b,at:+t||0}:null; }catch(_){ return null; } };
