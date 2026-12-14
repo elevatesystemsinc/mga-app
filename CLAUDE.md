@@ -181,6 +181,7 @@ python3 tests/test_boardscroll.py # the leaderboard screen scrolls by itself: re
 python3 tests/test_skinspay.py # a tournament's Skins payouts tab against the fake: no tab without skins, provisional mid-round, each team's money and each player's share to the cent, paying a team / a player (marks on the event, never published), a score corrected after paying, Final, the payout sheet PDF, a phone, no pot, removed
 python3 tests/test_resultsmail.py # the Results template on a tournament's Communications tab: the top three filled in from the scores with scoring still open and no scores loaded, a fresh read on the pick, a tie, an unfinished card named in a [bracket], closed, Start from, nothing scored
 python3 tests/test_swing.py     # The Swing: the designer's two stakes, Pick the swingers, the figures bet by bet (zero-sum, a tie a push, open bets), net strokes, Settle (signed figures, who pays whom), the phone's board, the Finish tab, the hub taking it in, GameCast without it
+python3 tests/test_scoreentry.py # scores entered in the hub a card at a time: digits move on and save, a ten, an ace, Backspace, Next player, tabs, a bad score, Done / Close, Next group, a card per team in a scramble, locked one-ball holes, a row per hole against the fake
 git add -A && git commit && git push origin main  # Render deploys main to app.wcccmga.org
 ```
 Tests need `pip install playwright && playwright install chromium` and `cd tests && npm i xlsx@0.18.5`.
@@ -721,6 +722,20 @@ Tournament = { id, name, season, days, startDate, field:[{id,memberId,team,paid,
     Not built: picking the swingers from a phone (the hub's game page does it — the admin link works), a random draw of the swingers, new swingers at the turn or
     per nine, a cap on what a hole can cost, birdies doubling, The Swing on GameCast (`liveComps` there leaves it out) and on the wall leaderboard's rotation,
     the game sheet PDF beyond the rules in words, a per-hole breakdown per field player.
+- **Scores entered in the hub, a card at a time** (the owner, Dec 14, 2026, on the old hole × player grid at phone width: "if they arent gonna do live scoring. I
+  need to be able to go player by player and go through their whole card before going to the next player. This screen needs to be MUCH cleaner. This should be
+  the same for Any live scoring event"). golf.js `scoreSheet(ev, grp, startPid?)` — the ONE drawer behind a game's **Enter scores**, an event's group editor
+  (Scores) and **Correct scores** on a scorecard (which opens it on that player). `tests/test_scoreentry.py`. A tab per player (first name, "9 of 18" or the
+  total), ONE card on screen: the name, course handicap and tee, the total and to-par, then the front and back nines as a row of nine boxes each (hole number
+  above, par below; `.se-*` in head.html), always in card order 1–18 wherever the group started. **A typed score moves to the next hole by itself** (a 1 waits for
+  a second digit — 10 and up — or Enter; arrows move; Backspace in an empty box steps back; after 18 the focus is on the button), **every hole is saved the
+  moment its box is left** through `setScore` (a row in `golf_scores`, as a phone writes it — nothing waits for a Save; "All scores saved" / "Saving…" under the
+  card), a score outside 1–20 turns the box red and holds the card, an emptied box deletes the hole. The foot button is **Next player ›** (Done on the last card,
+  with **Next group · CODE ›** beside it); Close and the X keep whatever was typed and repaint the page behind (`openDrawer`'s new `onClose` and `noFocus`).
+  One-ball formats: a hole `holeFormat` scores as one team ball is entered once, on the card of the team's first player in the group (`groupTeams` captain) — a
+  round that is one ball on all 18 has **a card per team** ("Tobey / Fellows", Next team ›), a round with some one-ball holes (scramble front, a "one team score"
+  hole) greys them on the partners' cards and says whose card they are on. The fake's upsert now keys `golf_scores` on (event, player, hole) as the table does.
+  Not built: tee-box picks from this drawer (a tournament tracking tee boxes still takes them from the phones), a whole-group grid view, pasting a card.
 - Arrays of objects carry stable `id`s — the merge (§3) matches by id. Keep it that way for anything new.
 - `_rev` (revision), `_w` (writer/client id), `_at` are bookkeeping, excluded from comparisons.
 - **Device-local, never in the shared doc:** cashier/check-in link status (`SHARE_ST`, `CKI_ST`), the cashier-link merge base (`localStorage mga_cbase_<tid>`), check-in base (`mga_ckibase_<tid>`).

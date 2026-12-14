@@ -96,8 +96,8 @@ function toast(msg,undo){ const t=$('toast'); t.innerHTML=esc(msg); if(undo){ co
 /* ---------- drawer ---------- */
 const drawerOpen=()=>$('drawer').classList.contains('show');
 let drawerCtx=null;
-function openDrawer({kicker='',title,body,save,saveLabel='Save',del,delLabel='Delete',wire,wide,delPlain}){
-  drawerCtx={save,del}; $('drawer').classList.toggle('wide',wide===true); $('drawer').classList.toggle('xwide',wide==='x');
+function openDrawer({kicker='',title,body,save,saveLabel='Save',del,delLabel='Delete',wire,wide,delPlain,onClose,noFocus}){
+  drawerCtx={save,del,onClose}; $('drawer').classList.toggle('wide',wide===true); $('drawer').classList.toggle('xwide',wide==='x');
   $('dKicker').textContent=kicker; $('dTitle').textContent=title; $('dBody').innerHTML=body;
   $('dFoot').innerHTML=`<div>${del?`<button class="btn${delPlain?'':' danger'}" id="dDel">${delPlain?'':I.trash}${esc(delLabel)}</button>`:''}</div><div class="actions"><button class="btn" id="dCancel">Cancel</button>${save?`<button class="btn pri" id="dSave">${esc(saveLabel)}</button>`:''}</div>`;
   $('drawer').classList.add('show'); $('scrim').classList.add('show');
@@ -106,9 +106,9 @@ function openDrawer({kicker='',title,body,save,saveLabel='Save',del,delLabel='De
   if(save) $('dSave').onclick=()=>{ const r=save(); if(r&&typeof r.then==='function'){ $('dSave').disabled=true; r.then(after).finally(()=>{ const b=$('dSave'); if(b) b.disabled=false; }); } else after(r); };
   if(del) $('dDel').onclick=()=>{ if(del()!==false){ closeDrawer(); persist(); render(); } };
   if(wire) wire($('dBody'));
-  const f=$('dBody').querySelector('input:not([type=checkbox]),select,textarea'); if(f) setTimeout(()=>f.focus(),60);
+  const f=noFocus?null:$('dBody').querySelector('input:not([type=checkbox]),select,textarea'); if(f) setTimeout(()=>f.focus(),60);   /* noFocus: the drawer places the cursor itself (the score entry starts on the first empty hole) */
 }
-function closeDrawer(){ $('drawer').classList.remove('show'); $('scrim').classList.remove('show'); drawerCtx=null;
+function closeDrawer(){ const oc=drawerCtx&&drawerCtx.onClose; $('drawer').classList.remove('show'); $('scrim').classList.remove('show'); drawerCtx=null; if(oc) try{ oc(); }catch(_){ }   /* onClose: a drawer that saves as it goes (the score entry) repaints the page behind it however it is closed */
 }
 const fv=id=>{ const e=$(id); return e?e.value.trim():''; };
 const fnum=id=>n0(fv(id));

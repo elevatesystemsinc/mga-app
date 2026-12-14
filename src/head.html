@@ -152,6 +152,26 @@ body{font-variant-numeric:lining-nums}
 .st-foot{padding:28px 0;font-size:13.5px;color:var(--muted);background:var(--ivory)} .st-foot-in{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap} .st-foot a{color:var(--navy)} .st-pow b{color:var(--navy);letter-spacing:.08em;text-transform:uppercase;font-size:12px}
 @media(max-width:980px){.st-top-nav{display:none} .st-tiles{grid-template-columns:minmax(0,1fr)} .st-hero h1{font-size:50px} .st-year{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:760px){.st-tbl tr.st-det td{padding-left:8px} .st-ent>div{grid-template-columns:minmax(0,1fr) 48px} .st-ent-k{display:none} .st-ent-d{display:block;grid-column:1} .st-tbl{font-size:13.5px} .st-tbl th,.st-tbl td{padding:7px 6px} .st-tbl td.rk{font-size:17px;width:40px} .st-tbl .opt{display:none} .site h2{font-size:30px} .st-top-in{height:60px} .st-top .st-btn{display:none} .st-hero{padding:36px 0 44px} .st-hero-in{flex-direction:column;align-items:flex-start;gap:18px} .st-logo{height:96px} .st-hero h1{font-size:38px} .st-lede{font-size:17px} .st-art{width:260px;height:260px;right:-60px;bottom:-60px} .st-cta .st-btn{flex:1 1 auto} .st-year{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px} .st-mm{padding:12px 10px 10px} .st-phead{padding:28px 0 26px} .st-phead h1{font-size:32px} .st-sec{padding:40px 0} .st-two{grid-template-columns:minmax(0,1fr);gap:24px} .st-regs-in{gap:12px} .st-regs-l{width:100%} .st-reg{width:100%;justify-content:space-between} .st-names{columns:2} .st-join-in{flex-direction:column;align-items:flex-start} .st-join .st-cta.col{flex-direction:row;width:100%} .st-join .st-btn{flex:1;min-width:0} .st-pill{flex-basis:84px;font-size:12px} .st-row-d{padding-left:0} .st-wrap{padding:0 18px} .st-nav-in{padding:8px 18px} .st-months{grid-template-columns:minmax(0,1fr)}}
+/* scores entered in the hub, a card at a time (golf.js scoreSheet) */
+.se-tabs{display:flex;gap:6px;overflow-x:auto;padding:2px 0 10px;scrollbar-width:none} .se-tabs::-webkit-scrollbar{display:none}
+.se-tab{flex:0 0 auto;display:flex;flex-direction:column;align-items:flex-start;gap:1px;min-width:74px;padding:7px 12px;border:1px solid var(--line);border-radius:11px;background:#fff;cursor:pointer;font:inherit;color:var(--navy);text-align:left}
+.se-tab b{font-size:13.5px;white-space:nowrap} .se-tab span{font-size:11.5px;color:var(--muted);font-variant-numeric:lining-nums tabular-nums} .se-tab.done span{color:#1F6B45;font-weight:700}
+.se-tab.on{background:var(--navy);border-color:var(--navy);color:#fff} .se-tab.on span{color:#D8B75F}
+.se-card{border:1px solid var(--line);border-radius:14px;padding:14px 14px 12px;background:#fff}
+.se-head{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;padding-bottom:10px;border-bottom:2px solid var(--gold)}
+.se-name{font-family:'Cormorant Garamond',serif;font-weight:700;font-size:25px;line-height:1.05;font-variant-numeric:lining-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.se-total{text-align:right;flex:0 0 auto;font-variant-numeric:lining-nums tabular-nums} .se-total b{display:block;font-size:27px;line-height:1;font-weight:800} .se-total span{font-size:12px;color:var(--muted)}
+.se-nine{margin-top:12px} .se-nh{display:flex;justify-content:space-between;align-items:baseline;font-size:11.5px;letter-spacing:.1em;text-transform:uppercase;font-weight:800;color:#7E5F1A;margin-bottom:5px}
+.se-nh .muted{letter-spacing:0;text-transform:none;font-weight:600;font-size:12.5px} .se-nh b{color:var(--navy);font-size:14px}
+.se-grid{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:5px}
+.se-c{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0} .se-h{font-size:12px;font-weight:800;color:var(--navy);font-variant-numeric:lining-nums}
+.se-p{font-size:11px;color:var(--muted);font-variant-numeric:lining-nums}
+.se-i{width:100%;height:46px;padding:0;text-align:center;font:inherit;font-size:19px;font-weight:800;color:var(--navy);border:1.5px solid var(--line);border-radius:9px;background:#FBFAF5;font-variant-numeric:lining-nums;-moz-appearance:textfield}
+.se-i:focus{outline:none;border-color:var(--navy);background:#fff;box-shadow:0 0 0 3px rgba(199,161,58,.35)}
+.se-i.u{color:#1F6B45;border-color:#9CC7AE;background:#F1F8F3} .se-i.oo{color:#A03A2A} .se-i.bad{border-color:#B3261E;background:#FDF1EF;color:#B3261E}
+.se-c.lk .se-i{background:repeating-linear-gradient(135deg,#F3EFE4 0 6px,#EAE4D3 6px 12px);color:var(--muted);border-style:dashed} .se-c.lk .se-h{color:var(--muted)}
+.se-foot{display:flex;align-items:center;gap:10px;margin-top:12px} .se-st{flex:1;text-align:center;font-size:12.5px;color:var(--muted)} .se-st.bad{color:#B3261E;font-weight:700}
+@media(max-width:640px){ .se-card{padding:12px 10px 10px} .se-grid{gap:4px} .se-i{height:44px;font-size:18px;border-radius:8px} .se-name{font-size:22px} }
 /* The Swing's card on a game page: hole rows and field rows; on a phone the hole row drops its extra words and W–L–T sits under the name */
 .mini .mr.swh{grid-template-columns:62px minmax(0,1fr) 96px} .mini .mr.swf{grid-template-columns:minmax(0,1fr) 130px 90px}
 @media(max-width:640px){ .mini .mr.swh{grid-template-columns:30px minmax(0,1fr) 70px} .mini .mr.swh .swx{display:none}

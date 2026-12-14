@@ -531,18 +531,68 @@ function editGroup(ev,grp){
       golfSave(ev); toast(grp?'Group saved':'Group '+code+' added'); return undefined; },
     del:grp?()=>{ ev.pool=(ev.pool||[]).concat(grp.players); ev.groups=ev.groups.filter(x=>x!==grp); golfSave(ev); toast('Group removed — its players are back on the Field'); }:null,delLabel:'Remove group'});
 }
-/* Board scorecard editor (corrections, or scoring from the hub) */
-function scoreSheet(ev,grp){
-  const pub=publicEvent(ev), c=pub.courses[grp.course], sc=scoresFor(ev), order=playOrder(grp.startHole);
-  const par=p=>c.par[p.set||'M']||c.par.M;
-  openDrawer({kicker:ev.name+' · Group '+grp.code,title:'Scores',saveLabel:'Save scores',
-    body:`<p class="hint">${esc(c.name)} · starts on hole ${grp.startHole}. Leave a hole blank if it hasn’t been played.</p><div class="tw"><table class="scard sheet num"><thead><tr><th>Hole</th>${grp.players.map(p=>`<th>${esc(p.name.split(' ')[0])}</th>`).join('')}<th>Par</th></tr></thead><tbody>
-      ${order.map(h=>`<tr><th scope="row">${h}</th>${grp.players.map(p=>`<td><input class="inp r" inputmode="numeric" data-sp="${p.id}" data-h="${h}" value="${(sc[p.id]||{})[h]||''}" aria-label="${esc(p.name)} hole ${h}"></td>`).join('')}<td class="muted">${par(grp.players[0]||{})[h-1]}</td></tr>`).join('')}
-      </tbody></table></div>`,
-    save:()=>{ const jobs=[];
-      document.querySelectorAll('[data-sp]').forEach(i=>{ const v=parseInt(i.value,10)||0, pid=i.dataset.sp, h=+i.dataset.h, was=+((sc[pid]||{})[h]||0);
-        if(v!==was&&(v===0||(v>=1&&v<=20))) jobs.push(setScore(ev,pid,h,v||null)); });
-      Promise.all(jobs).then(()=>{ render(); if(jobs.length) toast(jobs.length+' score'+(jobs.length===1?'':'s')+' saved'); }); }});
+/* Scores entered in the hub — a card at a time (the owner, Dec 14, 2026: "if they arent gonna do live scoring. I need to be able to go player by
+   player and go through their whole card before going to the next player. This screen needs to be MUCH cleaner. This should be the same for Any live
+   scoring event"). One player's card on screen: the two nines as a row of boxes each, in card order (1–18, as the paper card reads, wherever the group
+   started). A typed score moves to the next hole by itself (a 1 waits for a second digit — 10 and up — or Enter), every hole is saved the moment it is
+   left (exactly what a phone does: one row in golf_scores), and the button at the foot goes to the next player. A hole the format scores as ONE team
+   ball (a scramble, alternate shot, a "one team score" hole) is entered once, on the card of the team's first player; a round that is one ball all the
+   way round has a card per team. Every scoring event uses this drawer: a game's Enter scores, an event's group editor, Correct scores on a scorecard. */
+let SE_TOKEN=null;   /* the sheet on screen: a save that lands after another group's sheet opened must not paint into it */
+function scoreSheet(ev,grp,startPid){
+  const tok=SE_TOKEN={};
+  const pub=publicEvent(ev), pg=(pub.groups||[]).find(x=>x.id===grp.id)||{players:[]}, c=pub.courses[grp.course]||pub.courses[Object.keys(pub.courses)[0]], teams=groupTeams(pg);
+  const H=Array.from({length:18},(_,i)=>i+1), teamH=h=>(FORMATS[holeFormat(pub,h)]||{}).entry==='team', allTeam=H.every(teamH), anyTeam=H.some(teamH);
+  const capOf=new Map(); teams.forEach(t=>t.members.forEach(m=>capOf.set(m.id,t.captain.id)));
+  const last=n=>String(n||'').trim().split(' ').slice(-1)[0], teamNo=t=>/^T\d+$/.test(t.key)?'Team '+t.key.slice(1):(t.members.length>1?'Team':'');
+  /* the cards: a team each when every hole is one ball, else a player each */
+  const cards=allTeam?teams.map(t=>({id:t.captain.id,p:t.captain,name:t.members.length>1?t.members.map(m=>last(m.name)).join(' / '):t.captain.name,sub:teamNo(t),team:true}))
+                     :pg.players.map(p=>({id:p.id,p,name:p.name,sub:'',team:false}));
+  if(!cards.length){ toast('Nobody is in this group yet'); return; }
+  const parOf=p=>c.par[p.set||'M']||c.par.M, sc=()=>scoresFor(ev)||{}, val=(pid,h)=>+((sc()[pid]||{})[h])||0;
+  const pidFor=(cd,h)=>teamH(h)?(capOf.get(cd.id)||cd.id):cd.id, locked=(cd,h)=>!allTeam&&teamH(h)&&capOf.get(cd.id)!==cd.id;   /* a one-ball hole is the first player's to enter */
+  let cur=Math.max(0,cards.findIndex(x=>x.id===startPid||(allTeam&&capOf.get(startPid)===x.id))), saving=0, failed=false;
+  const filled=cd=>H.filter(h=>val(pidFor(cd,h),h)).length, tot=(cd,hs)=>hs.reduce((a,h)=>a+val(pidFor(cd,h),h),0);
+  const toPar=cd=>{ const hs=H.filter(h=>val(pidFor(cd,h),h)); if(!hs.length) return ''; const d=tot(cd,hs)-hs.reduce((a,h)=>a+parOf(cd.p)[h-1],0); return d===0?'E':(d>0?'+':'−')+Math.abs(d); };
+  const cls=(v,par)=>!v?'':v<par?' u':v===par?'':v===par+1?' o':' oo';
+  const nineHTML=(cd,hs,lbl,k)=>`<div class="se-nine"><div class="se-nh"><span>${lbl}</span><span class="muted">par ${hs.reduce((a,h)=>a+parOf(cd.p)[h-1],0)} · <b id="se${k}">${tot(cd,hs)||'—'}</b></span></div><div class="se-grid">${hs.map(h=>{ const v=val(pidFor(cd,h),h), par=parOf(cd.p)[h-1], lk=locked(cd,h);
+      return `<label class="se-c${lk?' lk':''}"><span class="se-h">${h}</span><input class="se-i${cls(v,par)}" inputmode="numeric" pattern="[0-9]*" maxlength="2" autocomplete="off" data-sp="${esc(pidFor(cd,h))}" data-h="${h}" data-par="${par}" value="${v||''}"${lk?' disabled title="One team score on this hole — entered on the first player’s card"':''} aria-label="${esc(cd.name)} hole ${h}, par ${par}"><span class="se-p">${par}</span></label>`; }).join('')}</div></div>`;
+  const tabsHTML=()=>cards.map((cd,i)=>{ const n=filled(cd); return `<button type="button" class="se-tab${i===cur?' on':''}${n===18?' done':''}" data-secard="${i}"><b>${esc(cd.team?cd.name:String(cd.name).split(' ')[0]+(cards.filter(x=>String(x.name).split(' ')[0]===String(cd.name).split(' ')[0]).length>1?' '+last(cd.name).charAt(0)+'.':''))}</b><span>${n===18?tot(cd,H):n?n+' of 18':'—'}</span></button>`; }).join('');
+  const others=ev.groups.filter(x=>x.players&&x.players.length), gi=others.indexOf(grp), nextG=gi>=0&&others.length>1?others[(gi+1)%others.length]:null;
+  const cardHTML=()=>{ const cd=cards[cur], h=cd.p.ch, t=tot(cd,H), tp=toPar(cd), n=filled(cd);
+    return `<div class="se-tabs" id="seTabs">${tabsHTML()}</div>
+      <div class="se-card"><div class="se-head"><div style="min-width:0"><div class="se-name">${esc(cd.name)}</div><div class="muted" style="font-size:12.5px">${cd.team?(cd.sub?esc(cd.sub)+' · ':'')+'one score for the team':(typeof h==='number'?'Course handicap '+(h<0?'+'+(-h):h)+' · ':'')+esc(cd.p.tee||ev.defaultTee||'')+' tees'} · ${cur+1} of ${cards.length}</div></div><div class="se-total"><b id="seTot">${t||'—'}</b><span id="seTP">${n?tp+(n<18?' thru '+n:''):'no scores yet'}</span></div></div>
+      ${nineHTML(cd,H.slice(0,9),'Front nine','F')}${nineHTML(cd,H.slice(9),'Back nine','B')}
+      ${anyTeam&&!allTeam?`<p class="hint" style="margin-top:10px">${H.some(h=>locked(cd,h))?'The greyed holes are one score for the team — they are entered on '+esc((pg.players.find(p=>p.id===capOf.get(cd.id))||{}).name||'the first player')+'’s card.':'The holes scored as one team ball are entered here, once for the team.'}</p>`:''}</div>
+      <div class="se-foot"><button type="button" class="btn sm" id="sePrev"${cur?'':' disabled'}>‹ Previous</button><span class="se-st" id="seSt"></span>${cur===cards.length-1&&nextG?`<button type="button" class="btn sm" id="seNextG">Next group · ${esc(nextG.code)} ›</button>`:''}</div>
+      <p class="hint" style="margin-top:10px">Type the score — it moves to the next hole by itself, and every hole is saved as you go. A 1 waits for a second digit (10 or more) or Enter. Leave a hole blank if it was not played.</p>`; };
+  const status=()=>{ const e=$('seSt'); if(e){ e.textContent=failed?'A score did not save — check the red box':saving?'Saving…':'All scores saved'; e.className='se-st'+(failed?' bad':''); } };
+  const sums=()=>{ const cd=cards[cur], n=filled(cd), set=(id,v)=>{ const e=$(id); if(e) e.textContent=v; }; set('seF',tot(cd,H.slice(0,9))||'—'); set('seB',tot(cd,H.slice(9))||'—'); set('seTot',tot(cd,H)||'—'); set('seTP',n?toPar(cd)+(n<18?' thru '+n:''):'no scores yet'); const tb=$('seTabs'); if(tb){ tb.innerHTML=tabsHTML(); wireTabs(); } };
+  /* one hole: saved when the box is left, if it changed */
+  const commit=inp=>{ const pid=inp.dataset.sp, h=+inp.dataset.h, raw=inp.value.trim(), v=raw===''?0:parseInt(raw,10), was=val(pid,h);
+    if(raw!==''&&!(v>=1&&v<=20)){ inp.classList.add('bad'); toast('A score is 1 to 20'); return; }
+    inp.classList.remove('bad'); inp.className='se-i'+cls(v,+inp.dataset.par); if(v===was) return;
+    saving++; status(); setScore(ev,pid,h,v||null).then(ok=>{ saving--; if(ok===false){ failed=true; inp.classList.add('bad'); } else failed=!!document.querySelector('#dBody .se-i.bad'); if(tok!==SE_TOKEN) return; if(!$('seSt')||!drawerOpen()){ if(!drawerOpen()) render(); return; } status(); sums(); }); };
+  const boxes=()=>[...document.querySelectorAll('#dBody .se-i:not([disabled])')];
+  const move=(inp,d)=>{ const B=boxes(), i=B.indexOf(inp)+d; if(i>=0&&i<B.length){ B[i].focus(); B[i].select(); } else if(i>=B.length){ const b=$('dSave'); if(b) b.focus(); } };
+  const label=()=>{ const b=$('dSave'); if(b) b.textContent=cur<cards.length-1?'Next '+(allTeam?'team':'player')+' ›':'Done'; };
+  const go=i=>{ const a=document.activeElement; if(a&&a.classList&&a.classList.contains('se-i')) a.blur(); cur=Math.max(0,Math.min(cards.length-1,i)); paint(); };
+  function wireTabs(){ document.querySelectorAll('#dBody [data-secard]').forEach(b=>b.onclick=()=>go(+b.dataset.secard)); }
+  function paint(){ const r=$('dBody'); r.innerHTML=`<div class="se">${cardHTML()}</div>`; wireTabs(); label(); status();
+    r.querySelectorAll('.se-i').forEach(inp=>{
+      inp.onfocus=()=>inp.select();
+      inp.oninput=()=>{ inp.value=inp.value.replace(/\D/g,'').slice(0,2); const v=inp.value; if(v.length===2||(v.length===1&&v!=='1')) move(inp,1); };
+      inp.onkeydown=e=>{ if(e.key==='Enter'||e.key==='ArrowRight'||e.key==='ArrowDown'){ e.preventDefault(); move(inp,1); } else if(e.key==='ArrowLeft'||e.key==='ArrowUp'){ e.preventDefault(); move(inp,-1); } else if(e.key==='Backspace'&&inp.value===''){ e.preventDefault(); move(inp,-1); } };
+      inp.onblur=()=>commit(inp); });
+    const pv=$('sePrev'); if(pv) pv.onclick=()=>go(cur-1); const ng=$('seNextG'); if(ng) ng.onclick=()=>{ const a=document.activeElement; if(a&&a.blur) a.blur(); scoreSheet(ev,nextG); };
+    const B=boxes(), first=B.find(b=>!b.value)||B[0]; if(first) setTimeout(()=>{ first.focus(); first.select(); },40);
+    const on=r.querySelector('.se-tab.on'); if(on&&on.scrollIntoView) try{ on.scrollIntoView({block:'nearest',inline:'center'}); }catch(_){ } }
+  openDrawer({kicker:ev.name+' · Group '+grp.code+(grp.label&&grp.label!==grp.code?' · '+grp.label:''),title:'Enter scores',saveLabel:'Next player ›',
+    body:'<div class="se"></div>', wire:()=>{ paint(); const cn=$('dCancel'); if(cn) cn.textContent='Close'; },
+    noFocus:true,
+    onClose:()=>{ const a=document.activeElement; if(a&&a.classList&&a.classList.contains('se-i')) a.blur(); render(); },
+    save:()=>{ const a=document.activeElement; if(a&&a.classList&&a.classList.contains('se-i')) a.blur(); if(document.querySelector('#dBody .se-i.bad')){ toast('Fix the red box first'); return false; }
+      if(cur<cards.length-1){ cur++; paint(); return false; } return undefined; }});
 }
 function gBoard(el,ev){
   view.gflight=view.gflight||''; view.gsort=view.gsort||ev.scoring||'gross';
@@ -1332,7 +1382,7 @@ function viewCard(ev,grp,highlight){
   openDrawer({kicker:ev.name+' · Group '+grp.code,title:'Scorecard',wide:'x',saveLabel:'Correct scores',
     body:scorecardHTML(pub,pg,scoresFor(ev),{highlight,teePicks:golfTees[ev.id]})+`<div class="actions" style="justify-content:flex-end"><button class="btn sm" type="button" id="vcPrint">Print</button></div>`,
     wire:r=>{ r.querySelector('#vcPrint').onclick=()=>{ const html=(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(ev.name)} · ${esc(grp.code)}</title><style>${WC_CSS} body{margin:24px} .wc th:first-child,.wc td:first-child{position:static} @page{size:landscape;margin:12mm}</style></head><body>${scorecardHTML(pub,pg,scoresFor(ev),{teePicks:golfTees[ev.id]})}<script>setTimeout(()=>print(),400)<\/script></body></html>`); const w=window.open(URL.createObjectURL(new Blob([html],{type:'text/html'})),'_blank'); if(!w) toast('Allow pop-ups to print'); }; },
-    save:()=>{ setTimeout(()=>scoreSheet(ev,grp),0); }});
+    save:()=>{ setTimeout(()=>scoreSheet(ev,grp,highlight),0); }});
 }
 
 /* ============ Printed tournament scorecards (one per group, QR for live scoring) ============ */

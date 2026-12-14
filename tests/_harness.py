@@ -1449,7 +1449,7 @@ class FakeDB:
             rows=self._rows(t); hits=[r for r in rows if self._col_match(r,a['filters'])]
             if op=='select': return json.dumps({'data':(copy.deepcopy(hits[0]) if hits else None) if a['single'] else copy.deepcopy(hits),'error':None})
             if op=='upsert':
-                row=dict(a['payload']); key=('user_id','tenant') if 'user_id' in row and 'tenant' in row else ('user_id',) if 'user_id' in row else ('slug',) if 'slug' in row else ('sid',) if 'sid' in row else ('fid',) if 'fid' in row and 'doc' in row else ('tid',) if 'tid' in row and 'doc' in row else ('tenant','org') if 'org' in row and 'id' not in row else ('key',) if 'key' in row and 'id' not in row else ('id',)
+                row=dict(a['payload']); key=('event_id','player_id','hole') if 'event_id' in row and 'player_id' in row and 'hole' in row else ('user_id','tenant') if 'user_id' in row and 'tenant' in row else ('user_id',) if 'user_id' in row else ('slug',) if 'slug' in row else ('sid',) if 'sid' in row else ('fid',) if 'fid' in row and 'doc' in row else ('tid',) if 'tid' in row and 'doc' in row else ('tenant','org') if 'org' in row and 'id' not in row else ('key',) if 'key' in row and 'id' not in row else ('id',)
                 old=next((r for r in rows if all(r.get(k)==row.get(k) for k in key)),None)
                 if old: old.update(copy.deepcopy(row))
                 else: row.setdefault('created_at',datetime.datetime.utcnow().isoformat()+'Z'); rows.append(copy.deepcopy(row))
