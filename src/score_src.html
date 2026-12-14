@@ -105,6 +105,7 @@ h1{font-family:var(--serif);font-weight:700;color:var(--navy);font-size:32px;mar
 .chips{display:flex;gap:6px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -14px 10px;padding:0 14px 2px;-webkit-overflow-scrolling:touch}.chips::-webkit-scrollbar{display:none}
 .chips button{flex:0 0 auto;height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:#fff;font-weight:700;font-size:13px;color:var(--muted);white-space:nowrap}.chips button.on{background:var(--navy);border-color:var(--navy);color:#fff}
 .chips.sub button{height:32px;font-size:12.5px;padding:0 12px}
+.lb.sw{grid-template-columns:minmax(0,1fr) 78px 74px} .big .lb.sw{grid-template-columns:minmax(0,1fr) clamp(90px,12vw,180px) clamp(80px,10vw,150px)} .lb.swh{grid-template-columns:44px minmax(0,1fr) 74px} .big .lb.swh{grid-template-columns:clamp(44px,5vw,80px) minmax(0,1fr) clamp(80px,10vw,150px)}
 .lb.sk{grid-template-columns:44px minmax(0,1fr) 40px} .big .lb.sk{grid-template-columns:clamp(44px,5vw,80px) minmax(0,1fr) clamp(44px,6vw,90px)} .big .lb.h{font-size:clamp(12px,1.1vw,15px)}
 .lb.none{display:block;text-align:center;padding:26px 16px}
 .lb.m{grid-template-columns:40px minmax(0,1fr) 36px 92px} .big .lb.m{grid-template-columns:clamp(40px,4.5vw,64px) minmax(0,1fr) clamp(36px,5vw,70px) clamp(92px,13vw,190px)} .big .lb .muted{font-size:clamp(12px,1.2vw,16px)}
@@ -125,6 +126,7 @@ html.bigv{scrollbar-width:none} html.bigv::-webkit-scrollbar{display:none} html.
   body:not(.big) .lb{grid-template-columns:64px minmax(0,1fr) 90px 120px;gap:14px;padding:16px 24px;font-size:19px}
   body:not(.big) .lb.h{font-size:13px;padding-top:12px;padding-bottom:12px}
   body:not(.big) .lb .tp{font-size:26px} body:not(.big) .lb .muted{font-size:14px}
+  body:not(.big) .lb.sw{grid-template-columns:minmax(0,1fr) 130px 120px} body:not(.big) .lb.swh{grid-template-columns:72px minmax(0,1fr) 120px}
   body:not(.big) .lb.sk{grid-template-columns:72px minmax(0,1fr) 90px} body:not(.big) .lb.m{grid-template-columns:64px minmax(0,1fr) 70px 220px}
   body:not(.big) .lb.none{padding:40px 24px;font-size:17px}
   body:not(.big) main>p.muted,body:not(.big) .card+p.muted{font-size:14px}
@@ -874,6 +876,22 @@ function renderUnitSkins(comp,fromJoin){
   document.querySelectorAll('[data-comp]').forEach(b=>b.onclick=()=>{ lbComp=b.dataset.comp; renderBoard(fromJoin); }); chipIntoView();
   if(!BIG) document.querySelectorAll('[data-card]').forEach(x=>x.onclick=()=>{ const [gid,pid]=x.dataset.card.split('|'); showCardFor(gid,pid); });
 }
+/* The Swing (golfcore swingResult): the two swingers and what each is up or down, everyone in the field with their own
+   figure against the swingers, then the holes — the swingers' ball, the teams beaten, tied and lost to */
+function renderSwingBoard(comp,fromJoin){
+  const R=swingOfComp(pub,comp,scores), mine=new Set((group()||{players:[]}).players.map(p=>p.id)), sw=comp.swing||{};
+  const amt=v=>`<span class="r ${v>0.004?'pos':v<-0.004?'neg':'muted'}" style="font-weight:800">${v>0.004?'+':''}${money(v)}</span>`, field=R.rows.filter(r=>!r.swinger), played=R.holes.filter(h=>h.ball!=null);
+  const head=`${BIG?`<h1 style="font-size:44px;margin:6px 4px 16px">${esc(pub.name)} · ${esc(comp.name)}</h1>`:`<h1 class="ttl">${esc(pub.name)}<small>${esc(comp.name)} · ${esc(swingStakeTxt(sw))} · net · live</small></h1>`}${BIG?'':compChips()}`;
+  const row=r=>`<div class="lb num sw${mine.has(r.id)?' me':''}" data-swp="${esc(r.id)}"${r.groupId?` data-card="${esc(r.groupId)}|${esc(r.id)}" style="cursor:pointer"`:''}><div style="min-width:0"><div style="font-weight:700">${esc(r.name)}</div>${r.swinger?'<div class="muted" style="font-size:12px">Swinger</div>':''}</div><span class="r muted" style="font-size:13px">${r.won}–${r.lost}–${r.tied}</span>${amt(r.amt)}</div>`;
+  const body=!R.ready?`<div class="card" id="swing"><div class="lb none"><span class="muted">${R.swingers.length<2?'The swingers have not been picked yet — two players, chosen on the first tee and set in the hub. Nothing is scored until then.':'The Swing needs two swingers and at least two others in it.'}</span></div></div>`
+    :`<div class="card" style="overflow:hidden" id="swing"><div class="lb h sw"><span>The swingers</span><span class="r">W–L–T</span><span class="r">Each</span></div>${R.swingers.map(row).join('')}</div>
+     <div class="card" style="overflow:hidden" id="swfield"><div class="lb h sw"><span>The field · ${R.field} players, ${R.teams} teams</span><span class="r">W–L–T</span><span class="r"></span></div>${R.settled?field.map(row).join(''):'<div class="lb none"><span class="muted">No hole is settled yet — a bet counts once both swingers and both players of a team have the hole in.</span></div>'}</div>
+     ${played.length?`<div class="card" style="overflow:hidden" id="swholes"><div class="lb h swh"><span>Hole</span><span>The swingers’ ball against ${R.teams} teams</span><span class="r">Each</span></div>${played.map(h=>`<div class="lb num swh"><b>${h.hole}</b><div style="min-width:0"><div style="font-weight:700">Net ${h.ball}</div><div class="muted" style="font-size:12px">beat ${h.won} · tied ${h.tied} · lost to ${h.lost}${h.open?' · '+h.open+' open':''} · ${money(h.stake)} a bet</div></div>${amt(h.amt)}</div>`).join('')}</div>`:''}`;
+  $('main').innerHTML=head+body+`<p class="muted" style="text-align:center;font-size:12.5px">The two swingers’ net best ball against every two-man team in the field, a bet on every hole · W–L–T counts those bets · ${R.settled} settled${R.open?' · '+R.open+' open':''} · updates live</p>${fromJoin?'<p style="text-align:center"><button class="btn" id="backJoin">Back</button></p>':''}`;
+  const bj=$('backJoin'); if(bj) bj.onclick=()=>renderJoin();
+  document.querySelectorAll('[data-comp]').forEach(b=>b.onclick=()=>{ lbComp=b.dataset.comp; renderBoard(fromJoin); }); chipIntoView();
+  if(!BIG) document.querySelectorAll('[data-card]').forEach(x=>x.onclick=()=>{ const [gid,pid]=x.dataset.card.split('|'); showCardFor(gid,pid); });
+}
 function renderSkinsBoard(comp,fromJoin){
   const sk=comp.skins||{}, r=skinsResult(compPub(pub,comp),scores,sk,comp.players), per=sk.mode==='hole', won=r.wins.filter(w=>w.status==='won');
   const txt=sk.validate&&sk.validate!=='none'?{par:'par',netpar:'net par',bogey:'bogey',netbogey:'net bogey'}[sk.validate]||'':'';
@@ -906,6 +924,7 @@ function renderBoard(fromJoin){
   const cs=liveComps(); if(lbComp==null||(lbComp&&!cs.some(c=>c.id===lbComp))) lbComp=gameBoards()?cs[0].id:'';
   const comp=cs.find(c=>c.id===lbComp)||null;
   if(comp&&comp.unit==='round') return renderUnitSkins(comp,fromJoin);
+  if(comp&&comp.kind==='swing') return renderSwingBoard(comp,fromJoin);
   if(comp&&comp.kind==='skins') return renderSkinsBoard(comp,fromJoin);
   if(comp) return renderCompBoard(comp,fromJoin);
   if(lbSort==null) lbSort=pub.scoring||'gross';
@@ -1015,20 +1034,21 @@ function renderFinish(){
       const parts=[]; let grand=0;
       for(const c of pub.comps||[]){ const R=rec&&rec[c.id]; const P=R?{lines:R.lines||[],rows:R.rows||[],total:R.total||0,note:R.note||'',kind:R.kind}:Object.assign(compPayouts(pub,c,scores),{lines:announceLines(c,compPayouts(pub,c,scores))});
         grand+=P.total;
-        parts.push(`<div class="lbl" style="font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--gold);font-weight:800;margin:14px 0 4px">${esc(c.name)} <span class="muted" style="letter-spacing:0;text-transform:none;font-weight:600">· ${money(c.total)} pot</span></div>`+
+        parts.push(`<div class="lbl" style="font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--gold);font-weight:800;margin:14px 0 4px">${esc(c.name)} <span class="muted" style="letter-spacing:0;text-transform:none;font-weight:600">· ${c.kind==='swing'?esc(swingStakeTxt(c.swing)):money(c.total)+' pot'}</span></div>`+
           (P.lines.length?P.lines.filter(l=>c.kind!=='skins'||l.amt).map(l=>`<div class="ln"><span><span class="k">${esc(l.label)}</span>${esc(l.txt)}${l.each?`<span class="sub"> · ${money(l.each)} each</span>`:''}</span><b class="amt">${l.amt?money(l.amt):'—'}</b></div>`).join(''):'')+
-          (P.rows.length?'':`<div class="ln"><span class="sub">${esc(P.note||'Nothing to pay')}${c.kind==='skins'?'':' — the hub can pay this one by hand'}.</span></div>`)); }
+          (P.rows.length?(c.kind==='swing'&&P.note?`<div class="ln"><span class="sub">${esc(P.note)}.</span></div>`:''):`<div class="ln"><span class="sub">${esc(P.note||'Nothing to pay')}${c.kind==='skins'||c.kind==='swing'?'':' — the hub can pay this one by hand'}.</span></div>`)); }
       const others=((pub.game||{}).others||[]); if(others.length) parts.push(`<div class="note">${esc(others.map(o=>o.name+' ('+money(o.entry)+' a man)').join(', '))} ${others.length===1?'is':'are'} tallied by hand in the hub.</div>`);
       if(st.done) return wrapc(parts.join('')+`<div class="ln tot"><span>Recorded ${when(paid.at)} by Group ${esc(paid.by||'')}</span><b class="amt">${money(grand)}</b></div>`,'Recorded');
-      return wrapc(parts.join('')+`<div class="ln tot"><span>Total paid out</span><b class="amt">${money(grand)}</b></div>
+      return wrapc(parts.join('')+`<div class="ln tot"><span>${(pub.comps||[]).every(c=>c.kind==='swing')?'Changes hands':'Total paid out'}</span><b class="amt">${money(grand)}</b></div>
         <div class="act"><button class="btn gold" id="wfPay"${Object.keys(payPayload()).length?'':' disabled'}>Record the payouts</button></div>
         <div class="note">Records exactly what is shown, for everyone — the hub and the ledger pick it up. Amounts can’t be edited here; anything that needs a hand goes through the hub.</div>`,'From the cards, by each competition’s own rules'); }
     if(st.k==='money'){ if(st.state!=='done') return wrapc('','After the payouts are recorded');
-      const M=wrapMoney(pub,(paid&&paid.comps)||{}), net=(pub.game||{}).settle==='net';
-      return wrapc(`${M.rows.map(r=>`<div class="ln"><span>${esc(r.name)}<span class="sub"> · in ${money(r.inn)}${r.out?' · out '+money(r.out):''}</span></span><b class="amt ${r.net>0.004?'pos':r.net<-0.004?'neg':'muted'}">${r.net>0.004?'+':''}${money(r.net)}</b></div>`).join('')}
-        <div class="ln tot"><span>${money(M.out)} of ${money(M.inn)} paid out</span><b class="amt">${Math.abs(M.inn-M.out)>0.004?money(M.inn-M.out)+' left in the pot':''}</b></div>
+      const M=wrapMoney(pub,(paid&&paid.comps)||{}), net=(pub.game||{}).settle==='net', swM=new Map(); Object.values((paid&&paid.comps)||{}).filter(c=>c.kind==='swing').forEach(c=>(c.rows||[]).forEach(x=>swM.set(x.pid,(swM.get(x.pid)||0)+(+x.amount||0))));
+      const nmS=pubNames(pub), swT=net?[]:settleUp([...swM].map(([pid,v])=>({name:nmS[pid]||'—',net:Math.round(v*100)/100})));   /* The Swing is settled between the players, never out of a pot */
+      return wrapc(`${M.rows.map(r=>`<div class="ln"><span>${esc(r.name)}${M.inn>0.004?`<span class="sub"> · in ${money(r.inn)}${r.out?' · out '+money(r.out):''}</span>`:''}</span><b class="amt ${r.net>0.004?'pos':r.net<-0.004?'neg':'muted'}">${r.net>0.004?'+':''}${money(r.net)}</b></div>`).join('')}
+        <div class="ln tot"${M.inn<0.005&&Math.abs(M.out)<0.005?' style="display:none"':''}><span>${money(M.out)} of ${money(M.inn)} paid out</span><b class="amt">${Math.abs(M.inn-M.out)>0.004?money(M.inn-M.out)+' left in the pot':''}</b></div>
         ${net?`<div class="lbl" style="font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--gold);font-weight:800;margin:14px 0 4px">Who pays whom</div>${M.transfers.length?M.transfers.map(t=>`<div class="ln"><span>${esc(t.from)} <span class="sub">pays</span> ${esc(t.to)}</span><b class="amt">${money(t.amount)}</b></div>`).join(''):'<div class="ln"><span class="sub">Nothing to settle.</span></div>'}`
-             :`<div class="note">Everyone put in; the winners pull out of the pot. Plus is money owed to a player, minus is what they put in.</div>`}`,net?'Net — one figure per player':'Pot — winners pull out'); }
+             :(M.inn>0.004?`<div class="note">Everyone put in; the winners pull out of the pot. Plus is money owed to a player, minus is what they put in.</div>`:'')+(swT.length?`<div class="lbl" id="swPays" style="font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--gold);font-weight:800;margin:14px 0 4px">The Swing — who pays whom</div>${swT.map(t=>`<div class="ln"><span>${esc(t.from)} <span class="sub">pays</span> ${esc(t.to)}</span><b class="amt">${money(t.amount)}</b></div>`).join('')}`:'')}`,net?'Net — one figure per player':(M.inn>0.004?'Pot — winners pull out':'Settled between the players')); }
     return ''; }).join('');
   $('main').innerHTML=`<h1 class="ttl">${esc(pub.name)}<small>Finishing the game</small></h1>
     ${!closed?'<div class="banner">Finish the game here when every card is in — any group can run it.</div>':''}${html}

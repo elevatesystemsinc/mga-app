@@ -180,6 +180,7 @@ python3 tests/test_teebox.py   # tee boxes played on the scoring page against th
 python3 tests/test_boardscroll.py # the leaderboard screen scrolls by itself: rest, crawl with the title and column heads held, the foot, the fade, the top again; a repaint keeps the place; a hand on the page; a short board; scroll=0; two flights in turn; a phone's own board never moves
 python3 tests/test_skinspay.py # a tournament's Skins payouts tab against the fake: no tab without skins, provisional mid-round, each team's money and each player's share to the cent, paying a team / a player (marks on the event, never published), a score corrected after paying, Final, the payout sheet PDF, a phone, no pot, removed
 python3 tests/test_resultsmail.py # the Results template on a tournament's Communications tab: the top three filled in from the scores with scoring still open and no scores loaded, a fresh read on the pick, a tie, an unfinished card named in a [bracket], closed, Start from, nothing scored
+python3 tests/test_swing.py     # The Swing: the designer's two stakes, Pick the swingers, the figures bet by bet (zero-sum, a tie a push, open bets), net strokes, Settle (signed figures, who pays whom), the phone's board, the Finish tab, the hub taking it in, GameCast without it
 git add -A && git commit && git push origin main  # Render deploys main to app.wcccmga.org
 ```
 Tests need `pip install playwright && playwright install chromium` and `cd tests && npm i xlsx@0.18.5`.
@@ -696,6 +697,30 @@ Tournament = { id, name, season, days, startDate, field:[{id,memberId,team,paid,
     joined to the group, the ID at 46pt, the tee time, the players, the link as text), then the game and house rules; the game page's
     Live scoring card has **QR sheet** on every group and **QR sheets** for all of them. **Copy link & IDs**
     (`groupIdsText`, on the game page) copies the link and every group's ID with its players as text for the chat.
+  - **The Swing** (the owner, Dec 13–14, 2026: "you select two swingers at the beginning of a round… playing a best ball against every combination of 2 man
+    teams"; "A and B are the swingers. The will play against C and D, C and E, C and F…"; "One pair of swingers for the whole field. Also let them set the bet on
+    front and back rather than making it auto double"; "it is net handicap"; "Call the Game "The Swing""). `tests/test_swing.py`. No SQL. A competition of its own
+    kind on a game — `pot.kind 'swing'` (catalog `swing`, group Side games, `side:true` so no event or round offers it): `pot.rules.swing = {front, back, net:true}`
+    ($ a hole on each nine, defaults 1 and 2; the designer's `gdSwF_` / `gdSwB_` boxes; **no entry fee**, `pot.entry 0`) and `pot.swingers = [game player id, id]`.
+    **One pair of swingers for the whole field**; their NET best ball (full course handicap at the day's allowance, the competition's own when set, `noPar3` honoured)
+    plays the net best ball of **every two-man team that can be made from everyone else in it** — with 30 others that is 435 teams, a bet with each on every hole.
+    Each player of the losing side pays each player of the winning side the stake; a tied hole is a push; **holes 1–9 are the front stake and 10–18 the back,
+    wherever a group started** (a shotgun field shares one bet per hole, so it cannot be "the second nine you play"); no birdie doubling. A bet settles once both
+    swingers and both players of the team have the hole in (`open` until then; a field player with no score at all is not in it yet). golfcore: `swingResult(pub,
+    scores, sw)` → `{ready, swingers, field, teams, holes [{hole, stake, a, b, ball, won, lost, tied, open, amt}], settled, open, waiting, rows [{id, name, swinger,
+    won, lost, tied, amt, frontAmt, backAmt}]}` (cents inside, zero-sum by construction), `swingOfComp`, `swingStakeTxt`, `swingPayouts` (→ `compPayouts`): one
+    SIGNED row per player — plus collects, minus owes. **The hub** (games.js): the game page's card has **Pick the swingers / Change swingers** (`pickSwingers`: two
+    selects over the players in it, at least four in it, changing them clears a recorded settlement and republishes), the standings (`swingStandingsHTML`: the
+    swingers' chips, every hole — the swingers' net ball, teams beaten / tied / lost to, each swinger's money —, the field with W–L–T and their own figure) and
+    **Settle The Swing** (`paySwing`: the figures from the cards, asks first while bets are open) → `pot.payouts` with signed amounts, so `settlement`, the Ledger
+    and net settle-ups need no special case; a game settled by pot shows **The Swing — who pays whom** (`swingTransfers`, the fewest payments) since nothing
+    comes out of a pot. Removing a player takes them off `pot.swingers`; a copied game starts with no swingers. **The phones**: `potComp` publishes
+    `comp.swing {front, back, net, swingers:[event player ids]}`; the scoring page has a board for it (`renderSwingBoard`: the swingers, the field in order of
+    money, the holes; a name opens the scorecard; "not picked yet" until the hub names them), the Finish tab's winners step names the swingers and the stakes and
+    records the same signed rows through `golf_wrap` (the hub's `absorbWrap` takes them as they are), and *Who's owed what* lists the payments between players.
+    Not built: picking the swingers from a phone (the hub's game page does it — the admin link works), a random draw of the swingers, new swingers at the turn or
+    per nine, a cap on what a hole can cost, birdies doubling, The Swing on GameCast (`liveComps` there leaves it out) and on the wall leaderboard's rotation,
+    the game sheet PDF beyond the rules in words, a per-hole breakdown per field player.
 - Arrays of objects carry stable `id`s — the merge (§3) matches by id. Keep it that way for anything new.
 - `_rev` (revision), `_w` (writer/client id), `_at` are bookkeeping, excluded from comparisons.
 - **Device-local, never in the shared doc:** cashier/check-in link status (`SHARE_ST`, `CKI_ST`), the cashier-link merge base (`localStorage mga_cbase_<tid>`), check-in base (`mga_ckibase_<tid>`).

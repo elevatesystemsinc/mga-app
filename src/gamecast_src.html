@@ -90,7 +90,7 @@ const CFG=window.MM_CONFIG||{}; const sb=(CFG.url&&CFG.anonKey&&window.supabase)
 const qs=new URLSearchParams(location.search), SLUG=(qs.get('e')||'').trim(), TV=qs.get('view')==='tv';
 if(TV) document.body.classList.add('tv');
 let pub=null, scores={}, stamps=[], TENANT=null, pubSig='', holeSel=null, follow=qs.get('follow')||'', comp=null, tvTimer=null;
-const liveComps=()=>(pub.comps||[]).filter(c=>c.live!==false&&c.kind!=='dots');
+const liveComps=()=>(pub.comps||[]).filter(c=>c.live!==false&&c.kind!=='dots'&&c.kind!=='swing');   /* The Swing has its own board on the scoring page; not here yet */
 const first=n=>String(n||'').split(' ')[0];
 const money=v=>'$'+(Math.abs(v-Math.round(v))<0.005?String(Math.round(v)):(+v).toFixed(2));
 const when=t=>t?new Date(t).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):'';

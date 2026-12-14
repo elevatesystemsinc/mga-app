@@ -5200,6 +5200,7 @@ const GAME_CATALOG=[
   // side games
   {id:'skins',name:'Skins',group:'Side games',side:true,engine:{side:'skins'},desc:'A hole won outright by the lowest score takes the skin; ties carry over. Options: gross or net, gross beats net, validation on the next hole.',hcp:'full playing handicap for net skins'},
   {id:'dots',name:'Dots / Doodah / Garbage',group:'Side games',side:true,engine:{side:'dots'},desc:'Points for birdies and eagles (counted from the scores) plus sandies, greenies, chip-ins, polies and the rest, tallied by the group; the pot is split per dot.',hcp:'gross or net birdies'},
+  {id:'swing',name:'The Swing',group:'Side games',side:true,engine:{side:'swing'},desc:'Two swingers play their net best ball against every two-man team that can be made from the rest of the field — a bet on every hole with every team, one stake on the front nine and another on the back.',hcp:'net, full handicap'},
   {id:'ctp',name:'Closest to the pin',group:'Side games',side:true,manual:true,engine:{side:'manual'},desc:'A winner per par 3, entered by the committee.',hcp:'—'},
   {id:'longdrive',name:'Long drive',group:'Side games',side:true,manual:true,engine:{side:'manual'},desc:'Longest drive in the fairway on a chosen hole.',hcp:'—'},
   {id:'lowgross',name:'Low gross / low net pot',group:'Side games',side:true,engine:{side:'format',format:'stroke'},desc:'An individual pot alongside a team game, paid by finish on each player’s own round.',hcp:'95%'},
@@ -5724,6 +5725,50 @@ function sideLedger(pub,g,scores,side){ const c=(pub.courses||{})[g.course]||Obj
   // the robin's money can wait for the end of a stretch, so its running total is summed once every hole is known (the wolf's Big Lou needs it hole by hole)
   if(side.game==='robin'){ if(side.pay==='match') robinMatches(side,g,holes); holes.forEach(x=>{ x.before=Object.assign({},net); for(const id in x.money) net[id]=Math.round(((net[id]||0)+x.money[id])*100)/100; }); }
   const rows=(g.players||[]).map(p=>({id:p.id,name:p.name,net:net[p.id]||0})); return {rows,holes,played:holes.filter(x=>!x.pending).length,net}; }
+/* ---------- The Swing: two swingers against the whole field ----------
+   The owner, Dec 14, 2026: "you select two swingers at the beginning of a round… Those two swingers are playing a best ball against every
+   combination of 2 man teams throughout the group… A and B are the swingers. They will play against C and D, C and E, C and F, C and G,
+   D and E…" — the field is everyone playing that day (30–40), one pair of swingers for all of it; "It is per hole bets. Each hole is its
+   own bet. each swinger is playing 1 dollar per hole per team they play"; net; the front and the back each carry their own stake.
+   So on every hole the swingers' net best ball meets the net best ball of every pair of non-swingers: the lower ball wins the stake from
+   each player of the other side to each of its own (A and B each ±stake, X and Y each ±stake — a bet nets to zero), a tie is a push.
+   A bet is settled once both swingers and both players of the pair have a score on the hole. The nines are the card's (1–9, 10–18):
+   the field starts on different holes, and one bet cannot be worth two stakes.
+   sw = {swingers:[id,id], front, back, net, players?:[ids in], allow?: %}. Handicaps: the course handicap at the day's across-the-board
+   allowance (or the competition's own), never the USGA table. Money is kept in cents. */
+function swingResult(pub,scores,sw){ sw=sw||{}; scores=scores||{};
+  const ids=(sw.swingers||[]).filter(Boolean).slice(0,2), inP=sw.players?new Set(sw.players):null, net=sw.net!==false, cF=Math.round((+sw.front||0)*100), cB=Math.round((+sw.back||0)*100);
+  const pct=sw.allow!=null&&+sw.allow>0?+sw.allow:(pub.allow&&pub.allow['*']!=null?+pub.allow['*']:100), pl=[];
+  for(const g of pub.groups||[]){ const c=(pub.courses||{})[g.course]; if(!c) continue; for(const p of g.players||[]) if(!inP||inP.has(p.id)) pl.push({p,c,g,ph:typeof p.ch==='number'?whsRound(p.ch*pct/100):(typeof p.ph==='number'?p.ph:null)}); }
+  const val=(x,h)=>{ const s=+((scores[x.p.id]||{})[h]); if(!s) return null; return s-(net&&x.ph!=null?strokesAt(pub,x.c,x.p.set||'M',h,x.ph):0); };
+  const S=ids.map(id=>pl.find(x=>x.p.id===id)).filter(Boolean), F=pl.filter(x=>!ids.includes(x.p.id)), nT=F.length*(F.length-1)/2;
+  const row=new Map(pl.map(x=>[x.p.id,{id:x.p.id,name:x.p.name,groupId:x.g.id,swinger:ids.includes(x.p.id),c:0,cF:0,cB:0,won:0,lost:0,tied:0,n:Object.values(scores[x.p.id]||{}).filter(v=>+v>0).length}]));
+  const out={ready:S.length===2&&F.length>=2,swingers:S.map(x=>row.get(x.p.id)),field:F.length,teams:nT,front:cF/100,back:cB/100,net,pct,holes:[],settled:0,open:0,waiting:[]};
+  const fin=()=>{ out.rows=[...row.values()].map(r=>Object.assign(r,{amt:r.c/100,frontAmt:r.cF/100,backAmt:r.cB/100})).sort((a,b)=>(b.swinger-a.swinger)||b.c-a.c||a.name.localeCompare(b.name)); return out; };
+  if(!out.ready) return fin();
+  const started=F.filter(x=>row.get(x.p.id).n>0), nS=started.length*(started.length-1)/2, add=(r,c,h)=>{ r.c+=c; if(h<=9) r.cF+=c; else r.cB+=c; };
+  for(let h=1;h<=18;h++){ const st=h<=9?cF:cB, a=val(S[0],h), b=val(S[1],h), H={hole:h,stake:st/100,a,b,ball:a==null||b==null?null:Math.min(a,b),won:0,lost:0,tied:0,open:nS,amt:0}; out.holes.push(H);
+    if(H.ball==null){ out.open+=nS; continue; }
+    const have=started.map(x=>({r:row.get(x.p.id),v:val(x,h)})).filter(x=>x.v!=null);
+    for(let i=0;i<have.length;i++) for(let j=i+1;j<have.length;j++){ const m=Math.min(have[i].v,have[j].v), X=have[i].r, Y=have[j].r;
+      if(m<H.ball){ H.lost++; X.won++; Y.won++; add(X,st,h); add(Y,st,h); }            /* the pair beat the swingers */
+      else if(m>H.ball){ H.won++; X.lost++; Y.lost++; add(X,-st,h); add(Y,-st,h); }    /* the swingers beat the pair */
+      else { H.tied++; X.tied++; Y.tied++; } }
+    const n=have.length*(have.length-1)/2, c=(H.won-H.lost)*st; H.open=Math.max(0,nS-n); H.amt=c/100; out.settled+=n; out.open+=H.open;
+    for(const x of S){ const r=row.get(x.p.id); r.won+=H.won; r.lost+=H.lost; r.tied+=H.tied; add(r,c,h); } }
+  out.waiting=S.concat(started).map(x=>row.get(x.p.id)).filter(r=>r.n<18).map(r=>r.name);
+  return fin(); }
+const swingStakeTxt=sw=>{ const m=v=>'$'+(Math.abs(v-Math.round(v))<0.005?String(Math.round(v)):(+v).toFixed(2)), f=+((sw||{}).front)||0, b=+((sw||{}).back)||0; return f===b?`${m(f)} a hole`:`${m(f)} a hole on the front · ${m(b)} on the back`; };
+/* a published Swing competition → its result (the phones and the hub read the same sum) */
+const swingOfComp=(pub,comp,scores)=>swingResult(Object.assign({},pub,{noPar3:!!comp.noPar3}),scores,Object.assign({},comp.swing||{},{players:comp.players,allow:comp.allow&&comp.allow['*']!=null?comp.allow['*']:null}));
+/* what The Swing pays: one signed figure a player (plus = collects, minus = owes); every bet nets to zero, so the rows do too */
+function swingPayouts(pub,comp,scores){ const R=swingOfComp(pub,comp,scores);
+  if(!R.ready) return {kind:'swing',R,rows:[],total:0,lines:[],note:R.swingers.length<2?'the swingers are not picked yet — in the hub':'not enough players in it'};
+  if(!R.settled) return {kind:'swing',R,rows:[],total:0,lines:[],note:'no hole is settled yet'};
+  const rows=R.rows.filter(r=>r.c).map(r=>({pid:r.id,amount:r.amt,note:(r.swinger?'Swinger · ':'')+`won ${r.won} · lost ${r.lost} · tied ${r.tied}`}));
+  const up=R.rows.filter(r=>!r.swinger&&r.c>0), down=R.rows.filter(r=>!r.swinger&&r.c<0), S=(a)=>a.reduce((t,r)=>t+r.c,0)/100;
+  const lines=R.swingers.map(r=>({label:'Swinger',txt:r.name,amt:r.amt})); if(up.length) lines.push({label:'The field',txt:`${up.length} up`,amt:S(up)}); if(down.length) lines.push({label:'The field',txt:`${down.length} down`,amt:S(down)});
+  return {kind:'swing',R,rows,total:rows.filter(x=>x.amount>0).reduce((t,x)=>t+x.amount,0),lines,note:R.open?`${R.open} bets still open — ${R.waiting.length} card${R.waiting.length===1?'':'s'} not finished`:''}; }
 function pubNames(pub){ const m={}; for(const g of pub.groups||[]) for(const p of g.players||[]) m[p.id]=p.name; for(const p of pub.pool||[]) m[p.id]=p.name; return m; }
 /* The computed payout of one published competition from the cards, by its own rules (entry × players in = the pot;
    `places` or the usual split; a team Nassau segment by segment; skins pot ÷ skins won or per hole). Returns
@@ -5731,6 +5776,7 @@ function pubNames(pub){ const m={}; for(const g of pub.groups||[]) for(const p o
    Player ids are the event's. The hub's own Pay out drawers do the same sums with editable amounts. */
 function compPayouts(pub,comp,scores){
   const total=+comp.total||0, names=pubNames(pub);
+  if(comp.kind==='swing') return swingPayouts(pub,comp,scores);
   if(comp.kind==='skins'){ const sk=comp.skins||{}, per=sk.mode==='hole', r=skinsResult(compPub(pub,comp),scores,sk,comp.players);
     const val=per?total/18:(r.total?total/r.total:0), paid=per?val*r.total:(r.total?total:0);
     const lines=r.wins.filter(w=>w.status==='won').map(w=>({label:'Hole '+w.hole,txt:`${w.name} · ${w.score}${sk.net&&w.net!==w.score?' (net '+w.net+')':''}`,amt:val*w.count}));
@@ -7320,7 +7366,7 @@ NAV.splice(1,0,['games','Games',I.trophy],['ledger','Ledger',I.cash]);
 ORG_NAV.group=['dash','games','ledger','tournaments','golf','members'];   // small groups run their own tournaments too
 view.gameId=null; view.lrange='season'; view.gdesign=null;
 const isGroup=()=>!!db&&db.kind==='group';
-const POT_KINDS={format:'Competition',skins:'Skins',dots:'Dots / doodah',manual:'Winners by hand'};
+const POT_KINDS={format:'Competition',skins:'Skins',dots:'Dots / doodah',manual:'Winners by hand',swing:'Two swingers against the field'};
 const TEAMS_BY={hand:'picked by hand',before:'drawn before the round',after:'drawn after the round'};
 function gamesData(){
   db.games=db.games||[]; db.ledgerAdj=db.ledgerAdj||[];
@@ -7372,8 +7418,15 @@ const potEngine=pot=>{ const C=potCat(pot); const E=engineFrom(C,pot.rules.teamS
 const potIsTeam=pot=>pot.kind==='format'&&(()=>{ const E=potEngine(pot); return !!((FORMATS[E.format]||{}).team)&&E.teamSize>=2; })();
 const potOneBall=pot=>pot.kind==='format'&&(FORMATS[potEngine(pot).format]||{}).entry==='team';
 const potTeamsKnown=pot=>!!(pot.teams&&Object.keys(pot.teams).length);
-const kindOfGame=id=>{ const C=catalogById(id); return !C?'manual':C.id==='skins'?'skins':C.id==='dots'?'dots':C.manual?'manual':'format'; };
+const kindOfGame=id=>{ const C=catalogById(id); return !C?'manual':C.id==='swing'?'swing':C.id==='skins'?'skins':C.id==='dots'?'dots':C.manual?'manual':'format'; };
+/* The Swing (golfcore swingResult): no pot and no entry — a stake a hole on the front and another on the back, two swingers
+   (game player ids on pot.swingers) against every pair of the others who are in it; the money is one signed figure a player */
+const swingRules=pot=>{ const r=pot.rules.swing=Object.assign({front:1,back:2,net:true},pot.rules.swing||{}); r.front=Math.max(0,n0(r.front)); r.back=Math.max(0,n0(r.back)); return r; };
+const potSwingers=(g,pot)=>(pot.swingers||[]).map(id=>g.players.find(p=>p.id===id)).filter(p=>p&&potIn(pot,p)).slice(0,2);
+const potEntryTxt=pot=>pot.kind==='swing'?(()=>{ const r=swingRules(pot); return r.front===r.back?gMoney(r.front)+' a hole':gMoney(r.front)+' / '+gMoney(r.back)+' a hole'; })():gMoney(pot.entry);
+function swingCalc(g,pot){ const ev=gameEvent(g); if(!ev) return null; const c=potComp(g,pot); return swingOfComp(publicEvent(ev),c,scoresFor(ev)); }
 function potSummary(pot){
+  if(pot.kind==='swing') return 'The Swing · '+swingStakeTxt(swingRules(pot))+' · net best ball against every two-man team';
   if(pot.kind==='skins') return 'Skins · '+skinsRuleText(skinsRulesOf(pot));
   if(pot.kind==='dots') return 'Dots · '+dotsRuleText(pot);
   if(pot.kind==='manual') return (potCat(pot).name||'Winners entered by hand');
@@ -7394,6 +7447,7 @@ function newPot(game,g,extra){
     if(C.engine.all918) pot.rules.all918=true; }
   if(kind==='skins'){ pot.rules.skins={net:true,grossBeatsNet:true,validate:'netpar',mode:'pot',live:false}; }
   if(kind==='dots'){ pot.rules.dots=Object.assign({},DOTS_DEFAULT); pot.entry=2; }
+  if(kind==='swing'){ pot.entry=0; pot.rules.swing={front:1,back:2,net:true}; pot.swingers=[]; }
   return Object.assign(pot,extra||{});
 }
 /* a game and its scoring event go together */
@@ -7402,7 +7456,7 @@ function addPlayer(g,o){ const p={id:uid(),memberId:o.memberId||'',name:o.name||
 /* out of the game completely: every competition, the payouts, the teams, the scoring event and their scores (so the
    leaderboard and the phones drop them too). The designer passes {keepEvent:true} — its draft only touches the event
    when it is saved (syncGameEvent then prunes), so Cancel leaves the round as it was. */
-function removePlayer(g,p,opt){ g.players=g.players.filter(x=>x!==p); g.pots.forEach(pot=>{ delete pot.inn[p.id]; pot.payouts=pot.payouts.filter(x=>x.pid!==p.id); if(pot.teams&&p.gpid) delete pot.teams[p.gpid]; if(pot.sitOut&&p.gpid) pot.sitOut=pot.sitOut.filter(x=>x!==p.gpid); });
+function removePlayer(g,p,opt){ g.players=g.players.filter(x=>x!==p); g.pots.forEach(pot=>{ delete pot.inn[p.id]; pot.payouts=pot.payouts.filter(x=>x.pid!==p.id); if(pot.swingers) pot.swingers=pot.swingers.filter(x=>x!==p.id); if(pot.teams&&p.gpid) delete pot.teams[p.gpid]; if(pot.sitOut&&p.gpid) pot.sitOut=pot.sitOut.filter(x=>x!==p.gpid); });
   const ev=gameEvent(g); if(ev&&p.gpid&&!(opt&&opt.keepEvent)) removeEventPlayer(ev,p.gpid); }
 
 /* ---------- season ledger ---------- */
@@ -7420,6 +7474,9 @@ function settlement(g){
   const rows=g.players.map(p=>({p,name:gpName(p),inn:gpIn(g,p),out:gpOut(g,p)})).map(r=>Object.assign(r,{net:Math.round((r.out-r.inn)*100)/100})).sort((a,b)=>b.net-a.net||a.name.localeCompare(b.name));
   return {rows,inn:sum(rows,r=>r.inn),out:sum(rows,r=>r.out),transfers:settleUp(rows)};
 }
+/* The Swing is settled between the players, not out of a pot: the fewest payments that square its recorded figures */
+function swingTransfers(g){ const m=new Map(); for(const pot of g.pots) if(pot.kind==='swing') for(const x of pot.payouts||[]) m.set(x.pid,(m.get(x.pid)||0)+(+x.amount||0));
+  return settleUp([...m].map(([pid,net])=>{ const p=g.players.find(q=>q.id===pid); return {name:p?gpName(p):'—',net:Math.round(net*100)/100}; })); }
 /* ---------- Games list ---------- */
 function vGames(m){
   gamesData();
@@ -7453,7 +7510,7 @@ function draftFromLast(opt){ opt=opt||{}; const last=seasonGames()[0], today=new
   if(opt.pots!==false){ if(last) copyPots(last.pots,d); else d.pots.push(newPot('stroke',d)); }
   return d; }
 /* the competitions of one game copied onto a draft: same rules and entries, nobody paid, no teams, no results */
-function copyPots(pots,d){ pots.forEach(p=>{ const np=JSON.parse(JSON.stringify(p)); np.id=uid(); np.payouts=[]; delete np.teams; delete np.draw; delete np.tally; delete np.sitOut; delete np.calledOut; np.inn=Object.fromEntries(d.players.map(x=>[x.id,true])); d.pots.push(np); }); }
+function copyPots(pots,d){ pots.forEach(p=>{ const np=JSON.parse(JSON.stringify(p)); np.id=uid(); np.payouts=[]; if(np.kind==='swing') np.swingers=[]; delete np.teams; delete np.draw; delete np.tally; delete np.sitOut; delete np.calledOut; np.inn=Object.fromEntries(d.players.map(x=>[x.id,true])); d.pots.push(np); }); }
 /* a draft becomes a game (or updates one): the scoring event follows — date, tee times, the default course and tee */
 function commitGameDraft(d,existing){
   let g=existing||null; const wasCourse=g?g.course:null, wasTee=g?g.tee:null;
@@ -7471,7 +7528,7 @@ function designGame(g,opt){ opt=opt||{};
    robin), so up to five play as one group (the owner, Nov 13: "it's just five of us, so we're in a single group… we're just playing banker") */
 const isCartGame=g=>!!g&&(!!g.cart||!(g.pots||[]).length);
 const CART_TEXT='no pots — the cart sets its game up on the scoring page: Wolf, Hammer, Hawk, Banker, Flip or a round robin';
-const potsText=pots=>pots.filter(p=>p.kind!=='manual').map(p=>`${p.name} ${gMoney(p.entry)}`).join(' · ')||'no competitions';
+const potsText=pots=>pots.filter(p=>p.kind!=='manual').map(p=>`${p.name} ${potEntryTxt(p)}`).join(' · ')||'no competitions';
 const gamePotsText=g=>isCartGame(g)?'a cart game — '+CART_TEXT:potsText(g.pots);
 /* the QR library, loaded on demand (the game page's scoring link) */
 /* the scoring link and every group's ID with its players — what the group chat needs, as text that pastes anywhere */
@@ -7491,8 +7548,9 @@ function vGameDesign(m){
       ${pot.kind!=='manual'?noPar3Box('gdNP3_'+pot.id,pot.rules.noPar3):''}
       ${pot.kind!=='manual'?`<div style="display:flex;gap:10px;align-items:center"><input class="inp" id="gdAl_${pot.id}" type="number" inputmode="decimal" min="1" max="150" step="1" value="${pot.rules.allow!=null?esc(pot.rules.allow):''}" placeholder="${(d.hcp||'full')==='usga'?'USGA':dayAllow(d)}" style="width:96px" aria-label="Handicap allowance for this competition"><span class="muted" style="font-size:13px">% handicap allowance for this competition only — blank follows the day${(d.hcp||'full')==='usga'?'’s USGA table':' ('+dayAllow(d)+'%)'}</span></div>`:''}
       ${pot.kind==='format'&&POINT_FORMATS.includes(E.format)?pointsEditor('gdPt_'+pot.id,E.format,(pot.rules.points||{})[E.format]):''}
-      ${pot.kind==='format'?`<label class="check"><input type="checkbox" id="gdLive_${pot.id}"${pot.rules.live!==false?' checked':''}>Show on the live leaderboard</label>`:pot.kind==='dots'?'<p class="hint" style="margin:0">Dots are tallied by hand, so they never show on the live leaderboard.</p>':''}
-      <div class="frow2">${pot.kind==='manual'?'<div></div>':field('Entry per player $','gdE_'+pot.id,pot.entry,{type:'number'})}
+      ${pot.kind==='format'||pot.kind==='swing'?`<label class="check"><input type="checkbox" id="gdLive_${pot.id}"${pot.rules.live!==false?' checked':''}>Show on the live leaderboard</label>`:pot.kind==='dots'?'<p class="hint" style="margin:0">Dots are tallied by hand, so they never show on the live leaderboard.</p>':''}
+      ${pot.kind==='swing'?(()=>{ const r=swingRules(pot), nIn=potPlayers(d,pot).length, f=Math.max(0,nIn-2); return `<div class="frow2">${field('Front nine — $ a hole, a team','gdSwF_'+pot.id,r.front,{type:'number'})}${field('Back nine — $ a hole, a team','gdSwB_'+pot.id,r.back,{type:'number'})}</div><p class="hint" style="margin:-6px 0 0">Net. On every hole the two swingers’ best ball plays the best ball of every two-man team made from the others in it: each player of the losing side pays each player of the winning side the stake, a tie is a push. Holes 1–9 are the front and 10–18 the back, wherever a group starts. ${nIn>=4?`With ${nIn} in it that is ${f*(f-1)/2} teams — a swinger can win or lose ${gMoney(r.front*f*(f-1)/2)} on a front-nine hole and ${gMoney(r.back*f*(f-1)/2)} on a back-nine hole, anyone else ${gMoney(r.front*(f-1))} and ${gMoney(r.back*(f-1))}.`:'It needs at least four players.'} The swingers are picked on the game page once the balls are thrown.</p>`; })():''}
+      <div class="frow2"${pot.kind==='swing'?' hidden':''}>${pot.kind==='manual'||pot.kind==='swing'?'<div></div>':field('Entry per player $','gdE_'+pot.id,pot.entry,{type:'number'})}
         ${pot.kind==='format'?`<div class="fld"><span class="lbl">Scored</span>${seg('gdS_'+pot.id,[['gross','Gross'],['net','Net']],pot.rules.scoring||'gross')}</div>`:pot.kind==='skins'?`<div class="fld"><span class="lbl">Scored</span>${seg('gdS_'+pot.id,[['gross','Gross'],['net','Net']],sk.net?'net':'gross')}</div>`:pot.kind==='dots'?`<div class="fld"><span class="lbl">Birdies &amp; eagles</span>${seg('gdS_'+pot.id,[['gross','Gross'],['net','Net']],dr.net?'net':'gross')}</div>`:'<div></div>'}</div>
       ${pot.kind==='format'?`<div class="frow2">${team||C.sizes?field('Players per team','gdT_'+pot.id,E.teamSize,{type:'select',options:(C.sizes||[E.teamSize]).map(n=>[n,n+' players'])}):paysEditor(d,pot)}
           ${team?(()=>{ const matchTwo=E.format==='match'&&(E.matchScoring||'holes')!=='nassau'||(E.format==='match'&&E.matchScoring==='nassau'&&(E.matchBy||'holes')==='holes'); const nIn=potPlayers(d,pot).length, auto=Math.max(1,Math.ceil(nIn/(E.teamSize||2))); return field('Number of teams','gdNT_'+pot.id,matchTwo?2:(pot.rules.teams||''),{type:'select',options:(matchTwo?[[2,'2 teams (match play)']]:[['',`As many as the players make (${auto} team${auto===1?'':'s'} of ${E.teamSize} from ${nIn})`]].concat(Array.from({length:7},(_,k)=>[k+2,(k+2)+' teams'])))}); })():(C.count&&E.teamSize>1?field('Balls that count','gdC_'+pot.id,E.count,{type:'select',options:Array.from({length:Math.max(1,E.teamSize-1)},(_,k)=>[k+1,(k+1)+' of '+E.teamSize])}):'<div></div>')}</div>
@@ -7522,7 +7580,7 @@ function vGameDesign(m){
     ${d.pots.filter(potOneBall).length&&d.pots.some(p=>p.kind==='format'&&!potOneBall(p))?'<div class="banner">A scramble, foursomes or greensome is one ball per team — it can’t share a round with own-ball competitions. Keep one or the other.</div>':''}</div>
   <div class="card pad" style="display:flex;flex-direction:column;gap:14px"><div class="cardhead" style="padding:0;border:0"><div><h2 class="h2">Who’s in</h2><span class="muted">${cart?`${d.players.length} of 5 in the cart${d.players.length>=5?' — the cart is full':''}`:`${d.players.length} playing · tick who is in each competition`}</span></div>
       <div class="actions"><input class="inp" id="gdQ" placeholder="Add anyone from the club…" style="height:38px;width:220px" autocomplete="off"><div class="pick" id="gdPick" style="display:none;position:absolute;z-index:5;max-height:260px;width:300px"></div><input class="inp" id="gdGuest" placeholder="Guest name" style="height:38px;width:160px"><button class="btn sm" id="gdGuestAdd" type="button">Add guest</button></div></div>
-    ${d.players.length?`<div class="tw"><div class="t gd-grid" style="min-width:${360+pots.length*96}px"><div class="tr th" style="grid-template-columns:minmax(160px,1fr) ${pots.map(()=>'90px').join(' ')} 80px 40px"><span>Player</span>${pots.map(pot=>`<span class="r" title="${esc(pot.name)}">${esc(pot.name.length>11?pot.name.slice(0,10)+'…':pot.name)}<br><small class="muted">${gMoney(pot.entry)}</small></span>`).join('')}<span class="r">All in</span><span></span></div>
+    ${d.players.length?`<div class="tw"><div class="t gd-grid" style="min-width:${360+pots.length*96}px"><div class="tr th" style="grid-template-columns:minmax(160px,1fr) ${pots.map(()=>'90px').join(' ')} 80px 40px"><span>Player</span>${pots.map(pot=>`<span class="r" title="${esc(pot.name)}">${esc(pot.name.length>11?pot.name.slice(0,10)+'…':pot.name)}<br><small class="muted">${potEntryTxt(pot)}</small></span>`).join('')}<span class="r">All in</span><span></span></div>
       ${d.players.slice().sort((a,b)=>gpName(a).localeCompare(gpName(b))).map(p=>`<div class="tr num" style="grid-template-columns:minmax(160px,1fr) ${pots.map(()=>'90px').join(' ')} 80px 40px"><div class="cell2"><b class="trunc">${esc(gpName(p))}</b>${p.memberId?'':'<small>Guest</small>'}</div>${pots.map(pot=>`<span class="r"><input type="checkbox" data-gdin="${pot.id}|${p.id}"${potIn(pot,p)?' checked':''} aria-label="${esc(gpName(p))} in ${esc(pot.name)}"></span>`).join('')}<b class="r">${gMoney(allIn(p))}</b><button class="ib" data-gdpx="${p.id}" aria-label="Remove">${I.x}</button></div>`).join('')}
       <div class="tr tot num" style="grid-template-columns:minmax(160px,1fr) ${pots.map(()=>'90px').join(' ')} 80px 40px"><span>In the pot</span>${pots.map(pot=>`<span class="r">${gMoney(potTotal(d,pot))}</span>`).join('')}<b class="r">${gMoney(sum(pots,pot=>potTotal(d,pot)))}</b><span></span></div></div></div>`
       :'<div class="empty"><b>Nobody in yet</b><span>Add members from the list, or a guest by name.</span></div>'}</div>`;
@@ -7531,7 +7589,8 @@ function vGameDesign(m){
   $('gdBack').onclick=$('gdCancel').onclick=()=>{ if(!confirm('Leave without saving?')) return; GD=null; view.gdesign=null; render(); };
   const del=$('gdDelete'); if(del) del.onclick=()=>{ const g=gamesData().find(x=>x.id===GD.id); if(!g) return; if(!confirm(`Delete ${gameTitle(g)} on ${shortDate(g.date)}? Its scoring event, scores and money record go with it.`)) return; deleteGame(g); GD=null; view.gdesign=null; view.gameId=null; persist(); render(); toast('Game deleted'); };
   const readAll=()=>{ d.name=fv('gdName'); d.course=fv('gdCourse'); d.tee=fv('gdTee')||d.tee||'White'; d.date=fv('gdDate'); d.time=fv('gdTime'); d.notes=fv('gdNotes'); d.rules=fv('gdRules'); d.payWhen=$('gdWhen').dataset.val; d.settle=$('gdSettle').dataset.val; d.hcp=$('gdHcp').dataset.val; d.failWord=fv('gdFail').trim(); { const a=parsePct(fv('gdAllow')); if(a==null||a===100) delete d.allowPct; else d.allowPct=a; }
-    for(const pot of d.pots){ const v=id=>fv(id+'_'+pot.id); pot.name=v('gdN')||pot.name; if(pot.kind!=='manual') pot.entry=n0(v('gdE'));
+    for(const pot of d.pots){ const v=id=>fv(id+'_'+pot.id); pot.name=v('gdN')||pot.name; if(pot.kind!=='manual'&&pot.kind!=='swing') pot.entry=n0(v('gdE'));
+      if(pot.kind==='swing'){ const r=swingRules(pot); if($('gdSwF_'+pot.id)){ r.front=Math.max(0,n0(v('gdSwF'))); r.back=Math.max(0,n0(v('gdSwB'))); } pot.entry=0; pot.rules.live=$('gdLive_'+pot.id)?$('gdLive_'+pot.id).checked:pot.rules.live!==false; }
       const NP=$('gdNP3_'+pot.id); if(NP) pot.rules.noPar3=NP.checked; const AL=$('gdAl_'+pot.id); if(AL){ const a=parsePct(AL.value); if(a==null) delete pot.rules.allow; else pot.rules.allow=a; }
       if(pot.kind==='format'){ const pf=potEngine(pot).format; if(POINT_FORMATS.includes(pf)&&$('gdPt_'+pot.id+'_0')){ const t=readPoints(document,'gdPt_'+pot.id,pf); pot.rules.points=t?{[pf]:t}:{}; } }
       const S=$('gdS_'+pot.id); if(S){ const sc=S.dataset.val; if(pot.kind==='format') pot.rules.scoring=sc; if(pot.kind==='skins'){ skinsRulesOf(pot).net=sc==='net'; if(sc!=='net') skinsRulesOf(pot).grossBeatsNet=false; } if(pot.kind==='dots') dotsRules(pot).net=sc==='net'; }
@@ -7540,7 +7599,7 @@ function vGameDesign(m){
       if(pot.kind==='skins'){ const sk=skinsRulesOf(pot); sk.grossBeatsNet=$('gdGBN_'+pot.id).checked&&sk.net; sk.mode=v('gdMode')==='hole'?'hole':'pot'; sk.carry=sk.mode==='hole'; sk.live=$('gdLive_'+pot.id).checked; sk.validate=v('gdV')||'none'; }
       if(pot.kind==='dots'){ const dr=pot.rules.dots=dotsRules(pot); dr.birdie=n0(v('gdDb')); dr.eagle=n0(v('gdDe')); dr.kinds=v('gdDk').split(',').map(s=>s.trim()).filter(Boolean); } } };
   m.querySelectorAll('.gd-pot').forEach(card=>{ const pot=d.pots.find(x=>x.id===card.dataset.pot);
-    card.querySelector('#gdG_'+pot.id).onchange=e=>{ readAll(); const np=newPot(e.target.value,null); np.id=pot.id; np.inn=pot.inn; np.entry=pot.entry||np.entry; Object.assign(pot,np); rerender(); };
+    card.querySelector('#gdG_'+pot.id).onchange=e=>{ readAll(); const np=newPot(e.target.value,null); np.id=pot.id; np.inn=pot.inn; np.entry=np.kind==='swing'?0:(pot.kind==='swing'?np.entry:(pot.entry||np.entry)); if(np.kind!=='swing') delete pot.swingers; Object.assign(pot,np); rerender(); };
     wireSeg(card,'gdS_'+pot.id,()=>{ readAll(); if(pot.kind==='skins') rerender(); }); const msel=card.querySelector('#gdMode_'+pot.id); if(msel) msel.onchange=()=>{ readAll(); rerender(); };
     const tsel=card.querySelector('#gdT_'+pot.id); if(tsel) tsel.onchange=()=>{ readAll(); rerender(); }; const bysel=card.querySelector('#gdNBy_'+pot.id); if(bysel) bysel.onchange=()=>{ readAll(); rerender(); };
     const bsel=card.querySelector('#gdB_'+pot.id); if(bsel) bsel.onchange=()=>{ readAll(); };
@@ -7567,33 +7626,34 @@ function vGameDesign(m){
 /* ---------- one game (the day's sheet) ---------- */
 function vGame(m,g){
   let ev=gameEvent(g); if(!ev){ ev=ensureGameEvent(g); golfSave(ev); }
-  const mo=gameMoney(g), live=ev.status==='live', after=(g.payWhen||'after')==='after', S=settlement(g), scored=Object.keys(scoresFor(ev)||{}).length>0;
+  const mo=gameMoney(g), live=ev.status==='live', after=(g.payWhen||'after')==='after', S=settlement(g), swT=g.settle==='net'?[]:swingTransfers(g), scored=Object.keys(scoresFor(ev)||{}).length>0;
   if(CLOUD&&sessionOK&&!golfScores[ev.id]) setTimeout(()=>loadScores(ev),0);
   publishIfChanged(ev); wrapSync(g,ev);
   const W=g.wrap||{}, fromCourse=(at,by)=>`from the course by Group ${esc(by||'?')} · ${new Date(at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}`;
   const pots=g.pots.filter(p=>p.kind!=='manual'), link=scoringLink(ev);
   const gridCols=`grid-template-columns:minmax(150px,1fr) ${pots.map(()=>'84px').join(' ')} 76px 90px 40px`;
   const grid=`<div class="card" style="overflow:hidden"><div class="cardhead"><div><h2 class="h2">Who’s in</h2><span class="muted">${g.players.length} playing · ${mo.unpaid?`<span class="neg">${mo.unpaid} still to pay in</span>`:g.players.length?'everyone has paid in':''}</span></div><div class="actions"><button class="btn sm" id="gmAllPaid">Mark all paid</button><button class="btn sm pri" id="gmAdd">${I.plus}Add players</button></div></div>
-    ${g.players.length?`<div class="tw"><div class="t" style="min-width:${340+pots.length*84}px"><div class="tr th" style="${gridCols}"><span>Player</span>${pots.map(pot=>`<span class="r" title="${esc(pot.name)}">${esc(pot.name.length>10?pot.name.slice(0,9)+'…':pot.name)}<br><small class="muted">${gMoney(pot.entry)}</small></span>`).join('')}<span class="r">In</span><span>Paid</span><span></span></div>
+    ${g.players.length?`<div class="tw"><div class="t" style="min-width:${340+pots.length*84}px"><div class="tr th" style="${gridCols}"><span>Player</span>${pots.map(pot=>`<span class="r" title="${esc(pot.name)}">${esc(pot.name.length>10?pot.name.slice(0,9)+'…':pot.name)}<br><small class="muted">${potEntryTxt(pot)}</small></span>`).join('')}<span class="r">In</span><span>Paid</span><span></span></div>
       ${g.players.slice().sort((a,b)=>gpName(a).localeCompare(gpName(b))).map(p=>{ const inn=gpIn(g,p); return `<div class="tr num" style="${gridCols}"><div class="cell2 click" data-gp="${p.id}"><b class="trunc">${esc(gpName(p))}</b>${p.memberId?'':'<small>Guest</small>'}${n0(p.extraIn)?`<small>+ ${gMoney(p.extraIn)} extra</small>`:''}</div>${pots.map(pot=>`<span class="r"><input type="checkbox" data-gin="${pot.id}|${p.id}"${potIn(pot,p)?' checked':''} aria-label="${esc(gpName(p))} in ${esc(pot.name)}"></span>`).join('')}<b class="r">${gMoney(inn)}</b><span><label class="check" style="font-weight:400;margin:0"><input type="checkbox" data-gpaid="${p.id}"${p.paid?' checked':''}>${p.paid?'<span class="pos">Paid</span>':inn?'<span class="muted">owes</span>':''}</label></span><span style="display:flex;gap:2px"><button class="ib" data-gp="${p.id}" aria-label="Edit">${I.edit}</button><button class="ib" data-gprm="${p.id}" aria-label="Remove">${I.x}</button></span></div>`; }).join('')}
       <div class="tr tot num" style="${gridCols}"><span>In the pot</span>${pots.map(pot=>`<span class="r">${gMoney(potTotal(g,pot))}</span>`).join('')}<b class="r">${gMoney(mo.total)}</b><span></span><span></span></div></div></div>`
     :'<div class="empty"><b>Nobody in yet</b><span>Add the regulars from the member list, or a guest by name.</span></div>'}</div>`;
   const potCard=pot=>{ const tot=potTotal(g,pot), paid=potPaid(pot), inN=potPlayers(g,pot).length, team=potIsTeam(pot), known=potTeamsKnown(pot), by=pot.rules.teamsBy||'hand';
-    const act=pot.kind==='skins'?'Pay skins':pot.kind==='dots'?'Tally & pay':pot.kind==='manual'?'Add winner':(pot.rules.nassau?'Settle the match':'Pay out');
+    const act=pot.kind==='swing'?'Settle The Swing':pot.kind==='skins'?'Pay skins':pot.kind==='dots'?'Tally & pay':pot.kind==='manual'?'Add winner':(pot.rules.nassau?'Settle the match':'Pay out');
     const quiet=pot.kind==='skins'&&!skinsRulesOf(pot).live?(pot.calledOut?`<button class="btn sm" data-callout="${pot.id}">Call out again</button>`:''):'';
     const liveChip=pot.kind==='dots'||pot.kind==='manual'?'':potLive(pot)?'<span class="chip ok" title="Shown on the live leaderboard">● live board</span>':'<span class="chip" title="Not on the live leaderboard">off the live board</span>';
+    const swN=pot.kind==='swing'?potSwingers(g,pot).length:0, swBtn=pot.kind==='swing'?`<button class="btn sm${swN<2?' pri':''}" data-swingers="${pot.id}">${swN<2?'Pick the swingers':'Change swingers'}</button>`:'';
     const teamBtn=team?(known?`<button class="btn sm" data-teams="${pot.id}">${by==='hand'?'Change teams':'Re-draw'}</button>`:by==='hand'?`<button class="btn sm pri" data-teams="${pot.id}">Pick teams</button>`:`<button class="btn sm pri" data-teams="${pot.id}">Draw partners</button>`):'';
-    const payoutsTxt=pot.payouts.length?pot.payouts.slice().sort((a,b)=>b.amount-a.amount).map(x=>{ const p=g.players.find(y=>y.id===x.pid); return `<span class="chip ok">${esc(p?gpName(p):'—')} ${gMoney(x.amount)}</span>`; }).join(' '):'';
-    return `<div class="card" style="overflow:hidden"><div class="cardhead"><div class="cell2" style="min-width:0"><h2 class="h2">${esc(pot.name)}</h2><span class="muted">${esc(potSummary(pot))}${pot.kind==='manual'?'':` · ${inN} in${pot.entry?' × '+gMoney(pot.entry)+' = '+gMoney(tot):''}`}${paid?` · <b class="pos">${gMoney(paid)} paid out</b>`:''}</span></div>
-        <div class="actions">${liveChip}${teamBtn}${quiet}<button class="btn sm${pot.payouts.length?'':' pri'}" data-pay="${pot.id}">${act}</button><button class="btn sm" data-potedit="${pot.id}">${I.edit}</button></div></div>
+    const payoutsTxt=pot.payouts.length?pot.payouts.slice().sort((a,b)=>b.amount-a.amount).map(x=>{ const p=g.players.find(y=>y.id===x.pid); return pot.kind==='swing'?`<span class="chip ${x.amount>0?'ok':'warn'}">${esc(p?gpName(p):'—')} ${gSigned(x.amount)}</span>`:`<span class="chip ok">${esc(p?gpName(p):'—')} ${gMoney(x.amount)}</span>`; }).join(' '):'';
+    return `<div class="card" style="overflow:hidden"><div class="cardhead"><div class="cell2" style="min-width:0"><h2 class="h2">${esc(pot.name)}</h2><span class="muted">${esc(potSummary(pot))}${pot.kind==='manual'?'':` · ${inN} in${pot.entry?' × '+gMoney(pot.entry)+' = '+gMoney(tot):''}`}${pot.kind==='swing'?(pot.payouts.length?' · <b class="pos">recorded</b>':''):paid?` · <b class="pos">${gMoney(paid)} paid out</b>`:''}</span></div>
+        <div class="actions">${liveChip}${teamBtn}${swBtn}${quiet}<button class="btn sm${pot.payouts.length||(pot.kind==='swing'&&swN<2)?'':' pri'}" data-pay="${pot.id}">${act}</button><button class="btn sm" data-potedit="${pot.id}">${I.edit}</button></div></div>
       ${team&&!known?`<div class="banner" style="border-radius:0;border-left:0;border-right:0">${by==='after'?'Partners are drawn after the round. Until then everyone is on their own ball — the standings below are individual.':by==='before'?'Draw the partners before play; the teams then stay together on the sheet.':'Pick the teams, then the standings show teams.'}</div>`:''}
       ${potStandingsHTML(g,pot,ev)}
       ${payoutsTxt?`<div style="padding:10px 22px;display:flex;gap:6px;flex-wrap:wrap;border-top:1px solid var(--line)">${payoutsTxt}</div>`:''}</div>`; };
-  const settleCard=`<div class="card" style="overflow:hidden"><div class="cardhead"><div><h2 class="h2">Settlement</h2><span class="muted">${g.settle==='net'?'Net: one figure per player, and the fewest payments that square it':'Pot: everyone puts in, winners pull out'} · ${gMoney(S.out)} of ${gMoney(S.inn)} paid out${Math.abs(mo.left)>0.004?` · <b class="${mo.left>0?'':'neg'}">${gMoney(Math.abs(mo.left))} ${mo.left>0?'still in the pot':'over the pot'}</b>`:''}</span></div>
+  const settleCard=`<div class="card" style="overflow:hidden"><div class="cardhead"><div><h2 class="h2">Settlement</h2><span class="muted">${g.settle==='net'?'Net: one figure per player, and the fewest payments that square it':(S.inn<0.005&&g.pots.some(p=>p.kind==='swing')?'The Swing: settled between the players — plus collects, minus owes':'Pot: everyone puts in, winners pull out')}${S.inn<0.005&&g.pots.some(p=>p.kind==='swing')?'':` · ${gMoney(S.out)} of ${gMoney(S.inn)} paid out`}${Math.abs(mo.left)>0.004?` · <b class="${mo.left>0?'':'neg'}">${gMoney(Math.abs(mo.left))} ${mo.left>0?'still in the pot':'over the pot'}</b>`:''}</span></div>
       <div class="actions"><button class="btn sm" id="gmSheet">${I.down}Game sheet PDF</button><button class="btn sm" id="gmImg1" title="Page 1 — the game and house rules, as an image for BAND or a text">Rules image</button><button class="btn sm" id="gmImg2" title="Page 2 — the groups and tee times, as an image">Groups image</button><button class="btn sm" id="gmCards" title="Every scorecard, the handicaps, the rules and the computed results in one file — for checking a game after the fact">Export cards</button>${g.status==='settled'?'<button class="btn sm" id="gmReopen">Reopen</button>':'<button class="btn sm" id="gmSettle">Mark settled</button>'}</div></div>
     ${g.players.length?`<div class="tw"><div class="t" style="min-width:560px"><div class="tr th" style="grid-template-columns:minmax(160px,1fr) 100px 100px 110px"><span>Player</span><span class="r">Put in</span><span class="r">Pulled out</span><span class="r">Net</span></div>
-      ${S.rows.map(r=>`<div class="tr num" style="grid-template-columns:minmax(160px,1fr) 100px 100px 110px"><b class="trunc">${esc(r.name)}</b><span class="r">${gMoney(r.inn)}</span><span class="r ${r.out?'pos':'muted'}">${r.out?gMoney(r.out):'—'}</span><b class="r ${netCls(r.net)}">${gSigned(r.net)}</b></div>`).join('')}</div></div>
-      ${g.settle==='net'?`<div style="padding:14px 22px;border-top:1px solid var(--line)"><span class="lbl">Who pays whom</span>${S.transfers.length?`<div class="mini" style="margin-top:6px">${S.transfers.map(t=>`<div class="mr num" style="grid-template-columns:minmax(0,1fr) 90px"><span>${esc(t.from)} <span class="muted">pays</span> ${esc(t.to)}</span><b class="r">${gMoney(t.amount)}</b></div>`).join('')}</div>`:'<p class="muted" style="margin:6px 0 0">Nothing to settle yet.</p>'}</div>`:''}`:''}</div>`;
+      ${S.rows.map(r=>`<div class="tr num" style="grid-template-columns:minmax(160px,1fr) 100px 100px 110px"><b class="trunc">${esc(r.name)}</b><span class="r">${gMoney(r.inn)}</span><span class="r ${r.out>0?'pos':r.out<0?'neg':'muted'}">${r.out>0?gMoney(r.out):r.out<0?'−'+gMoney(-r.out):'—'}</span><b class="r ${netCls(r.net)}">${gSigned(r.net)}</b></div>`).join('')}</div></div>
+      ${g.settle==='net'?`<div style="padding:14px 22px;border-top:1px solid var(--line)"><span class="lbl">Who pays whom</span>${S.transfers.length?`<div class="mini" style="margin-top:6px">${S.transfers.map(t=>`<div class="mr num" style="grid-template-columns:minmax(0,1fr) 90px"><span>${esc(t.from)} <span class="muted">pays</span> ${esc(t.to)}</span><b class="r">${gMoney(t.amount)}</b></div>`).join('')}</div>`:'<p class="muted" style="margin:6px 0 0">Nothing to settle yet.</p>'}</div>`:(swT.length?`<div style="padding:14px 22px;border-top:1px solid var(--line)" data-swpay><span class="lbl">The Swing — who pays whom</span><p class="hint" style="margin:4px 0 0">The Swing is settled between the players, not out of a pot.</p><div class="mini" style="margin-top:6px">${swT.map(t=>`<div class="mr num" style="grid-template-columns:minmax(0,1fr) 90px"><span>${esc(t.from)} <span class="muted">pays</span> ${esc(t.to)}</span><b class="r">${gMoney(t.amount)}</b></div>`).join('')}</div></div>`:'')}`:''}</div>`;
   const liveCard=`<div class="card pad" style="display:flex;flex-direction:column;gap:12px"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h2 class="h2">Live scoring</h2>${live?'<button class="btn sm" id="gmClose">Close scoring</button>':'<button class="btn sm" id="gmOpen">Reopen scoring</button>'}</div>
     ${W.closedAt?`<p class="hint" style="margin:0">Scoring closed ${fromCourse(W.closedAt,W.closedBy)}${W.paidAt?` · payouts recorded ${fromCourse(W.paidAt,W.paidBy)}`:''}. The players finish a game themselves on the scoring page’s Finish tab; Reopen scoring clears that and takes the game back.</p>`:''}
     <div class="cell2"><span class="lbl">Scoring link — players enter their group ID</span><a href="${esc(link)}" target="_blank" rel="noopener" class="trunc" style="font-weight:600">${esc(link)}</a></div>
@@ -7605,7 +7665,7 @@ function vGame(m,g){
       <div class="actions"><button class="btn sm" id="gmSheet">${I.down}Game sheet PDF</button><button class="btn sm" id="gmImg1" title="Page 1 — the game and house rules, as an image for BAND or a text">Rules image</button><button class="btn sm" id="gmImg2" title="Page 2 — the groups and tee times, as an image">Groups image</button><button class="btn sm" id="gmCards" title="Every scorecard and the handicaps in one file">Export cards</button></div></div></div>`:'';
   const first=cart?[cartCard,sideCard]:after?[...pots.map(potCard),settleCard]:[grid,...pots.map(potCard),settleCard];
   m.innerHTML=`<div class="crumb"><button id="gmBack">Games</button><span class="muted">/</span><span class="muted">${esc(gameTitle(g))}</span></div>
-  <div class="phead"><div><h1 class="h1">${esc(gameTitle(g))}</h1><div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><span class="chip navy">${esc(gameWhen(g))}</span><span class="chip">${esc(courseById(g.course)?.name||'Course TBD')}</span>${pots.map(p=>`<span class="chip gold">${esc(p.name)} ${gMoney(p.entry)}</span>`).join('')}${cart?'<span class="chip gold">Cart game · no pots</span>':`<span class="chip">${after?'paid after the round':'paid before the round'} · ${g.settle==='net'?'net':'pot'}</span>`}${g.status==='settled'?'<span class="chip navy">Settled</span>':''}${live?'<span class="chip ok">● Live scoring</span>':''}</div></div>
+  <div class="phead"><div><h1 class="h1">${esc(gameTitle(g))}</h1><div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><span class="chip navy">${esc(gameWhen(g))}</span><span class="chip">${esc(courseById(g.course)?.name||'Course TBD')}</span>${pots.map(p=>`<span class="chip gold">${esc(p.name)} ${potEntryTxt(p)}</span>`).join('')}${cart?'<span class="chip gold">Cart game · no pots</span>':`<span class="chip">${after?'paid after the round':'paid before the round'} · ${g.settle==='net'?'net':'pot'}</span>`}${g.status==='settled'?'<span class="chip navy">Settled</span>':''}${live?'<span class="chip ok">● Live scoring</span>':''}</div></div>
     <div class="actions"><button class="btn" id="gmDesign">${I.edit}Design</button></div></div>
   ${cart?'':`<div class="grid g4">${kpi('Players',String(g.players.length),mo.unpaid?`<span class="neg">${mo.unpaid} still owe</span>`:g.players.length?'all paid in':'add who’s playing')}${kpi('In the pots',gMoney(mo.total),pots.map(p=>`${esc(p.name)} ${gMoney(potTotal(g,p))}`).join(' · ')||'no competitions')}${kpi('Paid out',gMoney(mo.paid),`${sum(g.pots,p=>p.payouts.length)} payout${sum(g.pots,p=>p.payouts.length)===1?'':'s'}`)}${kpi(mo.left>0.004?'Still to pay out':mo.left<-0.004?'Paid out over the pots':'Balance',gMoney(Math.abs(mo.left)),mo.left>0.004?'allocate it below':mo.left<-0.004?'check the payouts':'pots fully paid out',mo.left<-0.004?'neg':mo.left>0.004?'':'pos')}</div>`}
   ${after||cart?first.join('')+grid:first.join('')}${gameGroupsCard(g,ev)}${liveCard}${cart?'':sideCard}
@@ -7632,7 +7692,9 @@ function vGame(m,g){
   m.querySelectorAll('[data-callout]').forEach(b=>b.onclick=()=>skinsCallout(g,g.pots.find(p=>p.id===b.dataset.callout)));
   m.querySelectorAll('[data-vc]').forEach(row=>row.onclick=()=>{ const ev=gameEvent(g); if(!ev) return; for(const grp of ev.groups){ const p=grp.players.find(x=>x.id===row.dataset.vc); if(p){ viewCard(ev,grp,p.id); return; } } toast('No card for that player yet'); });
   m.querySelectorAll('[data-teams]').forEach(b=>b.onclick=()=>{ const pot=g.pots.find(p=>p.id===b.dataset.teams); if((pot.rules.teamsBy||'hand')==='hand') pickTeams(g,pot); else drawStage(g,pot); });
-  m.querySelectorAll('[data-pay]').forEach(b=>b.onclick=()=>{ const pot=g.pots.find(p=>p.id===b.dataset.pay); ({skins:paySkins,dots:payDots,format:payFormat,manual:(g,pot)=>payManual(g,pot,null)})[pot.kind](g,pot); });
+  m.querySelectorAll('[data-pay]').forEach(b=>b.onclick=()=>{ const pot=g.pots.find(p=>p.id===b.dataset.pay); ({skins:paySkins,dots:payDots,format:payFormat,swing:paySwing,manual:(g,pot)=>payManual(g,pot,null)})[pot.kind](g,pot); });
+  m.querySelectorAll('[data-swingers]').forEach(b=>b.onclick=()=>pickSwingers(g,g.pots.find(p=>p.id===b.dataset.swingers)));
+  m.querySelectorAll('[data-swall]').forEach(a=>a.onclick=e=>{ e.preventDefault(); view.swAll=view.swAll===a.dataset.swall?null:a.dataset.swall; render(); });
 }
 /* ---------- groups & handicaps on the game page ----------
    Who plays with whom, from which tees, and what each player's course and playing handicap come to. An index typed
@@ -7701,8 +7763,10 @@ function wireGroupDrag(m,ev,move){
 }
 /* live standings for one competition, from the day's scores */
 function potStandingsHTML(g,pot,ev){
+  if(pot.kind==='swing'&&potSwingers(g,pot).length<2) return swingStandingsHTML(g,pot);
   const sc=scoresFor(ev); if(!Object.keys(sc||{}).length) return '<div style="padding:12px 22px" class="muted">No scores yet.</div>';
   if(pot.kind==='manual') return '';
+  if(pot.kind==='swing') return swingStandingsHTML(g,pot);
   if(pot.kind==='skins'){ const r=skinsCalc(g,pot), rules=skinsRulesOf(pot), val=r&&r.total?potTotal(g,pot)/r.total:0;
     if(!rules.live&&!pot.calledOut) return `<div style="padding:12px 22px;display:flex;gap:12px;align-items:center;flex-wrap:wrap"><span class="muted" style="flex:1 1 260px">Skins are kept quiet during the round and called out from the cards afterwards${r&&r.incomplete?` · ${18-r.incomplete} of 18 holes in`:''}${r&&skinsWaitTxt(r)?' · '+esc(skinsWaitTxt(r)):''}.</span><button class="btn sm pri" data-callout="${pot.id}">Call out the skins</button></div>`;
     const hv=skinValue(rules,potTotal(g,pot),r), per=rules.mode==='hole';
@@ -7816,6 +7880,37 @@ function drawStage(g,pot){
 
 /* ---------- scoring a competition from the day's cards ---------- */
 /* a competition as the scoring page sees it: engine fields, players, teams, and (skins) the rules */
+/* The Swing on the game page: the swingers and what each is up or down, every hole (the swingers' ball, the teams beaten, tied
+   and lost to, what the hole was worth to each swinger), then everyone in the field with their own figure */
+function swingStandingsHTML(g,pot){ const sw=potSwingers(g,pot), inN=potPlayers(g,pot).length;
+  if(sw.length<2) return `<div class="banner" data-swneed style="border-radius:0;border-left:0;border-right:0">${inN<4?'The Swing needs at least four players in it — two swingers and a team to play.':'Pick the two swingers — the balls thrown on the first tee decide who. Until then nothing is scored.'}</div>`;
+  const R=swingCalc(g,pot); if(!R||!R.ready) return '<div style="padding:12px 22px" class="muted">The Swing needs two swingers and at least two others in it.</div>';
+  const sgn=v=>`<b class="r ${netCls(v)}">${gSigned(v)}</b>`, played=R.holes.filter(h=>h.ball!=null), field=R.rows.filter(r=>!r.swinger);
+  const head=`<div style="padding:12px 22px;display:flex;gap:8px;flex-wrap:wrap;align-items:center" data-swhead><span class="chip navy">Swingers</span>${R.swingers.map(r=>`<span class="chip ${r.c>0?'ok':r.c<0?'warn':''}" data-swg="${esc(r.id)}"><b>${esc(r.name)}</b> ${gSigned(r.amt)}</span>`).join('')}<span class="muted" style="font-size:13px">against ${R.teams} two-man team${R.teams===1?'':'s'} from ${R.field} players · ${R.settled} bet${R.settled===1?'':'s'} settled${R.open?` · ${R.open} open`:''}</span></div>`;
+  if(!R.settled) return head+`<div style="padding:0 22px 14px" class="muted">No hole is settled yet — a bet counts once both swingers and both players of a team have the hole in.</div>`;
+  const holes=`<div class="mini" style="margin:0 22px 12px" data-swholes>${played.map(h=>`<div class="mr num" data-swh="${h.hole}" style="grid-template-columns:62px minmax(0,1fr) 96px"><b>Hole ${h.hole}</b><span>Swingers’ net ${h.ball} <span class="muted">· beat ${h.won} · tied ${h.tied} · lost to ${h.lost}${h.open?' · '+h.open+' open':''} · ${gMoney(h.stake)} a bet</span></span>${sgn(h.amt)}</div>`).join('')}<div class="mr num" style="grid-template-columns:minmax(0,1fr) 96px"><span class="muted">Each swinger, so far${R.open?' — '+R.open+' bets still open':''}</span>${sgn(R.swingers[0].amt)}</div></div>`;
+  const all=view.swAll===pot.id, list=all?field:field.slice(0,10);
+  const rows=`<div class="mini" style="margin:0 22px 14px" data-swfield>${list.map(r=>`<div class="mr num click" data-vc="${esc(r.id)}" data-swp="${esc(r.id)}" title="Open the scorecard" style="grid-template-columns:minmax(0,1fr) 130px 90px;cursor:pointer"><span class="trunc">${esc(r.name)}</span><span class="muted r" title="Team-holes won · lost · tied against the swingers">${r.won}–${r.lost}–${r.tied}</span>${sgn(r.amt)}</div>`).join('')}${field.length>10?`<div class="mr"><a href="#" data-swall="${pot.id}">${all?'Show the top ten':'Show all '+field.length+' players'}</a></div>`:''}</div>`;
+  return head+holes+rows; }
+/* who the swingers are: two of the players in it */
+function pickSwingers(g,pot){ const inP=potPlayers(g,pot).slice().sort((a,b)=>gpName(a).localeCompare(gpName(b))), cur=potSwingers(g,pot), opts=[['','— Player —']].concat(inP.map(p=>[p.id,gpName(p)]));
+  if(inP.length<4){ toast('The Swing needs at least four players in it'); return; }
+  openDrawer({kicker:gameTitle(g)+' · '+pot.name,title:cur.length===2?'Change the swingers':'Pick the swingers',saveLabel:'Save the swingers',
+    body:`<p class="hint" style="margin:0 0 4px">The two swingers play their net best ball against every two-man team made from the other ${inP.length-2} players — ${(inP.length-2)*(inP.length-3)/2} teams, a bet with each on every hole.</p>`+pair(field('Swinger','swA',cur[0]?cur[0].id:'',{type:'select',options:opts}),field('Swinger','swB',cur[1]?cur[1].id:'',{type:'select',options:opts}))+(pot.payouts.length?'<p class="hint">The Swing has been settled once — changing the swingers clears what was recorded, and it is settled again from the cards.</p>':''),
+    save:()=>{ const a=fv('swA'), b=fv('swB'); if(!a||!b){ toast('Pick both swingers'); return false; } if(a===b){ toast('Two different players'); return false; }
+      const same=cur.length===2&&cur.some(p=>p.id===a)&&cur.some(p=>p.id===b); pot.swingers=[a,b]; if(!same) pot.payouts=[]; const ev=gameEvent(g); if(ev) publishEvent(ev); toast('Swingers set'); }});
+}
+/* settling The Swing: the figures from the cards, recorded as they stand — plus collects, minus owes; they net to zero */
+function paySwing(g,pot){
+  if(potSwingers(g,pot).length<2){ pickSwingers(g,pot); return; }
+  const ev=gameEvent(g); if(!ev){ toast('No scoring event'); return; } const P=swingPayouts(publicEvent(ev),potComp(g,pot),scoresFor(ev)), R=P.R, byG=new Map(g.players.filter(p=>p.gpid).map(p=>[p.gpid,p]));
+  if(!P.rows.length){ toast('The Swing: '+(P.note||'nothing to settle yet')); return; }
+  const rows=P.rows.map(x=>({p:byG.get(x.pid),x})).filter(r=>r.p);
+  openDrawer({kicker:gameTitle(g)+' · '+pot.name,title:'Settle The Swing',saveLabel:'Record it',wide:true,
+    body:`<p class="hint" style="margin:0 0 6px">${esc(swingStakeTxt(swingRules(pot)))} · ${R.settled} bets settled${R.open?` · <b class="neg">${R.open} still open</b> — ${esc(R.waiting.slice(0,4).join(', '))}${R.waiting.length>4?' and '+(R.waiting.length-4)+' more':''} ${R.waiting.length===1?'has':'have'} not finished`:''}. Plus collects, minus owes; each player’s figure is with the two swingers, half with each.</p>
+      <div class="mini" id="swPay">${rows.map(r=>`<div class="mr num" style="grid-template-columns:minmax(0,1fr) 150px 96px"><span>${esc(gpName(r.p))}${R.swingers.some(s=>s.id===r.x.pid)?' <span class="chip navy">Swinger</span>':''}</span><span class="muted r">${esc(r.x.note.replace('Swinger · ',''))}</span><b class="r ${netCls(r.x.amount)}">${gSigned(r.x.amount)}</b></div>`).join('')}<div class="mr num" style="grid-template-columns:minmax(0,1fr) 96px"><span class="muted">Changes hands</span><b class="r">${gMoney(P.total)}</b></div></div>`+(pot.payouts.length?'<p class="hint">Replaces what was recorded for The Swing.</p>':''),
+    save:()=>{ if(R.open&&!confirm(`${R.open} bets are still open — record The Swing as it stands?`)) return false; pot.payouts=rows.map(r=>({id:uid(),pid:r.p.id,amount:Math.round(r.x.amount*100)/100,note:r.x.note})); toast('The Swing recorded — '+rows.length+' players'); }});
+}
 const potLive=pot=>pot.kind==='skins'?!!skinsRulesOf(pot).live:pot.rules.live!==false;
 /* handicap allowances (the owner, Nov 25, 2026: "a handicap allowance for that particular day… I should be able to make an exception…
    the particular game within the day"): `g.allowPct` is the day's figure (blank = 100%, the '*' allowance on the event when Handicaps
@@ -7831,14 +7926,15 @@ function potComp(g,pot){
   const E=potEngine(pot), c={id:pot.id,name:pot.name,kind:pot.kind,players:potPlayers(g,pot).map(p=>p.gpid).filter(Boolean),teams:potIsTeam(pot)&&potTeamsKnown(pot)?pot.teams:null,sitOut:pot.sitOut||[],scoring:pot.rules.scoring||'gross'};
   COMP_KEYS.forEach(k=>{ if(k!=='scoring'&&k!=='allow'&&E[k]!==undefined) c[k]=E[k]; }); c.noPar3=!!pot.rules.noPar3; c.points=pot.rules.points||{};   // pops on par 3s and the point table are each competition's own call
   if(potAllow(g,pot)!=null) c.allow={'*':potAllow(g,pot)};   // the exception rides to the phones per competition
+  if(pot.kind==='swing'){ const r=swingRules(pot); c.swing={front:r.front,back:r.back,net:true,swingers:potSwingers(g,pot).map(p=>p.gpid).filter(Boolean)}; c.scoring='net'; }
   if(pot.kind==='skins'){ const sk=skinsRulesOf(pot); c.skins={net:sk.net,grossBeatsNet:sk.grossBeatsNet,validate:sk.validate,carry:sk.carry,mode:sk.mode}; c.scoring=sk.net?'net':'gross'; }
   // for the Finish tab on the phones: whether it is on the live board, what goes in and how it pays (never who has paid)
-  c.live=potLive(pot); c.entry=n0(pot.entry); c.total=potTotal(g,pot); c.nTeams=potTeamCount(g,pot)||null; c.places=(pot.rules.places||[]).slice(); c.teamsBy=pot.rules.teamsBy||'hand'; if(pot.rules.nassau) c.nassau=Object.assign({},nassauStakes(pot));
+  c.live=potLive(pot); c.entry=pot.kind==='swing'?0:n0(pot.entry); c.total=pot.kind==='swing'?0:potTotal(g,pot); c.nTeams=potTeamCount(g,pot)||null; c.places=(pot.rules.places||[]).slice(); c.teamsBy=pot.rules.teamsBy||'hand'; if(pot.rules.nassau) c.nassau=Object.assign({},nassauStakes(pot));
   return c;
 }
 /* the competitions a game's event carries to the phones: every format and skins pot (dots are tallied by hand, so never);
    the scoring page keeps the ones with live=false off the leaderboard until the Finish tab calls them out */
-function gameComps(ev){ const g=gamesData().find(x=>x.id===ev.gameId); if(!g) return []; return g.pots.filter(p=>p.kind==='format'||p.kind==='skins').map(p=>potComp(g,p)); }
+function gameComps(ev){ const g=gamesData().find(x=>x.id===ev.gameId); if(!g) return []; return g.pots.filter(p=>p.kind==='format'||p.kind==='skins'||p.kind==='swing').map(p=>potComp(g,p)); }
 /* the rest of what the Finish tab needs to show who's owed what: how the game settles, extras in, the hand-tallied pots */
 function gameInfo(ev){ const g=gamesData().find(x=>x.id===ev.gameId); if(!g) return null;
   return {payWhen:g.payWhen||'after',settle:g.settle||'pot',failWord:g.failWord||'',extras:Object.fromEntries(g.players.filter(p=>p.gpid&&n0(p.extraIn)).map(p=>[p.gpid,n0(p.extraIn)])),
@@ -8166,6 +8262,7 @@ function exportGameCards(g){
     return {playerId:p.id,name:gpName(gp.id?gp:{name:p.name}),group:grp.label||grp.code,groupCode:grp.code,course:grp.course,tee:p.tee||ev.defaultTee,index:h.idx!=null?h.idx:null,courseHcp:h.ch,playingHcp:h.ph,holes,gross,holesPlayed:n}; });
   const comps=g.pots.map(pot=>{ const o={id:pot.id,name:pot.name,kind:pot.kind,entry:pot.entry,rules:pot.rules,players:potPlayers(g,pot).map(p=>p.gpid),teams:pot.teams||null,sitOut:pot.sitOut||[],payouts:pot.payouts||[]};
     try{ if(pot.kind==='skins'){ const r=skinsCalc(g,pot); o.computed={skins:r&&r.wins,total:r&&r.total,pending:r&&r.pending,lost:r&&r.lost,waitingOn:r&&r.waitingOn,notStarted:r&&r.notStarted}; }
+      else if(pot.kind==='swing'){ const R=swingCalc(g,pot); o.swingers=potSwingers(g,pot).map(p=>p.gpid); o.computed=R?{teams:R.teams,settled:R.settled,open:R.open,holes:R.holes,players:R.rows.map(r=>({id:r.id,name:r.name,swinger:r.swinger,amount:r.amt,won:r.won,lost:r.lost,tied:r.tied}))}:null; }
       else if(pot.kind==='format'){ const pp=potPub(g,pot); o.computed={standings:eventBoard(pp,sc,{sort:pp.scoring}).map(r=>({pos:r.posTxt,name:r.name,thru:r.thru,gross:r.gross,net:r.net,pts:r.pts,ptsRaw:r.ptsRaw,quota:r.quota,need:r.need,status:r.status,members:r.members||null}))}; } }catch(e){ o.computed={error:String(e&&e.message||e)}; }
     return o; });
   const out={exported:new Date().toISOString(),build:window.__build||'',club:CLUB&&CLUB.name,org:orgName(),game:{id:g.id,name:gameTitle(g),date:g.date,time:g.time,course:g.course,tee:g.tee,hcp:g.hcp||'full',payWhen:g.payWhen,settle:g.settle,rules:g.rules||'',notes:g.notes||''},
@@ -8189,6 +8286,7 @@ function potRulesText(pot){
     bits.push(sk.mode==='hole'?'The pot is split over 18 holes; a tied hole’s share carries to the next, and holes unwon at the end are not paid.':'One pot for the day, divided by the skins won. A tied hole is nobody’s.');
     if(sk.validate&&sk.validate!=='none') bits.push(`A skin must be validated by ${({par:'par',netpar:'net par',bogey:'bogey',netbogey:'net bogey'})[sk.validate]||sk.validate} or better on the next hole, or it is lost.`); }
   else if(pot.kind==='dots'){ bits.push(dotsRuleText(pot)+'.'); }
+  else if(pot.kind==='swing'){ const r=swingRules(pot); bits.push('Two swingers, picked on the first tee, play their net best ball against every two-man team made from the rest of the field.'); bits.push(`A bet on every hole with every team: ${swingStakeTxt(r)}. Each player of the losing side pays each player of the winning side; a tied hole is a push.`); }
   else if(pot.kind==='manual'){ bits.push('Winners entered by hand.'); }
   else { const E=potEngine(pot), C=potCat(pot), team=potIsTeam(pot), sc=(pot.rules.scoring||'gross');
     let what=C.desc||C.name; if(pot.rules.points&&POINT_FORMATS.includes(E.format)&&pot.rules.points[E.format]) what=what.replace(/\s*\([^)]*\)/,''); bits.push(`${sc==='net'?'Net':'Gross'} — ${what}${/[.!?]$/.test(what)?'':'.'}`);
@@ -14720,7 +14818,7 @@ if(tourWanted()) setInterval(tourAuto,500);
    page counts, and a reload is tried once per build — if the page that comes back is still the old one, the CDN
    hasn't caught up; wait a while before trying that build again. */
 (function(){
-  const ME='20261213020641', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
+  const ME='20261214170426', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
   const typing=()=>{ const a=document.activeElement; return a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value&&a.type!=='search'; };
   const safe=()=>!typing()&&(typeof window.__canReload!=='function'||window.__canReload());
   const tried=()=>{ try{ const [b,t]=(sessionStorage.getItem(KEY)||'').split('|'); return b?{build:b,at:+t||0}:null; }catch(_){ return null; } };

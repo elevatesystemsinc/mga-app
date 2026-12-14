@@ -358,6 +358,7 @@ const GAME_CATALOG=[
   // side games
   {id:'skins',name:'Skins',group:'Side games',side:true,engine:{side:'skins'},desc:'A hole won outright by the lowest score takes the skin; ties carry over. Options: gross or net, gross beats net, validation on the next hole.',hcp:'full playing handicap for net skins'},
   {id:'dots',name:'Dots / Doodah / Garbage',group:'Side games',side:true,engine:{side:'dots'},desc:'Points for birdies and eagles (counted from the scores) plus sandies, greenies, chip-ins, polies and the rest, tallied by the group; the pot is split per dot.',hcp:'gross or net birdies'},
+  {id:'swing',name:'The Swing',group:'Side games',side:true,engine:{side:'swing'},desc:'Two swingers play their net best ball against every two-man team that can be made from the rest of the field — a bet on every hole with every team, one stake on the front nine and another on the back.',hcp:'net, full handicap'},
   {id:'ctp',name:'Closest to the pin',group:'Side games',side:true,manual:true,engine:{side:'manual'},desc:'A winner per par 3, entered by the committee.',hcp:'—'},
   {id:'longdrive',name:'Long drive',group:'Side games',side:true,manual:true,engine:{side:'manual'},desc:'Longest drive in the fairway on a chosen hole.',hcp:'—'},
   {id:'lowgross',name:'Low gross / low net pot',group:'Side games',side:true,engine:{side:'format',format:'stroke'},desc:'An individual pot alongside a team game, paid by finish on each player’s own round.',hcp:'95%'},
@@ -882,6 +883,50 @@ function sideLedger(pub,g,scores,side){ const c=(pub.courses||{})[g.course]||Obj
   // the robin's money can wait for the end of a stretch, so its running total is summed once every hole is known (the wolf's Big Lou needs it hole by hole)
   if(side.game==='robin'){ if(side.pay==='match') robinMatches(side,g,holes); holes.forEach(x=>{ x.before=Object.assign({},net); for(const id in x.money) net[id]=Math.round(((net[id]||0)+x.money[id])*100)/100; }); }
   const rows=(g.players||[]).map(p=>({id:p.id,name:p.name,net:net[p.id]||0})); return {rows,holes,played:holes.filter(x=>!x.pending).length,net}; }
+/* ---------- The Swing: two swingers against the whole field ----------
+   The owner, Dec 14, 2026: "you select two swingers at the beginning of a round… Those two swingers are playing a best ball against every
+   combination of 2 man teams throughout the group… A and B are the swingers. They will play against C and D, C and E, C and F, C and G,
+   D and E…" — the field is everyone playing that day (30–40), one pair of swingers for all of it; "It is per hole bets. Each hole is its
+   own bet. each swinger is playing 1 dollar per hole per team they play"; net; the front and the back each carry their own stake.
+   So on every hole the swingers' net best ball meets the net best ball of every pair of non-swingers: the lower ball wins the stake from
+   each player of the other side to each of its own (A and B each ±stake, X and Y each ±stake — a bet nets to zero), a tie is a push.
+   A bet is settled once both swingers and both players of the pair have a score on the hole. The nines are the card's (1–9, 10–18):
+   the field starts on different holes, and one bet cannot be worth two stakes.
+   sw = {swingers:[id,id], front, back, net, players?:[ids in], allow?: %}. Handicaps: the course handicap at the day's across-the-board
+   allowance (or the competition's own), never the USGA table. Money is kept in cents. */
+function swingResult(pub,scores,sw){ sw=sw||{}; scores=scores||{};
+  const ids=(sw.swingers||[]).filter(Boolean).slice(0,2), inP=sw.players?new Set(sw.players):null, net=sw.net!==false, cF=Math.round((+sw.front||0)*100), cB=Math.round((+sw.back||0)*100);
+  const pct=sw.allow!=null&&+sw.allow>0?+sw.allow:(pub.allow&&pub.allow['*']!=null?+pub.allow['*']:100), pl=[];
+  for(const g of pub.groups||[]){ const c=(pub.courses||{})[g.course]; if(!c) continue; for(const p of g.players||[]) if(!inP||inP.has(p.id)) pl.push({p,c,g,ph:typeof p.ch==='number'?whsRound(p.ch*pct/100):(typeof p.ph==='number'?p.ph:null)}); }
+  const val=(x,h)=>{ const s=+((scores[x.p.id]||{})[h]); if(!s) return null; return s-(net&&x.ph!=null?strokesAt(pub,x.c,x.p.set||'M',h,x.ph):0); };
+  const S=ids.map(id=>pl.find(x=>x.p.id===id)).filter(Boolean), F=pl.filter(x=>!ids.includes(x.p.id)), nT=F.length*(F.length-1)/2;
+  const row=new Map(pl.map(x=>[x.p.id,{id:x.p.id,name:x.p.name,groupId:x.g.id,swinger:ids.includes(x.p.id),c:0,cF:0,cB:0,won:0,lost:0,tied:0,n:Object.values(scores[x.p.id]||{}).filter(v=>+v>0).length}]));
+  const out={ready:S.length===2&&F.length>=2,swingers:S.map(x=>row.get(x.p.id)),field:F.length,teams:nT,front:cF/100,back:cB/100,net,pct,holes:[],settled:0,open:0,waiting:[]};
+  const fin=()=>{ out.rows=[...row.values()].map(r=>Object.assign(r,{amt:r.c/100,frontAmt:r.cF/100,backAmt:r.cB/100})).sort((a,b)=>(b.swinger-a.swinger)||b.c-a.c||a.name.localeCompare(b.name)); return out; };
+  if(!out.ready) return fin();
+  const started=F.filter(x=>row.get(x.p.id).n>0), nS=started.length*(started.length-1)/2, add=(r,c,h)=>{ r.c+=c; if(h<=9) r.cF+=c; else r.cB+=c; };
+  for(let h=1;h<=18;h++){ const st=h<=9?cF:cB, a=val(S[0],h), b=val(S[1],h), H={hole:h,stake:st/100,a,b,ball:a==null||b==null?null:Math.min(a,b),won:0,lost:0,tied:0,open:nS,amt:0}; out.holes.push(H);
+    if(H.ball==null){ out.open+=nS; continue; }
+    const have=started.map(x=>({r:row.get(x.p.id),v:val(x,h)})).filter(x=>x.v!=null);
+    for(let i=0;i<have.length;i++) for(let j=i+1;j<have.length;j++){ const m=Math.min(have[i].v,have[j].v), X=have[i].r, Y=have[j].r;
+      if(m<H.ball){ H.lost++; X.won++; Y.won++; add(X,st,h); add(Y,st,h); }            /* the pair beat the swingers */
+      else if(m>H.ball){ H.won++; X.lost++; Y.lost++; add(X,-st,h); add(Y,-st,h); }    /* the swingers beat the pair */
+      else { H.tied++; X.tied++; Y.tied++; } }
+    const n=have.length*(have.length-1)/2, c=(H.won-H.lost)*st; H.open=Math.max(0,nS-n); H.amt=c/100; out.settled+=n; out.open+=H.open;
+    for(const x of S){ const r=row.get(x.p.id); r.won+=H.won; r.lost+=H.lost; r.tied+=H.tied; add(r,c,h); } }
+  out.waiting=S.concat(started).map(x=>row.get(x.p.id)).filter(r=>r.n<18).map(r=>r.name);
+  return fin(); }
+const swingStakeTxt=sw=>{ const m=v=>'$'+(Math.abs(v-Math.round(v))<0.005?String(Math.round(v)):(+v).toFixed(2)), f=+((sw||{}).front)||0, b=+((sw||{}).back)||0; return f===b?`${m(f)} a hole`:`${m(f)} a hole on the front · ${m(b)} on the back`; };
+/* a published Swing competition → its result (the phones and the hub read the same sum) */
+const swingOfComp=(pub,comp,scores)=>swingResult(Object.assign({},pub,{noPar3:!!comp.noPar3}),scores,Object.assign({},comp.swing||{},{players:comp.players,allow:comp.allow&&comp.allow['*']!=null?comp.allow['*']:null}));
+/* what The Swing pays: one signed figure a player (plus = collects, minus = owes); every bet nets to zero, so the rows do too */
+function swingPayouts(pub,comp,scores){ const R=swingOfComp(pub,comp,scores);
+  if(!R.ready) return {kind:'swing',R,rows:[],total:0,lines:[],note:R.swingers.length<2?'the swingers are not picked yet — in the hub':'not enough players in it'};
+  if(!R.settled) return {kind:'swing',R,rows:[],total:0,lines:[],note:'no hole is settled yet'};
+  const rows=R.rows.filter(r=>r.c).map(r=>({pid:r.id,amount:r.amt,note:(r.swinger?'Swinger · ':'')+`won ${r.won} · lost ${r.lost} · tied ${r.tied}`}));
+  const up=R.rows.filter(r=>!r.swinger&&r.c>0), down=R.rows.filter(r=>!r.swinger&&r.c<0), S=(a)=>a.reduce((t,r)=>t+r.c,0)/100;
+  const lines=R.swingers.map(r=>({label:'Swinger',txt:r.name,amt:r.amt})); if(up.length) lines.push({label:'The field',txt:`${up.length} up`,amt:S(up)}); if(down.length) lines.push({label:'The field',txt:`${down.length} down`,amt:S(down)});
+  return {kind:'swing',R,rows,total:rows.filter(x=>x.amount>0).reduce((t,x)=>t+x.amount,0),lines,note:R.open?`${R.open} bets still open — ${R.waiting.length} card${R.waiting.length===1?'':'s'} not finished`:''}; }
 function pubNames(pub){ const m={}; for(const g of pub.groups||[]) for(const p of g.players||[]) m[p.id]=p.name; for(const p of pub.pool||[]) m[p.id]=p.name; return m; }
 /* The computed payout of one published competition from the cards, by its own rules (entry × players in = the pot;
    `places` or the usual split; a team Nassau segment by segment; skins pot ÷ skins won or per hole). Returns
@@ -889,6 +934,7 @@ function pubNames(pub){ const m={}; for(const g of pub.groups||[]) for(const p o
    Player ids are the event's. The hub's own Pay out drawers do the same sums with editable amounts. */
 function compPayouts(pub,comp,scores){
   const total=+comp.total||0, names=pubNames(pub);
+  if(comp.kind==='swing') return swingPayouts(pub,comp,scores);
   if(comp.kind==='skins'){ const sk=comp.skins||{}, per=sk.mode==='hole', r=skinsResult(compPub(pub,comp),scores,sk,comp.players);
     const val=per?total/18:(r.total?total/r.total:0), paid=per?val*r.total:(r.total?total:0);
     const lines=r.wins.filter(w=>w.status==='won').map(w=>({label:'Hole '+w.hole,txt:`${w.name} · ${w.score}${sk.net&&w.net!==w.score?' (net '+w.net+')':''}`,amt:val*w.count}));
