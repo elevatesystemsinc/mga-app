@@ -182,6 +182,7 @@ python3 tests/test_skinspay.py # a tournament's Skins payouts tab against the fa
 python3 tests/test_resultsmail.py # the Results template on a tournament's Communications tab: the top three filled in from the scores with scoring still open and no scores loaded, a fresh read on the pick, a tie, an unfinished card named in a [bracket], closed, Start from, nothing scored
 python3 tests/test_swing.py     # The Swing: the designer's two stakes, Pick the swingers, the figures bet by bet (zero-sum, a tie a push, open bets), net strokes, Settle (signed figures, who pays whom), the phone's board, the Finish tab, the hub taking it in, GameCast without it
 python3 tests/test_scoreentry.py # scores entered in the hub a card at a time: digits move on and save, a ten, an ace, Backspace, Next player, tabs, a bad score, Done / Close, Next group, a card per team in a scramble, locked one-ball holes, a row per hole against the fake
+python3 tests/test_drawerscroll.py # a long drawer on a phone: Pick teams with 20 players scrolls to the last row and saves it; a clipped list in any drawer is never squeezed
 git add -A && git commit && git push origin main  # Render deploys main to app.wcccmga.org
 ```
 Tests need `pip install playwright && playwright install chromium` and `cd tests && npm i xlsx@0.18.5`.
@@ -1924,7 +1925,9 @@ groups, printed scorecards — the printed cards include a live-scoring QR that 
   line `#E1D9C6`. Cormorant Garamond for display, Public Sans for UI. **Always lining numerals** (`font-variant-numeric: lining-nums`) — Cormorant's default old-style
   "1" reads as "I"; the PDF font in `pdffonts.js` has lining digits baked in.
 - **UI pattern:** screens are read-only; edits happen in the drawer (`openDrawer({title, body, wire, save, del})`),
-  `save` returns `false` to keep it open. After mutating `db`: `persist(); render();`.
+  `save` returns `false` to keep it open. After mutating `db`: `persist(); render();`. **A block in the drawer never shrinks** (`.dbody>*{flex-shrink:0}`; the owner, Dec 18, 2026, on Pick teams with 20 players on a phone: "This page doesn't let me scroll" — the
+  drawer body is a flex column, and a clipped card such as `.mini` (overflow hidden) was squeezed to the screen instead of making the body scroll, so the rows past the fold
+  could not be reached). `tests/test_drawerscroll.py`.
 - **Mobile matters** (phones at registration, cashier, auction). Check 390 px width; no horizontal overflow. Tables
   stack on phones automatically (≤640px, see head.html); give a table `keep` only when it has its own phone layout.
 - **Check numbers, signed slips and the daily close-out** (`pos-closeout-setup.sql`, applied; pos.js from `CO=` down; the owner, Oct
