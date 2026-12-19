@@ -716,6 +716,10 @@ class FakeDB:
             for r in (a.get('p_rows') or [])[:100]:
                 row=dict(r); row.update({'id':str(uuid.uuid4()),'tenant':tn,'org':org,'at':datetime.datetime.utcnow().isoformat()+'Z','by_email':None,'by_name':'Admin link'+(' · '+lab if lab else '')}); self._rows('budget_log').append(row)
             return json.dumps({'data':len((a.get('p_rows') or [])[:100]),'error':None})
+        if fn=='hub_key_side':   # side-ledger-setup.sql: the organization's own side-game rows, for the events asked for
+            if org is None: return json.dumps({'data':[],'error':None})
+            mine={e['id'] for e in self._rows('golf_events') if (e.get('public') or {}).get('org')==org and e.get('tenant','wccc')==(tn or 'wccc')}
+            return json.dumps({'data':[{'event_id':r['event_id'],'group_id':r['group_id'],'data':copy.deepcopy(r['data']),'v':r['v']} for r in self._rows('golf_side') if r['event_id'] in mine and r['event_id'] in (a.get('p_events') or []) and r.get('data')],'error':None})
         if fn=='hub_key_budget_log_read':
             if org is None: return json.dumps({'data':[],'error':None})
             return json.dumps({'data':sorted([copy.deepcopy(r) for r in self._rows('budget_log') if r.get('org')==org and r.get('tenant','wccc')==tn],key=lambda r:r.get('at') or '',reverse=True)[:500],'error':None})

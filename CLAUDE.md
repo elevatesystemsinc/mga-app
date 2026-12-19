@@ -183,6 +183,7 @@ python3 tests/test_resultsmail.py # the Results template on a tournament's Commu
 python3 tests/test_swing.py     # The Swing: the designer's two stakes, Pick the swingers, the figures bet by bet (zero-sum, a tie a push, open bets), net strokes, Settle (signed figures, who pays whom), the phone's board, the Finish tab, the hub taking it in, GameCast without it
 python3 tests/test_scoreentry.py # scores entered in the hub a card at a time: digits move on and save, a ten, an ace, Backspace, Next player, tabs, a bad score, Done / Close, Next group, a card per team in a scramble, locked one-ball holes, a row per hole against the fake
 python3 tests/test_drawerscroll.py # a long drawer on a phone: Pick teams with 20 players scrolls to the last row and saves it; a clipped list in any drawer is never squeezed
+python3 tests/test_sideledger.py # side games on the Ledger against the fake: a cart's wolf snapshotted on the game (one write, zero-sum) and counted in each net, no write on browsing, the next hole, a corrected card, a failed read, an admin link through hub_key_side, an old game read only when opened, End it
 git add -A && git commit && git push origin main  # Render deploys main to app.wcccmga.org
 ```
 Tests need `pip install playwright && playwright install chromium` and `cd tests && npm i xlsx@0.18.5`.
@@ -630,7 +631,7 @@ Tournament = { id, name, season, days, startDate, field:[{id,memberId,team,paid,
     Lou is the only time the dollar amount changes" — two boxes on the strip (`holes[h].stakes`, prefilled with the last amount named, the game's
     stakes on 16; `holeStakes()` = that hole's amount, else the last named Big Lou amount, else the game's; a regular hole never has them), then
     the pick as usual (a lone Big Lou's 1x / 2x / 3x multiplies the named amount); `sideLedger` runs the holes in play order for that. Handicaps are the player's full course handicap (`ch`). The hub's game page shows **Side games in the carts**
-    (read-only, `golf_side` rows + the same math; not on an admin link). `SIDE_GAMES` is the catalog; the set-up's **Game** chips
+    (read-only, `golf_side` rows + the same math; an admin link reads them through `hub_key_side`). `SIDE_GAMES` is the catalog; the set-up's **Game** chips
     switch between them (a chip is disabled outside the game's `min`–`max` players) and `sgStart` saves the row, dropping the
     other game's `holes`. **Carts of 3 to 5** (the owner, Nov 7: "don't allow six-person in those games yet… there's some machinery
     we have to think about"): Wolf, Hammer, Banker and Flip take 3–5 (`sideOK()` too), the robin exactly 4. **An even cart names one figure** (the owner: "if it's a four-man group… it's going to be $5 hammer or $10 hammer… if someone
@@ -723,6 +724,21 @@ Tournament = { id, name, season, days, startDate, field:[{id,memberId,team,paid,
     Not built: picking the swingers from a phone (the hub's game page does it — the admin link works), a random draw of the swingers, new swingers at the turn or
     per nine, a cap on what a hole can cost, birdies doubling, The Swing on GameCast (`liveComps` there leaves it out) and on the wall leaderboard's rotation,
     the game sheet PDF beyond the rules in words, a per-hole breakdown per field player.
+- **Side games count on the Ledger** (the owner, Dec 19, 2026: "Any small group game should also count against the ledger… if we're playing a side game inside a
+  group, that should count for plus and minus money in the ledger"). `side-ledger-setup.sql` (applied), `tests/test_sideledger.py`. A cart's wolf / hammer / banker /
+  flip / robin / hawk lives in `golf_side`, outside the document, and its money is worked out from the cards — so the hub keeps a **snapshot on the game**:
+  `g.side = {[group id]: {game, v (the row's version), played, net:{[game player id]: $}}}` (games.js from `const SIDE=` down). `sideSync(games, {lazy})` reads the
+  rows for every event asked for in one query (`sideFetch`: `golf_side` for a login, **`hub_key_side(key, events[])`** for an admin link — its own organization's
+  rows only), reads the cards FRESH (`fetchScores`) for any event with a side game, and `absorbSide` writes the snapshot **only when it differs** (`stable`): one
+  write to the group's row per change, none on browsing; a read that fails changes nothing; a side game the cart ends ("End it" deletes the row) leaves the
+  snapshot and the Ledger. Who runs it: the game page for its own game (`sideLoad`, every 10 s at most — so the figure follows the round hole by hole and a card
+  corrected later), the **Ledger and the group's dashboard** for the season's games (`sideSyncSeason`, once a minute at most, `lazy`: a game older than two days
+  whose rows have the same versions is not read again — open the game to pick up a late correction). `gpSide(g, p)` is a player's side money in a game;
+  `ledgerRows` carries `side` and **net = out − in + side games + adjustments**; the Ledger row reads "Side games +$6" (`[data-lside]`), the dashboard's standings
+  follow. The game page's Settlement card is still the pots alone (the side games have their own card, which now shows on an admin link too and says it counts on
+  the Ledger). The live table held 19 side-game rows over 18 events that day: the first Ledger visit in each group takes this season's in. Not built: side money
+  in a game's own Settlement / who-pays-whom, a per-game breakdown behind a Ledger row, a switch to leave side games off the Ledger, side games on a tournament
+  round or Golf event (they have no Ledger).
 - **Scores entered in the hub, a card at a time** (the owner, Dec 14, 2026, on the old hole × player grid at phone width: "if they arent gonna do live scoring. I
   need to be able to go player by player and go through their whole card before going to the next player. This screen needs to be MUCH cleaner. This should be
   the same for Any live scoring event"). golf.js `scoreSheet(ev, grp, startPid?)` — the ONE drawer behind a game's **Enter scores**, an event's group editor
@@ -764,6 +780,7 @@ the app (`docs/tenancy.md`): `flagstickhub.com` and `www` point at wherever this
 | `golf_off(public)` + the guards in `golf_join` / `golf_submit` / `golf_tee` / `golf_side_put` / `golf_wrap` | live scoring off (`scoring-off-setup.sql`): a status that is neither `live` nor `final` joins nobody and takes nothing — "Live scoring is not active yet for this event". |
 | `golf_events.tee_picks` + RPC `golf_tee(event, code, unit, hole, tee)`; `golf_event` returns `teePicks` | the tee box a team played on each hole, capped by the tournament's tee box challenge (`tee-box-setup.sql`). |
 | `golf_side` (event_id, group_id, tenant, data, v, by) + RPC `golf_side_get(event, code)`, `golf_side_put(event, code, data, rev)` | a group's own side game on the scoring page (`side-setup.sql`): the cart's wolf, CAS on `v`, the hub reads it. |
+| RPC `hub_key_side(p_key, p_events)` | an admin link's read of its own organization's side-game rows, for the Ledger's snapshot (`side-ledger-setup.sql`). |
 | `signup_share` (tid, tenant, org, token, status, doc), `signup_entries` (id, tenant, org, tid, players, need, answers, note, at) + RPC `signup_get(p_token)`, `signup_submit(p_token,p_players,p_need,p_answers,p_note)`, `hub_key_signup`, `hub_key_signup_entries` | player registration (`signup-setup.sql`): the share row is what the page shows (names only); an entry is a team the hub takes into the field and clears. |
 | `member_reg` (tenant, org, status, doc), `member_reg_entries` (id, tenant, org, person_id, data, status, note, at, decided_*) + RPC `mreg_get(tenant, org)`, `mreg_unlock(tenant, org, person, proof)`, `mreg_submit(tenant, org, person, proof, data)`, `mreg_approve(id)` | new member registration (`member-reg-setup.sql`): the page's copy (the roster as names only), the registrations waiting for the board; the proof (e-mail or mobile on file) is checked in SQL, and approval writes the directory in SQL because a board login may not change records itself. |
 | `notices.tid` | the tournament a notice is about (`notices-event-setup.sql`): the main hub lists every notice, a tournament's Communications tab only its own. |

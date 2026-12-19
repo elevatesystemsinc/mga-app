@@ -10,7 +10,8 @@
                        rules:{game,scoring:'gross'|'net',teamSize,count,teamsBy:'hand'|'before'|'after',places:[60,30,10],skins:{…},dots:{…}},
                        teams:{gpid:'S1'},draw:{at,method,size,log:[{at,reason}]},tally:{pid:{Sandy:1}},payouts:[{id,pid,amount,note}]}]}]
      db.ledgerAdj=[{id,season,date,memberId,amount,desc}]                 side bets, settle-ups, corrections
-   A player's in = Σ entries of the pots they are in (+ extras); out = Σ payouts; net = out − in (+ adjustments).
+     g.side={[group id]:{game,v,played,net:{pid:$}}}                      the carts' own side games, snapshotted by sideSync
+   A player's in = Σ entries of the pots they are in (+ extras); out = Σ payouts; net = out − in + side games (+ adjustments).
    Everyone plays their own ball once; every competition is scored from those scores (potPub). Only a one-ball game
    (scramble, foursomes, greensome) changes how the round is played, and then it is the event's format.
    ===================================================================== */
@@ -59,6 +60,8 @@ const potTotal=(g,pot)=>sum(potPlayers(g,pot),()=>n0(pot.entry));
 const potPaid=pot=>sum(pot.payouts,x=>x.amount);
 const gpIn=(g,p)=>sum(g.pots.filter(pot=>potIn(pot,p)),pot=>n0(pot.entry))+n0(p.extraIn);
 const gpOut=(g,p)=>sum(g.pots,pot=>sum(pot.payouts.filter(x=>x.pid===p.id),x=>x.amount));
+/* what a player is up or down in the carts' own side games that day (g.side, the hub's snapshot of golf_side — sideSync below) */
+const gpSide=(g,p)=>{ let t=0; const S=g.side||{}; for(const k in S){ const v=S[k]&&S[k].net?+S[k].net[p.id]||0:0; t+=v; } return Math.round(t*100)/100; };
 function gameMoney(g){ const total=sum(g.pots,pot=>potTotal(g,pot))+sum(g.players,p=>n0(p.extraIn)), paid=sum(g.pots,potPaid);
   return {total,paid,left:total-paid,unpaid:g.players.filter(p=>!p.paid&&gpIn(g,p)>0).length,entry:sum(g.pots.filter(p=>p.kind!=='manual'),p=>n0(p.entry))}; }
 const gameEvent=g=>g&&g.golfEventId?golfData().events.find(e=>e.id===g.golfEventId):null;
@@ -117,11 +120,11 @@ function removePlayer(g,p,opt){ g.players=g.players.filter(x=>x!==p); g.pots.for
 const QUARTERS=[['season','Season'],['q1','Q1'],['q2','Q2'],['q3','Q3'],['q4','Q4']];
 function inRange(dateStr,range){ if(!range||range==='season') return true; const d=parseD(dateStr); if(!d) return false; return 'q'+(Math.floor(d.getMonth()/3)+1)===range; }
 function ledgerRows(range){
-  const R=new Map(); const row=(k,name)=>{ let r=R.get(k); if(!r){ r={key:k,name,games:0,inn:0,out:0,adj:0,last:''}; R.set(k,r); } if(!r.name&&name) r.name=name; return r; };
+  const R=new Map(); const row=(k,name)=>{ let r=R.get(k); if(!r){ r={key:k,name,games:0,inn:0,out:0,side:0,adj:0,last:''}; R.set(k,r); } if(!r.name&&name) r.name=name; return r; };
   for(const g of seasonGames()){ if(!inRange(g.date,range)) continue;
-    for(const p of g.players){ const r=row(p.memberId||('guest:'+(p.name||'').trim().toLowerCase()),gpName(p)); r.memberId=p.memberId||''; r.games++; r.inn+=gpIn(g,p); r.out+=gpOut(g,p); if((g.date||'')>r.last) r.last=g.date||''; } }
+    for(const p of g.players){ const r=row(p.memberId||('guest:'+(p.name||'').trim().toLowerCase()),gpName(p)); r.memberId=p.memberId||''; r.games++; r.inn+=gpIn(g,p); r.out+=gpOut(g,p); r.side+=gpSide(g,p); if((g.date||'')>r.last) r.last=g.date||''; } }
   for(const a of db.ledgerAdj||[]){ if(a.season!==Y()||!inRange(a.date,range)) continue; const r=row(a.memberId,memberName(memberById(a.memberId))); r.memberId=a.memberId; r.adj+=n0(a.amount); }
-  return [...R.values()].map(r=>Object.assign(r,{net:r.out-r.inn+r.adj})).sort((a,b)=>b.net-a.net||a.name.localeCompare(b.name));
+  return [...R.values()].map(r=>Object.assign(r,{side:Math.round(r.side*100)/100,net:Math.round((r.out-r.inn+r.side+r.adj)*100)/100})).sort((a,b)=>b.net-a.net||a.name.localeCompare(b.name));
 }
 /* settlement for one game: what each player put in, took out and nets; and, for net settlement, who pays whom */
 function settlement(g){
@@ -806,10 +809,46 @@ function openScoring(g){ const ev=ensureGameEvent(g); ev.status='live'; wrapRese
    then persists and republishes, so the hub, the ledger and every phone end up with the same teams and payouts. */
 const WRAP_AT={};
 /* the groups' own side games (golf_side, side-setup.sql): read-only here — the cart runs its wolf, banker or round robin on the phones */
-const SIDE={}, SIDE_AT={};
-function sideLoad(ev){ if(!CLOUD||!sessionOK||KEYMODE||!ev) return; const now=Date.now(); if(SIDE_AT[ev.id]&&now-SIDE_AT[ev.id]<10000) return; SIDE_AT[ev.id]=now;
-  tq(sb.from('golf_side').select('group_id,data,v,updated_at')).eq('event_id',ev.id).then(r=>{ if(r.error) return; const rows=(r.data||[]).filter(x=>x.data); const sig=JSON.stringify(rows); if(sig===(SIDE[ev.id]&&SIDE[ev.id].sig)) return; SIDE[ev.id]={sig,rows}; if(view.page==='game'||view.gameId) render(); }); }
-function sideGamesCard(ev){ if(!ev||KEYMODE) return ''; sideLoad(ev); const rows=(SIDE[ev.id]||{}).rows||[]; if(!rows.length) return '';
+const SIDE={}, SIDE_AT={}; let SIDE_BUSY=false;
+/* Side games count on the Ledger (the owner, Dec 19, 2026: "Any small group game should also count against the ledger… a side game inside a
+   group, that should count for plus and minus money"). The carts keep their wolf, banker or robin in golf_side, outside the document, and the
+   money is worked out from the cards — so the hub keeps a SNAPSHOT of it on the game: g.side = {[group id]: {game, v, played, net:{[game
+   player id]: $}}}. sideSync reads the rows (one query for every event asked for; an admin link through hub_key_side), reads the cards
+   FRESH for any event that has a side game, and writes the snapshot only when it differs — so the figure follows the round hole by hole, a
+   side game the cart ends ("End it" deletes the row) leaves the Ledger, and a failed read changes nothing. The game page keeps its own game
+   current; the Ledger and the dashboard bring the season's games up to date (lazy: a game older than two days whose rows have not changed
+   is not read again — open the game to pick up a card corrected later). */
+async function sideFetch(ids){ const out=[];
+  for(let i=0;i<ids.length;i+=60){ const part=ids.slice(i,i+60);
+    const r=KEYMODE?await keyRPC('hub_key_side',{p_events:part}):await selectAll(tq(sb.from('golf_side').select('event_id,group_id,data,v')).in('event_id',part));
+    if(!r||r.error) return null; out.push(...(r.data||[])); }
+  return out.filter(x=>x&&x.data&&x.data.game); }
+function sideSnap(g,ev,rows){ const pub=publicEvent(ev), scores=golfScores[ev.id]||{}, byG=new Map(g.players.filter(p=>p.gpid).map(p=>[p.gpid,p])), out={};
+  for(const r of rows){ const grp=pub.groups.find(x=>x.id===r.group_id); if(!grp) continue; let L; try{ L=sideLedger(pub,grp,scores,r.data); }catch(_){ continue; }
+    const net={}; L.rows.forEach(x=>{ const p=byG.get(x.id); if(p&&Math.abs(x.net)>0.004) net[p.id]=Math.round(x.net*100)/100; });
+    out[r.group_id]={game:r.data.game,v:+r.v||0,played:L.played,net}; }
+  return out; }
+function absorbSide(g,ev,rows){ const next=sideSnap(g,ev,rows); if(stable(next)===stable(g.side||{})) return false; if(Object.keys(next).length) g.side=next; else delete g.side; return true; }
+async function sideSync(games,opt){ opt=opt||{}; if(!CLOUD||!sessionOK||SIDE_BUSY) return false; const list=games.map(g=>({g,ev:gameEvent(g)})).filter(x=>x.ev); if(!list.length) return false;
+  SIDE_BUSY=true; let changed=false, seen=false;
+  try{ const rows=await sideFetch(list.map(x=>x.ev.id)); if(!rows) return false; const cut=new Date(Date.now()-2*864e5).toISOString().slice(0,10);
+    for(const {g,ev} of list){ const mine=rows.filter(r=>r.event_id===ev.id).map(r=>({group_id:r.group_id,data:r.data,v:r.v})), sig=JSON.stringify(mine);
+      if(sig!==((SIDE[ev.id]||{}).sig)){ SIDE[ev.id]={sig,rows:mine}; seen=true; }
+      if(!mine.length){ if(g.side){ delete g.side; changed=true; } continue; }
+      const same=g.side&&Object.keys(g.side).length===mine.length&&mine.every(r=>g.side[r.group_id]&&g.side[r.group_id].v===(+r.v||0));
+      if(opt.lazy&&same&&g.date&&g.date<cut) continue;
+      try{ await fetchScores(ev); }catch(_){ } if(!golfScores[ev.id]) continue;   // never a snapshot from cards that were not read
+      if(!(db.games||[]).includes(g)||gameEvent(g)!==ev) continue;                        // deleted while we were reading
+      if(absorbSide(g,ev,mine)) changed=true; } }
+  catch(_){ } finally{ SIDE_BUSY=false; }
+  if(changed) persist(); if((changed||seen)&&!drawerOpen()&&!(typeof document!=='undefined'&&document.body.classList.contains('dragging'))) render(); return changed; }
+/* the game on screen, every 10 s at most */
+function sideLoad(ev){ if(!CLOUD||!sessionOK||!ev||SIDE_BUSY) return; const now=Date.now(); if(SIDE_AT[ev.id]&&now-SIDE_AT[ev.id]<10000) return; SIDE_AT[ev.id]=now;
+  const g=(db.games||[]).find(x=>x.golfEventId===ev.id); if(g) sideSync([g]); }
+/* the season's games, once a minute at most — from the Ledger and the group's dashboard */
+function sideSyncSeason(){ if(!CLOUD||!sessionOK||SIDE_BUSY) return; const now=Date.now(); if(SIDE_AT['*']&&now-SIDE_AT['*']<60000) return; SIDE_AT['*']=now;
+  const today=new Date(Date.now()+864e5).toISOString().slice(0,10); sideSync(seasonGames().filter(g=>g.golfEventId&&(!g.date||g.date<=today)),{lazy:true}); }
+function sideGamesCard(ev){ if(!ev) return ''; sideLoad(ev); const rows=(SIDE[ev.id]||{}).rows||[]; if(!rows.length) return '';
   const pub=publicEvent(ev), scores=golfScores[ev.id]||{};
   return `<div class="card pad" style="display:flex;flex-direction:column;gap:12px"><h2 class="h2">Side games in the carts</h2>
     ${rows.map(r=>{ const grp=pub.groups.find(x=>x.id===r.group_id), eg=(ev.groups||[]).find(x=>x.id===r.group_id)||{}; if(!grp) return ''; const sd=r.data, L=sideLedger(pub,grp,scores,sd), st=sd.stakes||{};
@@ -820,7 +859,7 @@ function sideGamesCard(ev){ if(!ev||KEYMODE) return ''; sideLoad(ev); const rows
         :(()=>{ const a=wolfAmounts(1,grp.players.length-1,st), b=wolfAmounts(2,grp.players.length-2,st); return `${grp.players.length%2===0?`$${a.large} a player`:`$${a.large} a player on the big side${grp.players.length>=4?`, $${b.small} each as a pair`:''}`}, the lone wolf for $${a.pot}${sd.game==='hammer'?', the hammer doubles the hole':''}`; })();
       return `<div class="mini"><div class="mr" style="grid-template-columns:minmax(0,1fr)"><div class="cell2"><b>Group ${esc(eg.code||grp.label||'')} · ${esc(sideGame(sd.game).name)}</b><small>${sd.scoring==='gross'?'gross':'net'} · ${line}${sd.birdies&&sd.birdies!=='off'?' · '+sd.birdies+' birdies double, eagles triple':''} · ${L.played} of 18 holes settled</small></div></div>
         ${L.rows.map(x=>`<div class="mr num" style="grid-template-columns:minmax(0,1fr) 90px"><span>${esc(x.name)}</span><b class="r ${netCls(x.net)}">${gSigned(x.net)}</b></div>`).join('')}</div>`; }).join('')}
-    <p class="hint" style="margin:0">The players set this up on the scoring page themselves and keep their own picks; the money here is what their cards say.</p></div>`; }
+    <p class="hint" style="margin:0">The players set this up on the scoring page themselves and keep their own picks; the money here is what their cards say, and it counts on the Ledger.</p></div>`; }
 function wrapSync(g,ev){ if(!CLOUD||!sessionOK||!ev) return; const now=Date.now(); if(WRAP_AT[ev.id]&&now-WRAP_AT[ev.id]<8000) return; WRAP_AT[ev.id]=now;
   sb.rpc('golf_event',Object.assign({p_slug:ev.slug.toLowerCase()},typeof TENANT!=='undefined'&&TENANT?{p_tenant:TENANT}:{})).then(r=>{ const w=r&&r.data&&r.data.wrap; if(r.error||!w||!w.v||(g.wrapV||0)>=w.v) return;
     absorbWrap(g,ev,w); persist(); if(!drawerOpen()&&view.gameId===g.id) render(); },()=>{}); }
@@ -1077,14 +1116,14 @@ async function gameSheetPDF(g,opt){
 
 /* ---------- Ledger ---------- */
 function vLedger(m){
-  gamesData();
+  gamesData(); sideSyncSeason();
   const rows=ledgerRows(view.lrange), up=rows.filter(r=>r.net>0.004), down=rows.filter(r=>r.net<-0.004);
-  m.innerHTML=head('Ledger',`Who is up and who is down in the ${esc(orgShort())}, ${Y()}. Net = paid out − paid in, plus any side bets or settle-ups recorded.`,btn('Record adjustment','ldAdj','',I.plus))+`
+  m.innerHTML=head('Ledger',`Who is up and who is down in the ${esc(orgShort())}, ${Y()}. Net = paid out − paid in, plus the side games played in the carts and any settle-ups recorded.`,btn('Record adjustment','ldAdj','',I.plus))+`
   <div class="toolbar"><div class="seg">${QUARTERS.map(([k,l])=>`<button class="${view.lrange===k?'on':''}" data-lr="${k}">${l}</button>`).join('')}</div>
     <span class="muted" style="margin-left:auto;font-size:13px">${rows.length} player${rows.length===1?'':'s'} · ${up.length} up · ${down.length} down · ${gMoney(sum(rows,r=>r.inn))} through the group</span></div>
-  <div class="card lg" style="overflow:hidden">${rows.length?`<div class="lr lh"><span>Player</span><span class="lm">In · won · adjustments</span><span class="r">Net</span><span></span></div>`+rows.map((r,i)=>`<div class="lr">
+  <div class="card lg" style="overflow:hidden">${rows.length?`<div class="lr lh"><span>Player</span><span class="lm">In · won · side games · adjustments</span><span class="r">Net</span><span></span></div>`+rows.map((r,i)=>`<div class="lr">
       <div class="cell2"><span class="ln">${i<3&&r.net>0.004?['🥇 ','🥈 ','🥉 '][i]:''}${esc(r.name)}</span><span class="ls">${r.memberId?'':'Guest · '}${r.games} game${r.games===1?'':'s'} · last ${r.last?shortDate(r.last).replace(/, \d{4}$/,''):'—'}</span></div>
-      <div class="lm"><span>In <b>${gMoney(r.inn)}</b></span><span>Won <b>${gMoney(r.out)}</b></span>${r.adj?`<span>Adj <b>${gSigned(r.adj)}</b></span>`:''}</div>
+      <div class="lm"><span>In <b>${gMoney(r.inn)}</b></span><span>Won <b>${gMoney(r.out)}</b></span>${Math.abs(r.side)>0.004?`<span data-lside>Side games <b>${gSigned(r.side)}</b></span>`:''}${r.adj?`<span>Adj <b>${gSigned(r.adj)}</b></span>`:''}</div>
       <b class="lnet ${netCls(r.net)}">${gSigned(r.net)}</b>
       <span class="lact">${r.memberId&&Math.abs(r.net)>0.004?`<button class="btn sm" data-settle="${r.memberId}" data-net="${r.net}">Settle</button>`:''}</span></div>`).join('')
   :`<div class="empty"><b>Nothing on the books${view.lrange==='season'?'':' this quarter'}</b><span>Money paid in and out at each game shows up here automatically.</span></div>`}</div>
@@ -1106,7 +1145,7 @@ function editAdj(a,preset){
 
 /* ---------- small-group dashboard ---------- */
 function vGroupDash(m){
-  gamesData();
+  gamesData(); sideSyncSeason();
   const gs=seasonGames(), next=gs.filter(isUpcoming).reverse()[0], last=gs.filter(g=>!isUpcoming(g))[0], rows=ledgerRows('season');
   const through=sum(gs,g=>gameMoney(g).total), leader=rows[0], ts=seasonTournaments(Y());
   m.innerHTML=head(`${Y()} Season`,esc(CLUB.name||CLUB_META.name)+' · '+esc(orgName()),btn('Cart game','dCart','',I.users)+btn('New game','dNewG','pri',I.plus))+`
