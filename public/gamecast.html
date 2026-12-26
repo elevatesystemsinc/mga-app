@@ -399,6 +399,21 @@ const FORMAT_LABEL=Object.fromEntries(Object.entries(FORMATS).map(([k,v])=>[k,v.
    sets on an event; `sizes` the team sizes it allows (null = individual); `side` = a side game that runs alongside
    the main game; `manual` = results are entered by hand. The club enables or disables entries for its organizations
    (CLUB.games.disabled); docs/formats.md explains the math. */
+/* THE WALTZ (the owner, Dec 26, 2026: "the option for a 2-3-4 waltz, similar to the 1-2-3 waltz. So maybe the game type is waltz, and you have an
+   option for a 1-2-3, a 2-3-4, a 4-3-2, or a 3-2-1"): ONE catalog game, `variants` = the balls that count by hole number, three holes at a time,
+   repeating from the first hole. A variant is a countPattern ('123w' | '234w' | '321w' | '432w'); every ball counts on 9 and 18 when `all918` is on.
+   A team smaller than the figure counts every ball it has. '321' is the reverse waltz from before the option (every ball on 9 and 18, always) —
+   games and events stored with it score exactly as they did; the designer turns one into the 3-2-1 waltz when it is opened. */
+const WALTZES=[{id:'123',label:'1-2-3',seq:[1,2,3],countPattern:'123w'},{id:'234',label:'2-3-4',seq:[2,3,4],countPattern:'234w'},{id:'321',label:'3-2-1',seq:[3,2,1],countPattern:'321w'},{id:'432',label:'4-3-2',seq:[4,3,2],countPattern:'432w'}];
+const WALTZ_OLD={id:'321',label:'3-2-1',seq:[3,2,1],countPattern:'321',old:true};
+const waltzOf=P=>WALTZES.find(w=>w.countPattern===P)||(P==='321'?WALTZ_OLD:null);
+const WALTZ_WORD=['','one','two','three','four'];
+/* a waltz in words: "the best two balls, then three, then four" */
+const waltzSeqText=W=>W.seq.map((n,i)=>i===0?(n===1?'the best ball':'the best '+WALTZ_WORD[n]+' balls'):'then '+(W.seq[0]===1&&i===1?'the best ':'')+WALTZ_WORD[n]).join(', ');
+function waltzText(P,all918,size){ const W=waltzOf(P); if(!W) return ''; const mx=Math.max(...W.seq), all=W.old||all918;
+  return `Each hole counts ${waltzSeqText(W)}, repeating from the first hole${all?' — and every ball on 9 and 18':''}${size&&size<mx?` (a ${size}-player team counts all ${WALTZ_WORD[size]||size} where the waltz asks for more)`:''}.`; }
+/* a catalog game's name with its variant: "Waltz (2-3-4)" */
+function catName(C,P){ if(!C) return ''; if(!C.variants) return C.name; const v=C.variants.find(x=>x.countPattern===P)||C.variants[0]; return C.name+' ('+v.label+')'; }
 const GAME_CATALOG=[
   // individual
   {id:'stroke',name:'Stroke play',group:'Individual',engine:{format:'stroke'},desc:'Lowest gross or net score for the round.',hcp:'95%'},
@@ -412,8 +427,8 @@ const GAME_CATALOG=[
   {id:'match',name:'Singles match play',group:'Match play',engine:{format:'match',teamSize:1},desc:'Two players in a group, hole by hole; the better net score wins the hole.',hcp:'100% of the difference'},
   {id:'nassau',name:'Nassau (front · back · 18)',group:'Match play',engine:{format:'match',teamSize:1,matchScoring:'nassau'},desc:'Three singles bets in one match: front nine, back nine and the eighteen — a point for each.',hcp:'100% of the difference'},
   {id:'fourballmatch',name:'Four-ball match play',group:'Match play',engine:{format:'match',teamSize:2},sizes:[2],desc:'Two against two, best net ball of each side on every hole.',hcp:'90%, everyone off the low man'},
-  {id:'waltz321',name:'Reverse waltz (3-2-1, all on 9 & 18)',group:'Team games',engine:{format:'match',teamSize:4,matchScoring:'nassau',countPattern:'321',matchBy:'strokes'},sizes:[2,3,4,5,6],desc:'Team against team, three bets: the front, the back and the 18 — each goes to the side with the lower total of its counted balls. Each hole counts the best three balls, then two, then one, repeating from the first hole — and every ball on 9 and 18.',hcp:'full handicaps (100%), strokes where they fall'},
-  {id:'waltz123',name:'Waltz (1-2-3)',group:'Team games',engine:{format:'match',teamSize:4,matchScoring:'nassau',countPattern:'123w',matchBy:'strokes',all918:true},sizes:[2,3,4,5,6],desc:'Team against team by total score: each hole counts the best ball, then the best two, then three, repeating — and every ball on 9 and 18 when that switch is on. One bet on the 18 by default (the winning side takes the whole pot); put money on the front and back for a Nassau.',hcp:'100% · club default'},
+  {id:'waltz123',name:'Waltz',group:'Team games',engine:{format:'match',teamSize:4,matchScoring:'nassau',countPattern:'123w',matchBy:'strokes',all918:true},sizes:[2,3,4,5,6],variants:WALTZES,desc:'Team against team by total score. The balls that count go by hole number, three holes at a time, repeating: 1-2-3 (the best ball, then two, then three), 2-3-4, 3-2-1 or 4-3-2 — and every ball on 9 and 18 when that switch is on. One bet on the 18 by default (the winning side takes the whole pot); put money on the front and back for a Nassau.',hcp:'100% · club default'},
+  {id:'waltz321',legacy:true,name:'Reverse waltz (3-2-1, all on 9 & 18)',group:'Team games',engine:{format:'match',teamSize:4,matchScoring:'nassau',countPattern:'321',matchBy:'strokes'},sizes:[2,3,4,5,6],desc:'Team against team, three bets: the front, the back and the 18 — each goes to the side with the lower total of its counted balls. Each hole counts the best three balls, then two, then one, repeating from the first hole — and every ball on 9 and 18.',hcp:'full handicaps (100%), strokes where they fall'},
   {id:'teamnassau',name:'Team Nassau (best ball)',group:'Team games',engine:{format:'match',teamSize:4,matchScoring:'nassau'},sizes:[2,3,4,5,6],desc:'Team against team, best ball of each side on every hole; points for the front, the back and the 18.',hcp:'100% of the difference, everyone off the low man'},
   {id:'hilo',name:'Hi-Lo (low ball · high ball)',group:'Match play',engine:{format:'match',teamSize:2,matchScoring:'hilo'},sizes:[2],desc:'Two against two, two points a hole: the better low ball and the better high ball.',hcp:'90%, everyone off the low man'},
   {id:'foursomesmatch',name:'Foursomes match play',group:'Match play',engine:{format:'match',teamSize:2,matchForm:'foursomes'},sizes:[2],desc:'Alternate shot, one ball per side, hole by hole.',hcp:'50% of combined, difference'},
@@ -448,15 +463,16 @@ const GAME_CATALOG=[
   {id:'drawabcd',name:'ABCD draw (one from each handicap tier)',group:'Partner draws',tool:true,desc:'The field is split into handicap tiers (A low … D high) and one player is drawn from each tier per team.'},
   {id:'drawsnake',name:'Balanced draw (snake by handicap)',group:'Partner draws',tool:true,desc:'Teams dealt in serpentine order by handicap so combined handicaps come out even.'},
 ];
-function gameCatalog(){ return GAME_CATALOG; }
+/* `legacy` entries (the reverse waltz from before the Waltz had its option) still score what was stored with them; no picker or library offers them */
+function gameCatalog(){ return GAME_CATALOG.filter(g=>!g.legacy); }
 const catalogById=id=>GAME_CATALOG.find(g=>g.id===id);
 /* the catalog with the club's switches applied (CLUB.games.disabled) */
-function enabledGames(){ const dis=(typeof CLUB!=='undefined'&&CLUB&&CLUB.games&&CLUB.games.disabled)||{}; return GAME_CATALOG.filter(g=>!dis[g.id]); }
+function enabledGames(){ const dis=(typeof CLUB!=='undefined'&&CLUB&&CLUB.games&&CLUB.games.disabled)||{}; return GAME_CATALOG.filter(g=>!dis[g.id]&&!g.legacy); }
 /* the catalog entry that best describes an event's format fields (for display) */
 /* how a Nassau is decided: the event/competition's own matchBy, else by what it is — the reverse waltz (count pattern
    321) has always been total score, so an older published copy without the field still reads right on the phones */
-function matchByOf(pub){ if(pub.matchBy==='strokes'||pub.matchBy==='holes') return pub.matchBy; return pub.game==='waltz321'||pub.game==='waltz123'||(pub.matchScoring==='nassau'&&(pub.countPattern==='321'||pub.countPattern==='123w'))?'strokes':'holes'; }
-function catalogOf(pub){ const f=pub.format||'stroke'; return GAME_CATALOG.find(g=>!g.side&&!g.tool&&g.engine.format===f&&(g.engine.countPattern||'')===(pub.countPattern||'')&&(g.engine.matchScoring||'holes')===(pub.matchScoring||'holes')&&(g.engine.matchForm||'')===(pub.matchForm||'')&&(g.engine.quotaBase||36)===(+pub.quotaBase||36)&&(g.engine.cap||'')===(pub.cap||'')&&(f!=='match'||(g.engine.teamSize||1)===(pub.teamSize>=2?2:1)))||GAME_CATALOG.find(g=>g.engine.format===f)||GAME_CATALOG[0]; }
+function matchByOf(pub){ if(pub.matchBy==='strokes'||pub.matchBy==='holes') return pub.matchBy; return pub.game==='waltz321'||pub.game==='waltz123'||(pub.matchScoring==='nassau'&&waltzOf(pub.countPattern))?'strokes':'holes'; }
+function catalogOf(pub){ const f=pub.format||'stroke'; return GAME_CATALOG.find(g=>!g.side&&!g.tool&&g.engine.format===f&&(g.variants?g.variants.some(v=>v.countPattern===pub.countPattern):(g.engine.countPattern||'')===(pub.countPattern||''))&&(g.engine.matchScoring||'holes')===(pub.matchScoring||'holes')&&(g.engine.matchForm||'')===(pub.matchForm||'')&&(g.engine.quotaBase||36)===(+pub.quotaBase||36)&&(g.engine.cap||'')===(pub.cap||'')&&(f!=='match'||(g.engine.teamSize||1)===(pub.teamSize>=2?2:1)))||GAME_CATALOG.find(g=>g.engine.format===f)||GAME_CATALOG[0]; }
 const TEAM_FORMATS=Object.keys(FORMATS).filter(k=>FORMATS[k].team===true);
 /* points per hole by score to par (d): standard Stableford, the modified (pro-tour) table, and quota points (gross) */
 const PTS={stableford:{'-3':5,'-2':4,'-1':3,'0':2,'1':1,'2':0},modstable:{'-3':8,'-2':5,'-1':2,'0':0,'1':-1,'2':-3},quota:{'-3':16,'-2':8,'-1':4,'0':2,'1':1,'2':0}};
@@ -515,7 +531,7 @@ function playerFormatOf(pub){ return eventFormats(pub).find(f=>FORMATS[f]&&FORMA
 /* an individual's unit on their own row (team Stableford players still count points) */
 function formatSummary(pub){ const n=teamSizeOf(pub), k=countOf(pub), P=pub.countPattern, one=f=>{ const F=FORMATS[f]||FORMATS.stroke; let l=F.label;
     if(F.count) l=P==='123'?'1-2-3 best ball':P==='123rot'?'Cha-cha-cha':P==='par345'?'1-2-3 by par':P==='yellow'?`Yellow ball (${n}-player)`:P==='irish'?'Irish Rumble (2-3-4-5)':l+` (best ${k} of ${n})`; else if(F.team===true&&!F.size) l+=` (${n}-player)`;
-    if(f==='match') l=pub.matchScoring==='nassau'?(P==='321'?'Reverse waltz (3-2-1)':P==='123w'?'Waltz (1-2-3)':'Nassau')+(matchByOf(pub)==='strokes'?(P==='321'||P==='123w'?'':' by total score'):(P==='321'||P==='123w'?' · match play':'')):pub.matchScoring==='hilo'?'Hi-Lo':pub.matchForm==='foursomes'?'Foursomes match play':n>=2?'Four-ball match play':'Singles match play';
+    if(f==='match') l=pub.matchScoring==='nassau'?(waltzOf(P)?(waltzOf(P).old?'Reverse waltz (3-2-1)':'Waltz ('+waltzOf(P).label+')'):'Nassau')+(matchByOf(pub)==='strokes'?(waltzOf(P)?'':' by total score'):(waltzOf(P)?' · match play':'')):pub.matchScoring==='hilo'?'Hi-Lo':pub.matchForm==='foursomes'?'Foursomes match play':n>=2?'Four-ball match play':'Singles match play';
     if(f==='quota'&&+pub.quotaBase===39) l='Chicago (quota 39)'; if(f==='stroke'&&pub.cap==='nddb') l='Maximum score'; if(POINT_FORMATS.includes(f)&&pointsCustom(pub,f)) l+=' · own point table'; return l; };
   return (pub.format==='split'?`Front: ${one(pub.front)} · Back: ${one(pub.back)}`:one(pub.format||'stroke'))+(teamHolesTxt(pub)?' · '+teamHolesTxt(pub):''); }
 /* a player's playing handicap for a per-player format in this event (from their course handicap) */
@@ -533,7 +549,7 @@ function countOn(pub,fmt,h,size,par){ if(fmt==='aggregate') return size; if(!(FO
   const P=pub.countPattern; if(P==='123') return Math.min(size,h<=6?1:h<=12?2:3); if(P==='123rot') return Math.min(size,((h-1)%3)+1); if(P==='par345') return Math.min(size,par>=5?3:par===4?2:1);
   if(P==='321') return Math.min(size,h%9===0?size:[3,2,1][(h-1)%3]);   // reverse waltz: 3, 2, 1 balls by hole number; every ball on 9 and 18
   if(P==='irish') return Math.min(size,h<=6?2:h<=12?3:h<=17?4:5);   // Irish Rumble: 2, 3, 4 balls by hole number, every ball on 18
-  if(P==='123w') return Math.min(size,pub.all918&&h%9===0?size:((h-1)%3)+1);   // waltz: 1, 2, 3 balls by hole number; every ball on 9 and 18 when all918 is on
+  { const W=waltzOf(P); if(W) return Math.min(size,pub.all918&&h%9===0?size:W.seq[(h-1)%3]); }   // the waltzes: 1-2-3, 2-3-4, 3-2-1 or 4-3-2 by hole number; every ball on 9 and 18 when all918 is on
   return Math.min(size,countOf(pub)); }
 /* yellow ball: on each hole one player's ball is designated (rotating through the team in order) and must count,
    plus the best of the others */
@@ -1238,7 +1254,7 @@ window.__canReload=()=>true;
    page counts, and a reload is tried once per build — if the page that comes back is still the old one, the CDN
    hasn't caught up; wait a while before trying that build again. */
 (function(){
-  const ME='20261219224308', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
+  const ME='20261226001800', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
   const typing=()=>{ const a=document.activeElement; return a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value&&a.type!=='search'; };
   const safe=()=>!typing()&&(typeof window.__canReload!=='function'||window.__canReload());
   const tried=()=>{ try{ const [b,t]=(sessionStorage.getItem(KEY)||'').split('|'); return b?{build:b,at:+t||0}:null; }catch(_){ return null; } };

@@ -5188,6 +5188,21 @@ const FORMAT_LABEL=Object.fromEntries(Object.entries(FORMATS).map(([k,v])=>[k,v.
    sets on an event; `sizes` the team sizes it allows (null = individual); `side` = a side game that runs alongside
    the main game; `manual` = results are entered by hand. The club enables or disables entries for its organizations
    (CLUB.games.disabled); docs/formats.md explains the math. */
+/* THE WALTZ (the owner, Dec 26, 2026: "the option for a 2-3-4 waltz, similar to the 1-2-3 waltz. So maybe the game type is waltz, and you have an
+   option for a 1-2-3, a 2-3-4, a 4-3-2, or a 3-2-1"): ONE catalog game, `variants` = the balls that count by hole number, three holes at a time,
+   repeating from the first hole. A variant is a countPattern ('123w' | '234w' | '321w' | '432w'); every ball counts on 9 and 18 when `all918` is on.
+   A team smaller than the figure counts every ball it has. '321' is the reverse waltz from before the option (every ball on 9 and 18, always) —
+   games and events stored with it score exactly as they did; the designer turns one into the 3-2-1 waltz when it is opened. */
+const WALTZES=[{id:'123',label:'1-2-3',seq:[1,2,3],countPattern:'123w'},{id:'234',label:'2-3-4',seq:[2,3,4],countPattern:'234w'},{id:'321',label:'3-2-1',seq:[3,2,1],countPattern:'321w'},{id:'432',label:'4-3-2',seq:[4,3,2],countPattern:'432w'}];
+const WALTZ_OLD={id:'321',label:'3-2-1',seq:[3,2,1],countPattern:'321',old:true};
+const waltzOf=P=>WALTZES.find(w=>w.countPattern===P)||(P==='321'?WALTZ_OLD:null);
+const WALTZ_WORD=['','one','two','three','four'];
+/* a waltz in words: "the best two balls, then three, then four" */
+const waltzSeqText=W=>W.seq.map((n,i)=>i===0?(n===1?'the best ball':'the best '+WALTZ_WORD[n]+' balls'):'then '+(W.seq[0]===1&&i===1?'the best ':'')+WALTZ_WORD[n]).join(', ');
+function waltzText(P,all918,size){ const W=waltzOf(P); if(!W) return ''; const mx=Math.max(...W.seq), all=W.old||all918;
+  return `Each hole counts ${waltzSeqText(W)}, repeating from the first hole${all?' — and every ball on 9 and 18':''}${size&&size<mx?` (a ${size}-player team counts all ${WALTZ_WORD[size]||size} where the waltz asks for more)`:''}.`; }
+/* a catalog game's name with its variant: "Waltz (2-3-4)" */
+function catName(C,P){ if(!C) return ''; if(!C.variants) return C.name; const v=C.variants.find(x=>x.countPattern===P)||C.variants[0]; return C.name+' ('+v.label+')'; }
 const GAME_CATALOG=[
   // individual
   {id:'stroke',name:'Stroke play',group:'Individual',engine:{format:'stroke'},desc:'Lowest gross or net score for the round.',hcp:'95%'},
@@ -5201,8 +5216,8 @@ const GAME_CATALOG=[
   {id:'match',name:'Singles match play',group:'Match play',engine:{format:'match',teamSize:1},desc:'Two players in a group, hole by hole; the better net score wins the hole.',hcp:'100% of the difference'},
   {id:'nassau',name:'Nassau (front · back · 18)',group:'Match play',engine:{format:'match',teamSize:1,matchScoring:'nassau'},desc:'Three singles bets in one match: front nine, back nine and the eighteen — a point for each.',hcp:'100% of the difference'},
   {id:'fourballmatch',name:'Four-ball match play',group:'Match play',engine:{format:'match',teamSize:2},sizes:[2],desc:'Two against two, best net ball of each side on every hole.',hcp:'90%, everyone off the low man'},
-  {id:'waltz321',name:'Reverse waltz (3-2-1, all on 9 & 18)',group:'Team games',engine:{format:'match',teamSize:4,matchScoring:'nassau',countPattern:'321',matchBy:'strokes'},sizes:[2,3,4,5,6],desc:'Team against team, three bets: the front, the back and the 18 — each goes to the side with the lower total of its counted balls. Each hole counts the best three balls, then two, then one, repeating from the first hole — and every ball on 9 and 18.',hcp:'full handicaps (100%), strokes where they fall'},
-  {id:'waltz123',name:'Waltz (1-2-3)',group:'Team games',engine:{format:'match',teamSize:4,matchScoring:'nassau',countPattern:'123w',matchBy:'strokes',all918:true},sizes:[2,3,4,5,6],desc:'Team against team by total score: each hole counts the best ball, then the best two, then three, repeating — and every ball on 9 and 18 when that switch is on. One bet on the 18 by default (the winning side takes the whole pot); put money on the front and back for a Nassau.',hcp:'100% · club default'},
+  {id:'waltz123',name:'Waltz',group:'Team games',engine:{format:'match',teamSize:4,matchScoring:'nassau',countPattern:'123w',matchBy:'strokes',all918:true},sizes:[2,3,4,5,6],variants:WALTZES,desc:'Team against team by total score. The balls that count go by hole number, three holes at a time, repeating: 1-2-3 (the best ball, then two, then three), 2-3-4, 3-2-1 or 4-3-2 — and every ball on 9 and 18 when that switch is on. One bet on the 18 by default (the winning side takes the whole pot); put money on the front and back for a Nassau.',hcp:'100% · club default'},
+  {id:'waltz321',legacy:true,name:'Reverse waltz (3-2-1, all on 9 & 18)',group:'Team games',engine:{format:'match',teamSize:4,matchScoring:'nassau',countPattern:'321',matchBy:'strokes'},sizes:[2,3,4,5,6],desc:'Team against team, three bets: the front, the back and the 18 — each goes to the side with the lower total of its counted balls. Each hole counts the best three balls, then two, then one, repeating from the first hole — and every ball on 9 and 18.',hcp:'full handicaps (100%), strokes where they fall'},
   {id:'teamnassau',name:'Team Nassau (best ball)',group:'Team games',engine:{format:'match',teamSize:4,matchScoring:'nassau'},sizes:[2,3,4,5,6],desc:'Team against team, best ball of each side on every hole; points for the front, the back and the 18.',hcp:'100% of the difference, everyone off the low man'},
   {id:'hilo',name:'Hi-Lo (low ball · high ball)',group:'Match play',engine:{format:'match',teamSize:2,matchScoring:'hilo'},sizes:[2],desc:'Two against two, two points a hole: the better low ball and the better high ball.',hcp:'90%, everyone off the low man'},
   {id:'foursomesmatch',name:'Foursomes match play',group:'Match play',engine:{format:'match',teamSize:2,matchForm:'foursomes'},sizes:[2],desc:'Alternate shot, one ball per side, hole by hole.',hcp:'50% of combined, difference'},
@@ -5237,15 +5252,16 @@ const GAME_CATALOG=[
   {id:'drawabcd',name:'ABCD draw (one from each handicap tier)',group:'Partner draws',tool:true,desc:'The field is split into handicap tiers (A low … D high) and one player is drawn from each tier per team.'},
   {id:'drawsnake',name:'Balanced draw (snake by handicap)',group:'Partner draws',tool:true,desc:'Teams dealt in serpentine order by handicap so combined handicaps come out even.'},
 ];
-function gameCatalog(){ return GAME_CATALOG; }
+/* `legacy` entries (the reverse waltz from before the Waltz had its option) still score what was stored with them; no picker or library offers them */
+function gameCatalog(){ return GAME_CATALOG.filter(g=>!g.legacy); }
 const catalogById=id=>GAME_CATALOG.find(g=>g.id===id);
 /* the catalog with the club's switches applied (CLUB.games.disabled) */
-function enabledGames(){ const dis=(typeof CLUB!=='undefined'&&CLUB&&CLUB.games&&CLUB.games.disabled)||{}; return GAME_CATALOG.filter(g=>!dis[g.id]); }
+function enabledGames(){ const dis=(typeof CLUB!=='undefined'&&CLUB&&CLUB.games&&CLUB.games.disabled)||{}; return GAME_CATALOG.filter(g=>!dis[g.id]&&!g.legacy); }
 /* the catalog entry that best describes an event's format fields (for display) */
 /* how a Nassau is decided: the event/competition's own matchBy, else by what it is — the reverse waltz (count pattern
    321) has always been total score, so an older published copy without the field still reads right on the phones */
-function matchByOf(pub){ if(pub.matchBy==='strokes'||pub.matchBy==='holes') return pub.matchBy; return pub.game==='waltz321'||pub.game==='waltz123'||(pub.matchScoring==='nassau'&&(pub.countPattern==='321'||pub.countPattern==='123w'))?'strokes':'holes'; }
-function catalogOf(pub){ const f=pub.format||'stroke'; return GAME_CATALOG.find(g=>!g.side&&!g.tool&&g.engine.format===f&&(g.engine.countPattern||'')===(pub.countPattern||'')&&(g.engine.matchScoring||'holes')===(pub.matchScoring||'holes')&&(g.engine.matchForm||'')===(pub.matchForm||'')&&(g.engine.quotaBase||36)===(+pub.quotaBase||36)&&(g.engine.cap||'')===(pub.cap||'')&&(f!=='match'||(g.engine.teamSize||1)===(pub.teamSize>=2?2:1)))||GAME_CATALOG.find(g=>g.engine.format===f)||GAME_CATALOG[0]; }
+function matchByOf(pub){ if(pub.matchBy==='strokes'||pub.matchBy==='holes') return pub.matchBy; return pub.game==='waltz321'||pub.game==='waltz123'||(pub.matchScoring==='nassau'&&waltzOf(pub.countPattern))?'strokes':'holes'; }
+function catalogOf(pub){ const f=pub.format||'stroke'; return GAME_CATALOG.find(g=>!g.side&&!g.tool&&g.engine.format===f&&(g.variants?g.variants.some(v=>v.countPattern===pub.countPattern):(g.engine.countPattern||'')===(pub.countPattern||''))&&(g.engine.matchScoring||'holes')===(pub.matchScoring||'holes')&&(g.engine.matchForm||'')===(pub.matchForm||'')&&(g.engine.quotaBase||36)===(+pub.quotaBase||36)&&(g.engine.cap||'')===(pub.cap||'')&&(f!=='match'||(g.engine.teamSize||1)===(pub.teamSize>=2?2:1)))||GAME_CATALOG.find(g=>g.engine.format===f)||GAME_CATALOG[0]; }
 const TEAM_FORMATS=Object.keys(FORMATS).filter(k=>FORMATS[k].team===true);
 /* points per hole by score to par (d): standard Stableford, the modified (pro-tour) table, and quota points (gross) */
 const PTS={stableford:{'-3':5,'-2':4,'-1':3,'0':2,'1':1,'2':0},modstable:{'-3':8,'-2':5,'-1':2,'0':0,'1':-1,'2':-3},quota:{'-3':16,'-2':8,'-1':4,'0':2,'1':1,'2':0}};
@@ -5304,7 +5320,7 @@ function playerFormatOf(pub){ return eventFormats(pub).find(f=>FORMATS[f]&&FORMA
 /* an individual's unit on their own row (team Stableford players still count points) */
 function formatSummary(pub){ const n=teamSizeOf(pub), k=countOf(pub), P=pub.countPattern, one=f=>{ const F=FORMATS[f]||FORMATS.stroke; let l=F.label;
     if(F.count) l=P==='123'?'1-2-3 best ball':P==='123rot'?'Cha-cha-cha':P==='par345'?'1-2-3 by par':P==='yellow'?`Yellow ball (${n}-player)`:P==='irish'?'Irish Rumble (2-3-4-5)':l+` (best ${k} of ${n})`; else if(F.team===true&&!F.size) l+=` (${n}-player)`;
-    if(f==='match') l=pub.matchScoring==='nassau'?(P==='321'?'Reverse waltz (3-2-1)':P==='123w'?'Waltz (1-2-3)':'Nassau')+(matchByOf(pub)==='strokes'?(P==='321'||P==='123w'?'':' by total score'):(P==='321'||P==='123w'?' · match play':'')):pub.matchScoring==='hilo'?'Hi-Lo':pub.matchForm==='foursomes'?'Foursomes match play':n>=2?'Four-ball match play':'Singles match play';
+    if(f==='match') l=pub.matchScoring==='nassau'?(waltzOf(P)?(waltzOf(P).old?'Reverse waltz (3-2-1)':'Waltz ('+waltzOf(P).label+')'):'Nassau')+(matchByOf(pub)==='strokes'?(waltzOf(P)?'':' by total score'):(waltzOf(P)?' · match play':'')):pub.matchScoring==='hilo'?'Hi-Lo':pub.matchForm==='foursomes'?'Foursomes match play':n>=2?'Four-ball match play':'Singles match play';
     if(f==='quota'&&+pub.quotaBase===39) l='Chicago (quota 39)'; if(f==='stroke'&&pub.cap==='nddb') l='Maximum score'; if(POINT_FORMATS.includes(f)&&pointsCustom(pub,f)) l+=' · own point table'; return l; };
   return (pub.format==='split'?`Front: ${one(pub.front)} · Back: ${one(pub.back)}`:one(pub.format||'stroke'))+(teamHolesTxt(pub)?' · '+teamHolesTxt(pub):''); }
 /* a player's playing handicap for a per-player format in this event (from their course handicap) */
@@ -5322,7 +5338,7 @@ function countOn(pub,fmt,h,size,par){ if(fmt==='aggregate') return size; if(!(FO
   const P=pub.countPattern; if(P==='123') return Math.min(size,h<=6?1:h<=12?2:3); if(P==='123rot') return Math.min(size,((h-1)%3)+1); if(P==='par345') return Math.min(size,par>=5?3:par===4?2:1);
   if(P==='321') return Math.min(size,h%9===0?size:[3,2,1][(h-1)%3]);   // reverse waltz: 3, 2, 1 balls by hole number; every ball on 9 and 18
   if(P==='irish') return Math.min(size,h<=6?2:h<=12?3:h<=17?4:5);   // Irish Rumble: 2, 3, 4 balls by hole number, every ball on 18
-  if(P==='123w') return Math.min(size,pub.all918&&h%9===0?size:((h-1)%3)+1);   // waltz: 1, 2, 3 balls by hole number; every ball on 9 and 18 when all918 is on
+  { const W=waltzOf(P); if(W) return Math.min(size,pub.all918&&h%9===0?size:W.seq[(h-1)%3]); }   // the waltzes: 1-2-3, 2-3-4, 3-2-1 or 4-3-2 by hole number; every ball on 9 and 18 when all918 is on
   return Math.min(size,countOf(pub)); }
 /* yellow ball: on each hole one player's ball is designated (rotating through the team in order) and must count,
    plus the best of the others */
@@ -5964,7 +5980,7 @@ const evOneBall=ev=>evFormats(ev).some(f=>FORMATS[f]&&FORMATS[f].entry==='team')
 const GEV=()=>golfData().events.find(e=>e.id===view.geid);
 const FORMAT_GROUPS=[['Individual',['stroke','stableford','modstable','quota','parbogey','match']],['Team — everyone plays their own ball',['bestball','aggregate','shamble','teamstable']],['Team — one ball',['scramble','foursomes','greensome']],['Mixed',['split']]];
 /* the game picker: the club's enabled catalog (main games only), grouped; value = catalog id */
-function gameOptions(selectedId){ const gs=enabledGames().filter(g=>!g.side&&!g.tool); const groups=[...new Set(gs.map(g=>g.group))];
+function gameOptions(selectedId){ const gs=enabledGames().filter(g=>!g.side&&!g.tool); { const cur=catalogById(selectedId); if(cur&&cur.legacy&&!gs.includes(cur)) gs.push(cur); }   /* a game stored with a retired entry keeps showing it */ const groups=[...new Set(gs.map(g=>g.group))];
   return groups.map(gr=>`<optgroup label="${esc(gr)}">${gs.filter(g=>g.group===gr).map(g=>`<option value="${g.id}"${g.id===selectedId?' selected':''}>${esc(g.name)}</option>`).join('')}</optgroup>`).join(''); }
 /* an event's format fields from a catalog entry + the editor's team size / balls that count */
 /* the "no pops on par 3s" switch, the same wording in every editor (event, tournament round, game) */
@@ -5981,8 +5997,12 @@ function wirePointsReset(root,id,fmt){ const a=root.querySelector(`[data-ptsrese
    scramble / shamble round stuck at best 1 of 4: "i need to make sure that i can select how many balls of 4 are in the shamble") */
 const splitCounts=(fr,bk)=>[...new Set([fr,bk])].filter(f=>(FORMATS[f]||{}).count);
 const cntLabel=(sel,fs)=>{ const l=sel.parentElement.querySelector('.lbl'); if(l) l.textContent=fs.length?`Balls that count — ${fs.map(f=>FORMAT_LABEL[f].toLowerCase()).join(' & ')}`:'Balls that count'; };
-function engineFrom(C,teamSize,count){ const e=C.engine, F=FORMATS[e.format]||FORMATS.stroke; const sizes=C.sizes||null; let ts=sizes?Math.min(Math.max(+teamSize||e.teamSize||sizes[0],sizes[0]),sizes[sizes.length-1]):(e.teamSize||1); if(e.format==='match'&&!e.teamSize&&!sizes) ts=1;
-  return {game:C.id,format:e.format,teamSize:ts,count:C.count||e.format==='split'?Math.max(1,Math.min(ts-1,+count||1)):1,countPattern:e.countPattern||'',quotaBase:e.quotaBase||36,cap:e.cap||'',matchScoring:e.matchScoring||'holes',matchForm:e.matchForm||'',matchBy:e.matchBy||'holes',all918:!!e.all918}; }
+/* `variant` = the id of one of the game's variants (the waltz: '123' | '234' | '321' | '432'); none = the first */
+const variantOf=(C,variant)=>C.variants?(C.variants.find(v=>v.id===variant)||C.variants[0]):null;
+/* the variant select of an editor: hidden unless the game has variants */
+const variantOptions=(C,cur)=>(C&&C.variants||[]).map(v=>`<option value="${v.id}"${v.id===cur?' selected':''}>${esc(v.label)} — ${esc(waltzSeqText(v))}${v.id==='321'?' (the reverse waltz)':''}</option>`).join('');
+function engineFrom(C,teamSize,count,variant){ const e=C.engine, F=FORMATS[e.format]||FORMATS.stroke; const sizes=C.sizes||null; let ts=sizes?Math.min(Math.max(+teamSize||e.teamSize||sizes[0],sizes[0]),sizes[sizes.length-1]):(e.teamSize||1); if(e.format==='match'&&!e.teamSize&&!sizes) ts=1;
+  return {game:C.id,format:e.format,teamSize:ts,count:C.count||e.format==='split'?Math.max(1,Math.min(ts-1,+count||1)):1,countPattern:C.variants?variantOf(C,variant).countPattern:(e.countPattern||''),quotaBase:e.quotaBase||36,cap:e.cap||'',matchScoring:e.matchScoring||'holes',matchForm:e.matchForm||'',matchBy:e.matchBy||'holes',all918:!!e.all918}; }
 const EV_GAME_KEYS=['game','format','teamSize','count','countPattern','quotaBase','cap','matchScoring','matchForm','matchBy','noPar3','points','all918'];
 const CODE_CHARS='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function newCode(ev){ let c; do{ c=Array.from({length:5},()=>CODE_CHARS[Math.floor(Math.random()*CODE_CHARS.length)]).join(''); }while(ev.groups.some(g=>g.code===c)); return c; }
@@ -6274,6 +6294,7 @@ function editEvent(ev){
       `<div class="fld"><span class="lbl">Game</span><select class="inp" id="geF">${gameOptions(ev?(ev.game||catalogOf(ev).id):'stroke')}</select></div>
        <div id="geTeamRow" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px">${field('Team size','geTS',ev?.teamSize||2,{type:'select',options:[2,3,4,5,6].map(n=>[n,n+' players'])})}${field('Balls that count','geCnt',ev?.count||1,{type:'select',options:[1,2,3,4,5].map(n=>[n,'Best '+n])})}</div>
        <div id="geSplit" style="display:${(ev?.format)==='split'?'grid':'none'};grid-template-columns:repeat(2,minmax(0,1fr));gap:12px">${field('Front nine (1–9)','geFr',ev?.front||'scramble',{type:'select',options:TEAM_FORMATS.map(f=>[f,FORMAT_LABEL[f]])})}${field('Back nine (10–18)','geBk',ev?.back||'shamble',{type:'select',options:TEAM_FORMATS.map(f=>[f,FORMAT_LABEL[f]])})}</div>
+       <div class="fld" id="geWzBox" hidden><span class="lbl">Balls that count, hole by hole</span><select class="inp" id="geWz" data-cur="${ev&&waltzOf(ev.countPattern)?waltzOf(ev.countPattern).id:''}"></select></div>
        <p class="hint" id="geFmtHint"></p><div id="gePts"></div>`+
       (ev&&!ev.gameId?`<div id="geTHBox">${field('One team score on holes','geTH',holesTxt((ev.teamHoles||[]).slice().sort((a,b)=>a-b)),{ph:'e.g. 1, 18',hint:'Special holes played as one ball — a round robin or alternate-shot hole — whatever the nine’s format: the scoring page takes one score for the team on them, on the team handicap, and the leaderboard, the scorecards and skins count that score. Leave blank for none.'})}</div>`:'')+
       field('Leaderboard ranks by','geSc',ev?.scoring||'gross',{type:'select',options:[['gross','Gross'],['net','Net']]})+noPar3Box('geNP3',ev?.noPar3)+
@@ -6284,8 +6305,9 @@ function editEvent(ev){
     wire:r=>{ const n=r.querySelector('#geN'), s=r.querySelector('#geS'); let touched=!!ev; s.oninput=()=>touched=true; n.oninput=()=>{ if(!touched) s.value=slugify(n.value); };
       const A=clone(ev?.allow||{});   // overrides only; anything not set falls back to the default for its key
       const PT=clone(ev?.points||{}); r._pts=PT;   // point tables that differ from the standard ones, by format
-      const cur=()=>{ const C=catalogById(r.querySelector('#geF').value)||catalogById('stroke'), E=engineFrom(C,+r.querySelector('#geTS').value,+r.querySelector('#geCnt').value), fr=r.querySelector('#geFr').value, bk=r.querySelector('#geBk').value; if(E.format==='split'&&!splitCounts(fr,bk).length) E.count=1; return Object.assign(E,{C,front:fr,back:bk,allow:A}); };
-      const drawAllow=()=>{ const P=cur(), C=P.C, F=FORMATS[P.format]||FORMATS.stroke, sizes=C.sizes||null, team=!!sizes||P.format==='split'; const fixed=C.engine.teamSize||F.size;
+      const cur=()=>{ const C=catalogById(r.querySelector('#geF').value)||catalogById('stroke'), E=engineFrom(C,+r.querySelector('#geTS').value,+r.querySelector('#geCnt').value,r.querySelector('#geWz').value||r.querySelector('#geWz').dataset.cur), fr=r.querySelector('#geFr').value, bk=r.querySelector('#geBk').value; if(E.format==='split'&&!splitCounts(fr,bk).length) E.count=1; return Object.assign(E,{C,front:fr,back:bk,allow:A}); };
+      const drawAllow=()=>{ { const C0=catalogById(r.querySelector('#geF').value)||catalogById('stroke'), wz=r.querySelector('#geWz'), was=wz.value||wz.dataset.cur; r.querySelector('#geWzBox').hidden=!C0.variants; wz.innerHTML=variantOptions(C0,was); }
+        const P=cur(), C=P.C, F=FORMATS[P.format]||FORMATS.stroke, sizes=C.sizes||null, team=!!sizes||P.format==='split'; const fixed=C.engine.teamSize||F.size;
         r.querySelector('#geTeamRow').style.display=team?'grid':'none'; const tsSel=r.querySelector('#geTS'); tsSel.disabled=!!fixed||(sizes&&sizes.length===1); [...tsSel.options].forEach(o=>{ o.hidden=sizes?!sizes.includes(+o.value):false; }); if(fixed) tsSel.value=fixed; else if(sizes&&!sizes.includes(+tsSel.value)) tsSel.value=sizes[0];
         const ts=fixed||+tsSel.value, sc=P.format==='split'?splitCounts(P.front,P.back):[]; r.querySelector('#geCnt').parentElement.style.display=C.count||sc.length?'':'none'; cntLabel(r.querySelector('#geCnt'),sc);
         [...r.querySelector('#geCnt').options].forEach(o=>{ o.disabled=+o.value>=ts; }); if(+r.querySelector('#geCnt').value>=ts) r.querySelector('#geCnt').value=1;
@@ -6299,15 +6321,15 @@ function editEvent(ev){
         r.querySelector('#geSplit').style.display=P.format==='split'?'grid':'none';
         { const th=r.querySelector('#geTHBox'); if(th) th.style.display=team&&eventFormats(P).some(f=>(FORMATS[f]||{}).team===true&&(FORMATS[f]||{}).entry!=='team')?'':'none'; }   // only where a nine has everyone on their own ball
         const hints={scramble:'One team score per hole; the team plays off a handicap built from everyone’s course handicaps.',foursomes:'Partners alternate shots on one ball; team handicap is 50% of the combined course handicaps.',greensome:'Both drive, pick one, then alternate; team handicap 60% of the low course handicap + 40% of the high.',bestball:'Everyone plays their own ball; the best balls that count are added each hole.',shamble:'Team drive, then own ball in; the best balls that count are added each hole.',aggregate:'Every player’s net score counts each hole.',teamstable:'Each player’s Stableford points; the best that count are added each hole.',stableford:'Points per hole: albatross 5, eagle 4, birdie 3, par 2, bogey 1.',modstable:'Points per hole: albatross 8, eagle 5, birdie 2, par 0, bogey −1, double or worse −3.',quota:'Gross points (eagle 8, birdie 4, par 2, bogey 1) against a quota of 36 − playing handicap.',parbogey:'Each hole won, halved or lost against net par.',match:'The two sides in a group play hole by hole; everyone plays off the lowest handicap in the match.',stroke:''};
-        r.querySelector('#geFmtHint').textContent=P.format==='split'?(hints[P.front]||'')+' Back: '+(hints[P.back]||''):(C.desc||hints[P.format]||'');
+        r.querySelector('#geFmtHint').textContent=P.format==='split'?(hints[P.front]||'')+' Back: '+(hints[P.back]||''):C.variants?'Team against team. '+waltzText(P.countPattern,P.all918,teamSizeOf(P)):(C.desc||hints[P.format]||'');
         const pe=r.querySelector('#gePts'); if(!POINT_FORMATS.includes(P.format)){ pe.innerHTML=''; delete pe.dataset.f; } else if(pe.dataset.f!==P.format){ pe.dataset.f=P.format; pe.innerHTML=pointsEditor('gePt',P.format,PT[P.format]); pe.querySelectorAll('input').forEach(i=>i.oninput=()=>{ const t=readPoints(pe,'gePt',P.format); if(t) PT[P.format]=t; else delete PT[P.format]; }); wirePointsReset(pe,'gePt',P.format); } };
-      ['#geF','#geFr','#geBk','#geTS','#geCnt'].forEach(id=>{ r.querySelector(id).onchange=drawAllow; });
+      ['#geF','#geFr','#geBk','#geTS','#geCnt','#geWz'].forEach(id=>{ r.querySelector(id).onchange=drawAllow; });
       r.querySelector('#geUsga').onclick=()=>{ Object.keys(A).forEach(k=>delete A[k]); drawAllow(); toast('Default allowances restored'); };
       r._allow=A; drawAllow(); if(ev) wireSidesEditor(r,ev); },
     save:()=>{ const name=fv('geN'); if(!name){ toast('Name the event'); return false; }
       const slug=slugify(fv('geS')||name);
       if(g.events.some(e=>e!==ev&&e.slug===slug)){ toast('Another event already uses that link'); return false; }
-      const C=catalogById(fv('geF'))||catalogById('stroke'), E=engineFrom(C,+fv('geTS'),+fv('geCnt')); if(E.format==='split'&&!splitCounts(fv('geFr'),fv('geBk')).length) E.count=1; if(E.format==='split'&&fv('geFr')===fv('geBk')){ toast('Front and back use the same format — pick it as the game instead'); return false; }
+      const C=catalogById(fv('geF'))||catalogById('stroke'), E=engineFrom(C,+fv('geTS'),+fv('geCnt'),fv('geWz')); if(E.format==='split'&&!splitCounts(fv('geFr'),fv('geBk')).length) E.count=1; if(E.format==='split'&&fv('geFr')===fv('geBk')){ toast('Front and back use the same format — pick it as the game instead'); return false; }
       if(E.format==='split') E.teamSize=+fv('geTS')||2;
       const data=Object.assign({name,date:fv('geD'),defaultTee:fv('geT'),slug,tournamentId:fv('geTour'),front:fv('geFr'),back:fv('geBk'),scoring:fv('geSc'),allow:clone($('dBody')._allow||{})},E,{noPar3:$('geNP3').checked,points:clone($('dBody')._pts||{})});
       const tee0=ev?(hcpTeeOf(ev)||ev.defaultTee||'White'):null;
@@ -7493,7 +7515,7 @@ const gameWhen=g=>(g.date?shortDate(g.date):'Date TBD')+(g.time?' · '+fmtTime(g
 const isUpcoming=g=>{ const d=parseD(g.date); if(!d) return true; const now=new Date(); now.setHours(0,0,0,0); return d>=now; };
 /* the catalog entry behind a pot and what it implies */
 const potCat=pot=>catalogById(pot.rules.game)||catalogById(pot.kind==='skins'?'skins':pot.kind==='dots'?'dots':'stroke');
-const potEngine=pot=>{ const C=potCat(pot); const E=engineFrom(C,pot.rules.teamSize||(C.sizes?C.sizes[0]:(C.engine.teamSize||1)),pot.rules.count||1); if(E.format==='match'&&pot.rules.matchBy) E.matchBy=pot.rules.matchBy; if(pot.rules.all918!=null) E.all918=!!pot.rules.all918; return E; };
+const potEngine=pot=>{ const C=potCat(pot); const E=engineFrom(C,pot.rules.teamSize||(C.sizes?C.sizes[0]:(C.engine.teamSize||1)),pot.rules.count||1,pot.rules.pattern); if(E.format==='match'&&pot.rules.matchBy) E.matchBy=pot.rules.matchBy; if(pot.rules.all918!=null) E.all918=!!pot.rules.all918; return E; };
 const potIsTeam=pot=>pot.kind==='format'&&(()=>{ const E=potEngine(pot); return !!((FORMATS[E.format]||{}).team)&&E.teamSize>=2; })();
 const potOneBall=pot=>pot.kind==='format'&&(FORMATS[potEngine(pot).format]||{}).entry==='team';
 const potTeamsKnown=pot=>!!(pot.teams&&Object.keys(pot.teams).length);
@@ -7509,7 +7531,7 @@ function potSummary(pot){
   if(pot.kind==='skins') return 'Skins · '+skinsRuleText(skinsRulesOf(pot));
   if(pot.kind==='dots') return 'Dots · '+dotsRuleText(pot);
   if(pot.kind==='manual') return (potCat(pot).name||'Winners entered by hand');
-  const E=potEngine(pot), C=potCat(pot); let s=C.name+(potIsTeam(pot)?` · ${E.teamSize}-player teams`:'')+' · '+(pot.rules.scoring||'gross');
+  const E=potEngine(pot), C=potCat(pot); let s=catName(C,E.countPattern)+(potIsTeam(pot)?` · ${E.teamSize}-player teams`:'')+' · '+(pot.rules.scoring||'gross');
   if(potIsTeam(pot)) s+=' · partners '+TEAMS_BY[pot.rules.teamsBy||'hand'];
   if(pot.rules.nassau) s+=' · '+stakesText(nassauStakes(pot));
   else if(pot.rules.places&&pot.rules.places.length) s+=' · pays '+pot.rules.places.join(' / ')+'%';
@@ -7520,7 +7542,7 @@ const nassauStakes=pot=>Object.assign({front:5,back:5,total:10},pot.rules.nassau
 const stakesText=ns=>{ const b=[]; if(n0(ns.front)>0) b.push('front '+gMoney(ns.front)); if(n0(ns.back)>0) b.push('back '+gMoney(ns.back)); if(n0(ns.total)>0) b.push('18 '+gMoney(ns.total)); return b.length===1&&n0(ns.total)>0?`${gMoney(ns.total)} on the 18 — winner takes the pot`:b.join(' · ')||'no stakes'; };
 function newPot(game,g,extra){
   const kind=kindOfGame(game), C=catalogById(game)||catalogById('stroke');
-  const pot={id:uid(),kind,name:C.name.replace(/ \(.*$/,''),entry:kind==='manual'?0:5,inn:Object.fromEntries((g&&kind!=='manual'?g.players:[]).map(p=>[p.id,true])),rules:{game},payouts:[]};
+  const pot={id:uid(),kind,name:C.variants?catName(C):C.name.replace(/ \(.*$/,''),entry:kind==='manual'?0:5,inn:Object.fromEntries((g&&kind!=='manual'?g.players:[]).map(p=>[p.id,true])),rules:{game},payouts:[]};
   if(kind==='format'){ Object.assign(pot.rules,{scoring:'net',teamSize:C.engine.teamSize||(C.sizes?C.sizes[0]:1),count:1,teamsBy:(C.engine.draw==='after'?'after':'hand'),places:[]}); pot.entry=20;
     if(C.engine.format==='match'&&C.engine.matchScoring==='nassau'&&(C.engine.teamSize||1)>1){ pot.rules.nassau=C.id==='waltz123'?{front:0,back:0,total:20}:{front:5,back:5,total:10}; pot.entry=20; }   // the waltz: one bet, winner takes the pot
     if(C.engine.all918) pot.rules.all918=true; }
@@ -7589,7 +7611,9 @@ function draftFromLast(opt){ opt=opt||{}; const last=seasonGames()[0], today=new
   if(opt.pots!==false){ if(last) copyPots(last.pots,d); else d.pots.push(newPot('stroke',d)); }
   return d; }
 /* the competitions of one game copied onto a draft: same rules and entries, nobody paid, no teams, no results */
-function copyPots(pots,d){ pots.forEach(p=>{ const np=JSON.parse(JSON.stringify(p)); np.id=uid(); np.payouts=[]; if(np.kind==='swing') np.swingers=[]; delete np.teams; delete np.draw; delete np.tally; delete np.sitOut; delete np.calledOut; np.inn=Object.fromEntries(d.players.map(x=>[x.id,true])); d.pots.push(np); }); }
+/* a reverse waltz stored before the Waltz had its option reads as the Waltz at 3-2-1 with every ball on 9 and 18 — the same scoring — once it is in the designer */
+const potWaltzUp=pot=>{ if(pot&&pot.rules&&pot.rules.game==='waltz321'){ pot.rules.game='waltz123'; pot.rules.pattern='321'; pot.rules.all918=true; } return pot; };
+function copyPots(pots,d){ pots.forEach(p=>{ const np=potWaltzUp(JSON.parse(JSON.stringify(p))); np.id=uid(); np.payouts=[]; if(np.kind==='swing') np.swingers=[]; delete np.teams; delete np.draw; delete np.tally; delete np.sitOut; delete np.calledOut; np.inn=Object.fromEntries(d.players.map(x=>[x.id,true])); d.pots.push(np); }); }
 /* a draft becomes a game (or updates one): the scoring event follows — date, tee times, the default course and tee */
 function commitGameDraft(d,existing){
   let g=existing||null; const wasCourse=g?g.course:null, wasTee=g?g.tee:null;
@@ -7599,7 +7623,7 @@ function commitGameDraft(d,existing){
 /* `opt.cart` (the Games page's and the dashboard's **Cart game** button; the owner, Dec 5: "a button when creating a game that lets me add
    players to a 5-man group and it's just a side game"): the draft starts as a cart game — no pots, up to five in one cart, no confirm on Save */
 function designGame(g,opt){ opt=opt||{};
-  if(g) GD={id:g.id,draft:JSON.parse(JSON.stringify(g))}; else { GD={id:null,draft:draftFromLast({players:false,pots:!opt.cart})}; if(opt.cart){ GD.draft.cart=true; GD.draft.name=GD.draft.name||'Cart game'; } }
+  if(g){ GD={id:g.id,draft:JSON.parse(JSON.stringify(g))}; (GD.draft.pots||[]).forEach(potWaltzUp); } else { GD={id:null,draft:draftFromLast({players:false,pots:!opt.cart})}; if(opt.cart){ GD.draft.cart=true; GD.draft.name=GD.draft.name||'Cart game'; } }
   view.gdesign=GD.id||'new'; view.gameId=null; go('games');
 }
 
@@ -7634,7 +7658,7 @@ function vGameDesign(m){
       ${pot.kind==='format'?`<div class="frow2">${team||C.sizes?field('Players per team','gdT_'+pot.id,E.teamSize,{type:'select',options:(C.sizes||[E.teamSize]).map(n=>[n,n+' players'])}):paysEditor(d,pot)}
           ${team?(()=>{ const matchTwo=E.format==='match'&&(E.matchScoring||'holes')!=='nassau'||(E.format==='match'&&E.matchScoring==='nassau'&&(E.matchBy||'holes')==='holes'); const nIn=potPlayers(d,pot).length, auto=Math.max(1,Math.ceil(nIn/(E.teamSize||2))); return field('Number of teams','gdNT_'+pot.id,matchTwo?2:(pot.rules.teams||''),{type:'select',options:(matchTwo?[[2,'2 teams (match play)']]:[['',`As many as the players make (${auto} team${auto===1?'':'s'} of ${E.teamSize} from ${nIn})`]].concat(Array.from({length:7},(_,k)=>[k+2,(k+2)+' teams'])))}); })():(C.count&&E.teamSize>1?field('Balls that count','gdC_'+pot.id,E.count,{type:'select',options:Array.from({length:Math.max(1,E.teamSize-1)},(_,k)=>[k+1,(k+1)+' of '+E.teamSize])}):'<div></div>')}</div>
         ${team?field('Partners','gdB_'+pot.id,pot.rules.teamsBy||'hand',{type:'select',options:[['hand','Picked by hand'],['before','Drawn before the round'],['after','Drawn after the round (blind draw)']]}):''}
-        ${team&&E.format==='match'&&E.matchScoring==='nassau'?(()=>{ const ns=nassauStakes(pot); return `<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px">${field('Front worth $','gdNF_'+pot.id,ns.front,{type:'number'})}${field('Back worth $','gdNB_'+pot.id,ns.back,{type:'number'})}${field('18 worth $','gdN18_'+pot.id,ns.total,{type:'number'})}</div>${field('Played as','gdNBy_'+pot.id,E.matchBy||'holes',{type:'select',options:[['strokes','Total score — any number of teams; each bet goes to the team with the lowest total'],['holes','Match play — two teams, hole by hole']]})}${(E.matchBy||'holes')==='strokes'?paysEditor(d,pot,true,{auto:[100],autoText:'The lowest team takes each bet — automatic. Add places to split each bet 1st, 2nd, 3rd…'}):''}${E.countPattern==='123w'?`<label class="check"><input type="checkbox" id="gdAll_${pot.id}"${E.all918?' checked':''}>Every ball counts on 9 and 18</label>`:''}<p class="hint" style="margin:-6px 0 0">Per player, each bet: the stakes of the teams that lose go to the team that wins (tied teams share; everyone tied is a push). Put $0 on the front and the back for one bet on the 18 — the winning team takes the whole pot. The entry above is what each player has at stake in all.</p>`; })()
+        ${team&&E.format==='match'&&E.matchScoring==='nassau'?(()=>{ const ns=nassauStakes(pot); return `<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px">${field('Front worth $','gdNF_'+pot.id,ns.front,{type:'number'})}${field('Back worth $','gdNB_'+pot.id,ns.back,{type:'number'})}${field('18 worth $','gdN18_'+pot.id,ns.total,{type:'number'})}</div>${field('Played as','gdNBy_'+pot.id,E.matchBy||'holes',{type:'select',options:[['strokes','Total score — any number of teams; each bet goes to the team with the lowest total'],['holes','Match play — two teams, hole by hole']]})}${(E.matchBy||'holes')==='strokes'?paysEditor(d,pot,true,{auto:[100],autoText:'The lowest team takes each bet — automatic. Add places to split each bet 1st, 2nd, 3rd…'}):''}${C.variants?`<div class="fld"><span class="lbl">Balls that count, hole by hole</span><select class="inp" id="gdWz_${pot.id}">${variantOptions(C,variantOf(C,pot.rules.pattern).id)}</select></div><label class="check"><input type="checkbox" id="gdAll_${pot.id}"${E.all918?' checked':''}>Every ball counts on 9 and 18</label><p class="hint" style="margin:-6px 0 0" data-wzhint>${esc(waltzText(E.countPattern,E.all918,E.teamSize))}</p>`:''}<p class="hint" style="margin:-6px 0 0">Per player, each bet: the stakes of the teams that lose go to the team that wins (tied teams share; everyone tied is a push). Put $0 on the front and the back for one bet on the 18 — the winning team takes the whole pot. The entry above is what each player has at stake in all.</p>`; })()
           :team?`<div class="frow2">${paysEditor(d,pot,true)}${C.count&&E.teamSize>1?field('Balls that count','gdC_'+pot.id,E.count,{type:'select',options:Array.from({length:Math.max(1,E.teamSize-1)},(_,k)=>[k+1,(k+1)+' of '+E.teamSize])}):'<div></div>'}</div>`:''}`:''}
       ${pot.kind==='skins'?`<div class="frow2">${field('Format','gdMode_'+pot.id,sk.mode,{type:'select',options:[['pot','Skins pot — divided by the skins won'],['hole','Per hole — the pot split over 18 holes, ties carry over']]})}${field('Validation on the next hole','gdV_'+pot.id,sk.validate||'none',{type:'select',options:Object.entries(SKIN_VALID_LABEL)})}</div>
           <div class="fld"><span class="lbl">Rules</span><label class="check"><input type="checkbox" id="gdGBN_${pot.id}"${sk.grossBeatsNet?' checked':''}${sk.net?'':' disabled'}>Gross beats net on a tied hole</label><label class="check"><input type="checkbox" id="gdLive_${pot.id}"${sk.live?' checked':''}>Show skins on the live leaderboard during the round</label></div>
@@ -7674,13 +7698,13 @@ function vGameDesign(m){
       if(pot.kind==='format'){ const pf=potEngine(pot).format; if(POINT_FORMATS.includes(pf)&&$('gdPt_'+pot.id+'_0')){ const t=readPoints(document,'gdPt_'+pot.id,pf); pot.rules.points=t?{[pf]:t}:{}; } }
       const S=$('gdS_'+pot.id); if(S){ const sc=S.dataset.val; if(pot.kind==='format') pot.rules.scoring=sc; if(pot.kind==='skins'){ skinsRulesOf(pot).net=sc==='net'; if(sc!=='net') skinsRulesOf(pot).grossBeatsNet=false; } if(pot.kind==='dots') dotsRules(pot).net=sc==='net'; }
       if(pot.kind==='format'){ pot.rules.live=$('gdLive_'+pot.id)?$('gdLive_'+pot.id).checked:pot.rules.live!==false; if($('gdT_'+pot.id)) pot.rules.teamSize=+v('gdT'); if($('gdC_'+pot.id)) pot.rules.count=+v('gdC'); if($('gdB_'+pot.id)) pot.rules.teamsBy=v('gdB'); if($('gdNT_'+pot.id)) pot.rules.teams=(+v('gdNT'))||null; 
-        if($('gdNF_'+pot.id)){ pot.rules.nassau={front:n0(v('gdNF')),back:n0(v('gdNB')),total:n0(v('gdN18'))}; pot.entry=pot.rules.nassau.front+pot.rules.nassau.back+pot.rules.nassau.total; if($('gdNBy_'+pot.id)){ pot.rules.matchBy=v('gdNBy'); if(pot.rules.matchBy==='holes') pot.rules.teams=2; } if($('gdAll_'+pot.id)) pot.rules.all918=$('gdAll_'+pot.id).checked; } }
+        if($('gdNF_'+pot.id)){ pot.rules.nassau={front:n0(v('gdNF')),back:n0(v('gdNB')),total:n0(v('gdN18'))}; pot.entry=pot.rules.nassau.front+pot.rules.nassau.back+pot.rules.nassau.total; if($('gdNBy_'+pot.id)){ pot.rules.matchBy=v('gdNBy'); if(pot.rules.matchBy==='holes') pot.rules.teams=2; } if($('gdAll_'+pot.id)) pot.rules.all918=$('gdAll_'+pot.id).checked; if($('gdWz_'+pot.id)){ const C=potCat(pot), was=catName(C,potEngine(pot).countPattern), prev=variantOf(C,pot.rules.pattern).id; pot.rules.pattern=v('gdWz'); if(pot.rules.pattern!==prev&&(pot.name===was||pot.name===C.name||pot.name==='Reverse waltz')) pot.name=catName(C,potEngine(pot).countPattern);   /* a name nobody typed follows the pattern */ } } }
       if(pot.kind==='skins'){ const sk=skinsRulesOf(pot); sk.grossBeatsNet=$('gdGBN_'+pot.id).checked&&sk.net; sk.mode=v('gdMode')==='hole'?'hole':'pot'; sk.carry=sk.mode==='hole'; sk.live=$('gdLive_'+pot.id).checked; sk.validate=v('gdV')||'none'; }
       if(pot.kind==='dots'){ const dr=pot.rules.dots=dotsRules(pot); dr.birdie=n0(v('gdDb')); dr.eagle=n0(v('gdDe')); dr.kinds=v('gdDk').split(',').map(s=>s.trim()).filter(Boolean); } } };
   m.querySelectorAll('.gd-pot').forEach(card=>{ const pot=d.pots.find(x=>x.id===card.dataset.pot);
     card.querySelector('#gdG_'+pot.id).onchange=e=>{ readAll(); const np=newPot(e.target.value,null); np.id=pot.id; np.inn=pot.inn; np.entry=np.kind==='swing'?0:(pot.kind==='swing'?np.entry:(pot.entry||np.entry)); if(np.kind!=='swing') delete pot.swingers; Object.assign(pot,np); rerender(); };
     wireSeg(card,'gdS_'+pot.id,()=>{ readAll(); if(pot.kind==='skins') rerender(); }); const msel=card.querySelector('#gdMode_'+pot.id); if(msel) msel.onchange=()=>{ readAll(); rerender(); };
-    const tsel=card.querySelector('#gdT_'+pot.id); if(tsel) tsel.onchange=()=>{ readAll(); rerender(); }; const bysel=card.querySelector('#gdNBy_'+pot.id); if(bysel) bysel.onchange=()=>{ readAll(); rerender(); };
+    const tsel=card.querySelector('#gdT_'+pot.id); if(tsel) tsel.onchange=()=>{ readAll(); rerender(); }; const bysel=card.querySelector('#gdNBy_'+pot.id); if(bysel) bysel.onchange=()=>{ readAll(); rerender(); }; const wzsel=card.querySelector('#gdWz_'+pot.id); if(wzsel) wzsel.onchange=()=>{ readAll(); rerender(); }; const allbox=card.querySelector('#gdAll_'+pot.id); if(allbox) allbox.onchange=()=>{ readAll(); const h=card.querySelector('[data-wzhint]'); if(h) h.textContent=waltzText(potEngine(pot).countPattern,allbox.checked,potEngine(pot).teamSize); };
     const bsel=card.querySelector('#gdB_'+pot.id); if(bsel) bsel.onchange=()=>{ readAll(); };
     wirePays(card,pot,()=>{ readAll(); rerender(); }); wirePointsReset(card,'gdPt_'+pot.id,potEngine(pot).format);
     card.querySelector('[data-gdrm]').onclick=()=>{ readAll(); if(pot.payouts.length&&!confirm('This competition has payouts recorded. Remove it anyway?')) return; d.pots=d.pots.filter(x=>x!==pot); rerender(); }; });
@@ -8068,7 +8092,7 @@ function payFormat(g,pot){
   if(potIsTeam(pot)&&!potTeamsKnown(pot)){ toast((pot.rules.teamsBy||'hand')==='hand'?'Pick the teams first':'Draw the partners first'); if((pot.rules.teamsBy||'hand')==='hand') pickTeams(g,pot); else drawStage(g,pot); return; }
   const pub=potPub(g,pot), rows=eventBoard(pub,scoresFor(ev),{sort:pub.scoring});
   if(pub.format==='match'&&pub.matchScoring==='nassau'&&potIsTeam(pot)) return payNassau(g,pot,rows);
-  payByFinish(g,pot,rows,`${pot.name}: pay out`,()=>potCat(pot).name+(pot.draw?' (drawn partners)':''));
+  payByFinish(g,pot,rows,`${pot.name}: pay out`,()=>catName(potCat(pot),potEngine(pot).countPattern)+(pot.draw?' (drawn partners)':''));
 }
 /* a team Nassau: each segment (front, back, 18) is its own bet — the losing side's stakes go to the winners, a halved
    segment is a push. Payouts are what each player pulls out of the pot: their own stake back on a push or a win,
@@ -8404,9 +8428,9 @@ function potRulesText(pot){
   else if(pot.kind==='swing'){ const r=swingRules(pot); bits.push('Two swingers, picked on the first tee, play their net best ball against every two-man team made from the rest of the field.'); bits.push(`A bet on every hole with every team: ${swingStakeTxt(r)}. Each player of the losing side pays each player of the winning side; a tied hole is a push.`); }
   else if(pot.kind==='manual'){ bits.push('Winners entered by hand.'); }
   else { const E=potEngine(pot), C=potCat(pot), team=potIsTeam(pot), sc=(pot.rules.scoring||'gross');
-    let what=C.desc||C.name; if(pot.rules.points&&POINT_FORMATS.includes(E.format)&&pot.rules.points[E.format]) what=what.replace(/\s*\([^)]*\)/,''); bits.push(`${sc==='net'?'Net':'Gross'} — ${what}${/[.!?]$/.test(what)?'':'.'}`);
-    if(team){ const nt=potTeamCount(null,pot); bits.push(`${nt?nt+' teams of '+E.teamSize:E.teamSize+'-player teams'}${E.count&&E.count<E.teamSize?`, best ${E.count} of ${E.teamSize} count`:''}; partners ${TEAMS_BY[pot.rules.teamsBy||'hand']}.`); }
-    if(pot.rules.nassau){ const ns=nassauStakes(pot), one=n0(ns.front)<=0&&n0(ns.back)<=0, pl=(E.matchBy||'holes')==='strokes'&&pot.rules.places&&pot.rules.places.length>1?pot.rules.places:null; const who=pl?`split by total score — ${pl.map((x,i)=>x+'% to '+ordinal(i+1)).join(', ')}`:(E.matchBy||'holes')==='strokes'?'to the team with the lowest total score':'to the side that wins more holes (match play, two teams)'; bits.push(`${one?`${gMoney(ns.total)} per player on the 18${pl?'':' — the winning side takes the whole pot,'}`:stakesText(ns).replace(/^front/,'Front')+' per player, each bet'} ${who}${E.countPattern==='123w'&&E.all918?'; every ball counts on 9 and 18':''}.`); }
+    let what=C.variants?`${catName(C,E.countPattern)}: team against team${(E.matchBy||'holes')==='strokes'?' by total score':', match play'}. ${waltzText(E.countPattern,false,E.teamSize)}`:(C.desc||C.name); if(pot.rules.points&&POINT_FORMATS.includes(E.format)&&pot.rules.points[E.format]) what=what.replace(/\s*\([^)]*\)/,''); bits.push(`${sc==='net'?'Net':'Gross'} — ${what}${/[.!?]$/.test(what)?'':'.'}`);
+    if(team){ const nt=potTeamCount(null,pot); bits.push(`${nt?nt+' teams of '+E.teamSize:E.teamSize+'-player teams'}${E.count&&E.count<E.teamSize&&!E.countPattern?`, best ${E.count} of ${E.teamSize} count`:''}; partners ${TEAMS_BY[pot.rules.teamsBy||'hand']}.`); }
+    if(pot.rules.nassau){ const ns=nassauStakes(pot), one=n0(ns.front)<=0&&n0(ns.back)<=0, pl=(E.matchBy||'holes')==='strokes'&&pot.rules.places&&pot.rules.places.length>1?pot.rules.places:null; const who=pl?`split by total score — ${pl.map((x,i)=>x+'% to '+ordinal(i+1)).join(', ')}`:(E.matchBy||'holes')==='strokes'?'to the team with the lowest total score':'to the side that wins more holes (match play, two teams)'; bits.push(`${one?`${gMoney(ns.total)} per player on the 18${pl?'':' — the winning side takes the whole pot,'}`:stakesText(ns).replace(/^front/,'Front')+' per player, each bet'} ${who}${waltzOf(E.countPattern)&&!waltzOf(E.countPattern).old&&E.all918?'; every ball counts on 9 and 18':''}.`); }
     else if(pot.rules.places&&pot.rules.places.length) bits.push(`Pays ${pot.rules.places.map((x,i)=>`${x}% to ${ordinal(i+1)}`).join(', ')}.`);
     else bits.push('Pays the usual split for the field.');
     if(pot.rules.points&&POINT_FORMATS.includes(E.format)&&pot.rules.points[E.format]){ const t=pot.rules.points[E.format]; bits.push(`Points: ${PTS_ROWS.map(([k,l])=>`${l.toLowerCase().replace(' or worse','+')} ${t[k]??0}`).join(', ')}.`); } }
@@ -13420,17 +13444,18 @@ function editRound(t,r){
       `<div class="fld"><span class="lbl">Game</span><select class="inp" id="rdF">${gameOptions(cur.game||catalogOf(cur).id)}</select></div>
        <div id="rdSplit" style="display:${cur.format==='split'?'grid':'none'};grid-template-columns:repeat(2,minmax(0,1fr));gap:12px">${field('Front nine (1–9)','rdFr',cur.front,{type:'select',options:TEAM_FORMATS.map(f=>[f,FORMAT_LABEL[f]])})}${field('Back nine (10–18)','rdBk',cur.back,{type:'select',options:TEAM_FORMATS.map(f=>[f,FORMAT_LABEL[f]])})}</div>
        <div id="rdTeam" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px">${field('Team size','rdTS',cur.teamSize||ts,{type:'select',options:[2,3,4,5,6].map(n=>[n,n+' players'])})}${field('Balls that count','rdCnt',cur.count||1,{type:'select',options:[1,2,3,4,5].map(n=>[n,'Best '+n])})}</div>
+       <div class="fld" id="rdWzBox" hidden><span class="lbl">Balls that count, hole by hole</span><select class="inp" id="rdWz" data-cur="${waltzOf(cur.countPattern)?waltzOf(cur.countPattern).id:''}"></select></div>
        <p class="hint" id="rdHint"></p><div id="rdPts"></div>`+field('Scored','rdSc',cur.scoring||'net',{type:'select',options:[['net','Net (handicaps)'],['gross','Gross']]})+noPar3Box('rdNP3',cur.noPar3)+
       ((t.fieldQuestions||[]).length?field('Who plays this round','rdQ',cur.onlyQ||'',{type:'select',options:[['','Everyone in the field']].concat((t.fieldQuestions||[]).map(q=>[q.key,'Those who said yes to: '+q.label])),hint:'A morning and an afternoon session can be two rounds of one tournament, each for the players who signed up for it.'}):'')+
       (ev?`<p class="hint">Changes apply to its scoring event too (${esc(ev.name)}). Allowances are edited on the event.</p>`:`<p class="hint">${ts>=2?`Teams come from the field (${ts} players).`:'An individual tournament: team formats form teams in the groups.'}</p>`),
-    wire:x=>{ const PT=clone(cur.points||{}); x._pts=PT; const upd=()=>{ const C=catalogById(x.querySelector('#rdF').value)||catalogById('stroke'), f=C.engine.format, sizes=C.sizes||null, team=!!sizes||f==='split'; x.querySelector('#rdSplit').style.display=f==='split'?'grid':'none'; x.querySelector('#rdTeam').style.display=team?'grid':'none';
+    wire:x=>{ const PT=clone(cur.points||{}); x._pts=PT; const upd=()=>{ const C=catalogById(x.querySelector('#rdF').value)||catalogById('stroke'), f=C.engine.format, sizes=C.sizes||null, team=!!sizes||f==='split'; x.querySelector('#rdSplit').style.display=f==='split'?'grid':'none'; x.querySelector('#rdTeam').style.display=team?'grid':'none'; { const wz=x.querySelector('#rdWz'), was=wz.value||wz.dataset.cur; x.querySelector('#rdWzBox').hidden=!C.variants; wz.innerHTML=variantOptions(C,was); }
         const tsSel=x.querySelector('#rdTS'); [...tsSel.options].forEach(o=>{ o.hidden=sizes?!sizes.includes(+o.value):false; });
         if(C.engine.teamSize){ tsSel.value=C.engine.teamSize; tsSel.disabled=true; } else if(ts>=2&&sizes&&sizes.includes(ts)){ tsSel.value=ts; tsSel.disabled=true; } else { tsSel.disabled=false; if(sizes&&!sizes.includes(+tsSel.value)) tsSel.value=sizes[0]; }
         const n=+tsSel.value, sc=f==='split'?splitCounts(x.querySelector('#rdFr').value,x.querySelector('#rdBk').value):[]; x.querySelector('#rdCnt').parentElement.style.display=C.count||sc.length?'':'none'; cntLabel(x.querySelector('#rdCnt'),sc); [...x.querySelector('#rdCnt').options].forEach(o=>{ o.disabled=+o.value>=n; }); if(+x.querySelector('#rdCnt').value>=n) x.querySelector('#rdCnt').value=1;
-        x.querySelector('#rdHint').textContent=f==='split'?'Front nine and back nine are scored with different team formats; both count toward the round.':(C.desc||'');
+        x.querySelector('#rdHint').textContent=f==='split'?'Front nine and back nine are scored with different team formats; both count toward the round.':C.variants?'Team against team. '+waltzText(variantOf(C,x.querySelector('#rdWz').value).countPattern,!!C.engine.all918,n):(C.desc||'');
         const pe=x.querySelector('#rdPts'); if(!POINT_FORMATS.includes(f)){ pe.innerHTML=''; delete pe.dataset.f; } else if(pe.dataset.f!==f){ pe.dataset.f=f; pe.innerHTML=pointsEditor('rdPt',f,PT[f]); pe.querySelectorAll('input').forEach(i=>i.oninput=()=>{ const t=readPoints(pe,'rdPt',f); if(t) PT[f]=t; else delete PT[f]; }); wirePointsReset(pe,'rdPt',f); } };
-      ['#rdF','#rdTS','#rdFr','#rdBk'].forEach(id=>x.querySelector(id).onchange=upd); upd(); },
-    save:()=>{ const C=catalogById(fv('rdF'))||catalogById('stroke'), E=engineFrom(C,+fv('rdTS'),+fv('rdCnt')); if(E.format==='split'){ if(fv('rdFr')===fv('rdBk')){ toast('Front and back use the same format — pick it as the game instead'); return false; } E.teamSize=+fv('rdTS')||2; if(!splitCounts(fv('rdFr'),fv('rdBk')).length) E.count=1; }
+      ['#rdF','#rdTS','#rdFr','#rdBk','#rdWz'].forEach(id=>x.querySelector(id).onchange=upd); upd(); },
+    save:()=>{ const C=catalogById(fv('rdF'))||catalogById('stroke'), E=engineFrom(C,+fv('rdTS'),+fv('rdCnt'),fv('rdWz')); if(E.format==='split'){ if(fv('rdFr')===fv('rdBk')){ toast('Front and back use the same format — pick it as the game instead'); return false; } E.teamSize=+fv('rdTS')||2; if(!splitCounts(fv('rdFr'),fv('rdBk')).length) E.count=1; }
       const d=Object.assign({day:+fv('rdD')||0,name:fv('rdN'),front:fv('rdFr'),back:fv('rdBk'),scoring:fv('rdSc'),onlyQ:$('rdQ')?fv('rdQ'):''},E,{noPar3:$('rdNP3').checked,points:clone($('dBody')._pts||{})});
       if(r){ Object.assign(r,d); const e=roundEvent(r); if(e){ roundToEvent(r,e); e.date=roundDate(t,r.day)||e.date; golfSave(e); } } else tournamentRounds(t).push(Object.assign({id:uid(),eventId:''},d)); },
     del:r?()=>{ const e=roundEvent(r); if(e&&!confirm(`Remove this round? Its scoring event (${e.name}) stays in Golf.`)) return false; t.rounds=t.rounds.filter(x=>x!==r); }:null,delLabel:'Remove round'});
@@ -14933,7 +14958,7 @@ if(tourWanted()) setInterval(tourAuto,500);
    page counts, and a reload is tried once per build — if the page that comes back is still the old one, the CDN
    hasn't caught up; wait a while before trying that build again. */
 (function(){
-  const ME='20261219224308', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
+  const ME='20261226001800', KEY='au_tried', RETRY=10*60*1000; let ready=false, lastCheck=0;
   const typing=()=>{ const a=document.activeElement; return a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.value&&a.type!=='search'; };
   const safe=()=>!typing()&&(typeof window.__canReload!=='function'||window.__canReload());
   const tried=()=>{ try{ const [b,t]=(sessionStorage.getItem(KEY)||'').split('|'); return b?{build:b,at:+t||0}:null; }catch(_){ return null; } };

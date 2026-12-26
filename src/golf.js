@@ -103,7 +103,7 @@ const evOneBall=ev=>evFormats(ev).some(f=>FORMATS[f]&&FORMATS[f].entry==='team')
 const GEV=()=>golfData().events.find(e=>e.id===view.geid);
 const FORMAT_GROUPS=[['Individual',['stroke','stableford','modstable','quota','parbogey','match']],['Team — everyone plays their own ball',['bestball','aggregate','shamble','teamstable']],['Team — one ball',['scramble','foursomes','greensome']],['Mixed',['split']]];
 /* the game picker: the club's enabled catalog (main games only), grouped; value = catalog id */
-function gameOptions(selectedId){ const gs=enabledGames().filter(g=>!g.side&&!g.tool); const groups=[...new Set(gs.map(g=>g.group))];
+function gameOptions(selectedId){ const gs=enabledGames().filter(g=>!g.side&&!g.tool); { const cur=catalogById(selectedId); if(cur&&cur.legacy&&!gs.includes(cur)) gs.push(cur); }   /* a game stored with a retired entry keeps showing it */ const groups=[...new Set(gs.map(g=>g.group))];
   return groups.map(gr=>`<optgroup label="${esc(gr)}">${gs.filter(g=>g.group===gr).map(g=>`<option value="${g.id}"${g.id===selectedId?' selected':''}>${esc(g.name)}</option>`).join('')}</optgroup>`).join(''); }
 /* an event's format fields from a catalog entry + the editor's team size / balls that count */
 /* the "no pops on par 3s" switch, the same wording in every editor (event, tournament round, game) */
@@ -120,8 +120,12 @@ function wirePointsReset(root,id,fmt){ const a=root.querySelector(`[data-ptsrese
    scramble / shamble round stuck at best 1 of 4: "i need to make sure that i can select how many balls of 4 are in the shamble") */
 const splitCounts=(fr,bk)=>[...new Set([fr,bk])].filter(f=>(FORMATS[f]||{}).count);
 const cntLabel=(sel,fs)=>{ const l=sel.parentElement.querySelector('.lbl'); if(l) l.textContent=fs.length?`Balls that count — ${fs.map(f=>FORMAT_LABEL[f].toLowerCase()).join(' & ')}`:'Balls that count'; };
-function engineFrom(C,teamSize,count){ const e=C.engine, F=FORMATS[e.format]||FORMATS.stroke; const sizes=C.sizes||null; let ts=sizes?Math.min(Math.max(+teamSize||e.teamSize||sizes[0],sizes[0]),sizes[sizes.length-1]):(e.teamSize||1); if(e.format==='match'&&!e.teamSize&&!sizes) ts=1;
-  return {game:C.id,format:e.format,teamSize:ts,count:C.count||e.format==='split'?Math.max(1,Math.min(ts-1,+count||1)):1,countPattern:e.countPattern||'',quotaBase:e.quotaBase||36,cap:e.cap||'',matchScoring:e.matchScoring||'holes',matchForm:e.matchForm||'',matchBy:e.matchBy||'holes',all918:!!e.all918}; }
+/* `variant` = the id of one of the game's variants (the waltz: '123' | '234' | '321' | '432'); none = the first */
+const variantOf=(C,variant)=>C.variants?(C.variants.find(v=>v.id===variant)||C.variants[0]):null;
+/* the variant select of an editor: hidden unless the game has variants */
+const variantOptions=(C,cur)=>(C&&C.variants||[]).map(v=>`<option value="${v.id}"${v.id===cur?' selected':''}>${esc(v.label)} — ${esc(waltzSeqText(v))}${v.id==='321'?' (the reverse waltz)':''}</option>`).join('');
+function engineFrom(C,teamSize,count,variant){ const e=C.engine, F=FORMATS[e.format]||FORMATS.stroke; const sizes=C.sizes||null; let ts=sizes?Math.min(Math.max(+teamSize||e.teamSize||sizes[0],sizes[0]),sizes[sizes.length-1]):(e.teamSize||1); if(e.format==='match'&&!e.teamSize&&!sizes) ts=1;
+  return {game:C.id,format:e.format,teamSize:ts,count:C.count||e.format==='split'?Math.max(1,Math.min(ts-1,+count||1)):1,countPattern:C.variants?variantOf(C,variant).countPattern:(e.countPattern||''),quotaBase:e.quotaBase||36,cap:e.cap||'',matchScoring:e.matchScoring||'holes',matchForm:e.matchForm||'',matchBy:e.matchBy||'holes',all918:!!e.all918}; }
 const EV_GAME_KEYS=['game','format','teamSize','count','countPattern','quotaBase','cap','matchScoring','matchForm','matchBy','noPar3','points','all918'];
 const CODE_CHARS='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function newCode(ev){ let c; do{ c=Array.from({length:5},()=>CODE_CHARS[Math.floor(Math.random()*CODE_CHARS.length)]).join(''); }while(ev.groups.some(g=>g.code===c)); return c; }
@@ -413,6 +417,7 @@ function editEvent(ev){
       `<div class="fld"><span class="lbl">Game</span><select class="inp" id="geF">${gameOptions(ev?(ev.game||catalogOf(ev).id):'stroke')}</select></div>
        <div id="geTeamRow" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px">${field('Team size','geTS',ev?.teamSize||2,{type:'select',options:[2,3,4,5,6].map(n=>[n,n+' players'])})}${field('Balls that count','geCnt',ev?.count||1,{type:'select',options:[1,2,3,4,5].map(n=>[n,'Best '+n])})}</div>
        <div id="geSplit" style="display:${(ev?.format)==='split'?'grid':'none'};grid-template-columns:repeat(2,minmax(0,1fr));gap:12px">${field('Front nine (1–9)','geFr',ev?.front||'scramble',{type:'select',options:TEAM_FORMATS.map(f=>[f,FORMAT_LABEL[f]])})}${field('Back nine (10–18)','geBk',ev?.back||'shamble',{type:'select',options:TEAM_FORMATS.map(f=>[f,FORMAT_LABEL[f]])})}</div>
+       <div class="fld" id="geWzBox" hidden><span class="lbl">Balls that count, hole by hole</span><select class="inp" id="geWz" data-cur="${ev&&waltzOf(ev.countPattern)?waltzOf(ev.countPattern).id:''}"></select></div>
        <p class="hint" id="geFmtHint"></p><div id="gePts"></div>`+
       (ev&&!ev.gameId?`<div id="geTHBox">${field('One team score on holes','geTH',holesTxt((ev.teamHoles||[]).slice().sort((a,b)=>a-b)),{ph:'e.g. 1, 18',hint:'Special holes played as one ball — a round robin or alternate-shot hole — whatever the nine’s format: the scoring page takes one score for the team on them, on the team handicap, and the leaderboard, the scorecards and skins count that score. Leave blank for none.'})}</div>`:'')+
       field('Leaderboard ranks by','geSc',ev?.scoring||'gross',{type:'select',options:[['gross','Gross'],['net','Net']]})+noPar3Box('geNP3',ev?.noPar3)+
@@ -423,8 +428,9 @@ function editEvent(ev){
     wire:r=>{ const n=r.querySelector('#geN'), s=r.querySelector('#geS'); let touched=!!ev; s.oninput=()=>touched=true; n.oninput=()=>{ if(!touched) s.value=slugify(n.value); };
       const A=clone(ev?.allow||{});   // overrides only; anything not set falls back to the default for its key
       const PT=clone(ev?.points||{}); r._pts=PT;   // point tables that differ from the standard ones, by format
-      const cur=()=>{ const C=catalogById(r.querySelector('#geF').value)||catalogById('stroke'), E=engineFrom(C,+r.querySelector('#geTS').value,+r.querySelector('#geCnt').value), fr=r.querySelector('#geFr').value, bk=r.querySelector('#geBk').value; if(E.format==='split'&&!splitCounts(fr,bk).length) E.count=1; return Object.assign(E,{C,front:fr,back:bk,allow:A}); };
-      const drawAllow=()=>{ const P=cur(), C=P.C, F=FORMATS[P.format]||FORMATS.stroke, sizes=C.sizes||null, team=!!sizes||P.format==='split'; const fixed=C.engine.teamSize||F.size;
+      const cur=()=>{ const C=catalogById(r.querySelector('#geF').value)||catalogById('stroke'), E=engineFrom(C,+r.querySelector('#geTS').value,+r.querySelector('#geCnt').value,r.querySelector('#geWz').value||r.querySelector('#geWz').dataset.cur), fr=r.querySelector('#geFr').value, bk=r.querySelector('#geBk').value; if(E.format==='split'&&!splitCounts(fr,bk).length) E.count=1; return Object.assign(E,{C,front:fr,back:bk,allow:A}); };
+      const drawAllow=()=>{ { const C0=catalogById(r.querySelector('#geF').value)||catalogById('stroke'), wz=r.querySelector('#geWz'), was=wz.value||wz.dataset.cur; r.querySelector('#geWzBox').hidden=!C0.variants; wz.innerHTML=variantOptions(C0,was); }
+        const P=cur(), C=P.C, F=FORMATS[P.format]||FORMATS.stroke, sizes=C.sizes||null, team=!!sizes||P.format==='split'; const fixed=C.engine.teamSize||F.size;
         r.querySelector('#geTeamRow').style.display=team?'grid':'none'; const tsSel=r.querySelector('#geTS'); tsSel.disabled=!!fixed||(sizes&&sizes.length===1); [...tsSel.options].forEach(o=>{ o.hidden=sizes?!sizes.includes(+o.value):false; }); if(fixed) tsSel.value=fixed; else if(sizes&&!sizes.includes(+tsSel.value)) tsSel.value=sizes[0];
         const ts=fixed||+tsSel.value, sc=P.format==='split'?splitCounts(P.front,P.back):[]; r.querySelector('#geCnt').parentElement.style.display=C.count||sc.length?'':'none'; cntLabel(r.querySelector('#geCnt'),sc);
         [...r.querySelector('#geCnt').options].forEach(o=>{ o.disabled=+o.value>=ts; }); if(+r.querySelector('#geCnt').value>=ts) r.querySelector('#geCnt').value=1;
@@ -438,15 +444,15 @@ function editEvent(ev){
         r.querySelector('#geSplit').style.display=P.format==='split'?'grid':'none';
         { const th=r.querySelector('#geTHBox'); if(th) th.style.display=team&&eventFormats(P).some(f=>(FORMATS[f]||{}).team===true&&(FORMATS[f]||{}).entry!=='team')?'':'none'; }   // only where a nine has everyone on their own ball
         const hints={scramble:'One team score per hole; the team plays off a handicap built from everyone’s course handicaps.',foursomes:'Partners alternate shots on one ball; team handicap is 50% of the combined course handicaps.',greensome:'Both drive, pick one, then alternate; team handicap 60% of the low course handicap + 40% of the high.',bestball:'Everyone plays their own ball; the best balls that count are added each hole.',shamble:'Team drive, then own ball in; the best balls that count are added each hole.',aggregate:'Every player’s net score counts each hole.',teamstable:'Each player’s Stableford points; the best that count are added each hole.',stableford:'Points per hole: albatross 5, eagle 4, birdie 3, par 2, bogey 1.',modstable:'Points per hole: albatross 8, eagle 5, birdie 2, par 0, bogey −1, double or worse −3.',quota:'Gross points (eagle 8, birdie 4, par 2, bogey 1) against a quota of 36 − playing handicap.',parbogey:'Each hole won, halved or lost against net par.',match:'The two sides in a group play hole by hole; everyone plays off the lowest handicap in the match.',stroke:''};
-        r.querySelector('#geFmtHint').textContent=P.format==='split'?(hints[P.front]||'')+' Back: '+(hints[P.back]||''):(C.desc||hints[P.format]||'');
+        r.querySelector('#geFmtHint').textContent=P.format==='split'?(hints[P.front]||'')+' Back: '+(hints[P.back]||''):C.variants?'Team against team. '+waltzText(P.countPattern,P.all918,teamSizeOf(P)):(C.desc||hints[P.format]||'');
         const pe=r.querySelector('#gePts'); if(!POINT_FORMATS.includes(P.format)){ pe.innerHTML=''; delete pe.dataset.f; } else if(pe.dataset.f!==P.format){ pe.dataset.f=P.format; pe.innerHTML=pointsEditor('gePt',P.format,PT[P.format]); pe.querySelectorAll('input').forEach(i=>i.oninput=()=>{ const t=readPoints(pe,'gePt',P.format); if(t) PT[P.format]=t; else delete PT[P.format]; }); wirePointsReset(pe,'gePt',P.format); } };
-      ['#geF','#geFr','#geBk','#geTS','#geCnt'].forEach(id=>{ r.querySelector(id).onchange=drawAllow; });
+      ['#geF','#geFr','#geBk','#geTS','#geCnt','#geWz'].forEach(id=>{ r.querySelector(id).onchange=drawAllow; });
       r.querySelector('#geUsga').onclick=()=>{ Object.keys(A).forEach(k=>delete A[k]); drawAllow(); toast('Default allowances restored'); };
       r._allow=A; drawAllow(); if(ev) wireSidesEditor(r,ev); },
     save:()=>{ const name=fv('geN'); if(!name){ toast('Name the event'); return false; }
       const slug=slugify(fv('geS')||name);
       if(g.events.some(e=>e!==ev&&e.slug===slug)){ toast('Another event already uses that link'); return false; }
-      const C=catalogById(fv('geF'))||catalogById('stroke'), E=engineFrom(C,+fv('geTS'),+fv('geCnt')); if(E.format==='split'&&!splitCounts(fv('geFr'),fv('geBk')).length) E.count=1; if(E.format==='split'&&fv('geFr')===fv('geBk')){ toast('Front and back use the same format — pick it as the game instead'); return false; }
+      const C=catalogById(fv('geF'))||catalogById('stroke'), E=engineFrom(C,+fv('geTS'),+fv('geCnt'),fv('geWz')); if(E.format==='split'&&!splitCounts(fv('geFr'),fv('geBk')).length) E.count=1; if(E.format==='split'&&fv('geFr')===fv('geBk')){ toast('Front and back use the same format — pick it as the game instead'); return false; }
       if(E.format==='split') E.teamSize=+fv('geTS')||2;
       const data=Object.assign({name,date:fv('geD'),defaultTee:fv('geT'),slug,tournamentId:fv('geTour'),front:fv('geFr'),back:fv('geBk'),scoring:fv('geSc'),allow:clone($('dBody')._allow||{})},E,{noPar3:$('geNP3').checked,points:clone($('dBody')._pts||{})});
       const tee0=ev?(hcpTeeOf(ev)||ev.defaultTee||'White'):null;
