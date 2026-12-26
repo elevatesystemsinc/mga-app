@@ -223,8 +223,8 @@ whose partners are not drawn yet shows individual standings until the **drawing*
 with real randomness, saves the result first, then reveals the teams one at a time. A competition can be added at any point, even after you have teed off: Design, add it, pick the teams ("Teams =
 the groups" for a group-against-group challenge) and the standings pick up the scores already on the cards. Two
 team matches are built for exactly that: the **Waltz** (front, back and 18, each bet going to the side with
-the lower total of its counted balls; you choose how the balls count hole by hole — 1-2-3, 2-3-4, 3-2-1 or 4-3-2,
-repeating every three holes, with every ball counting on 9 and 18 if you want it — and the board shows each side's
+the lower total of its counted balls; you choose how the balls count hole by hole — 1-2-3, 2-3-4, 3-2-1 or 4-3-2
+repeating every three holes, 1-2 or 2-1 every two, with every ball counting on 9 and 18 if you want it — and the board shows each side's
 total to par for the front, the back and the 18) and a plain **team Nassau** on best ball. Set what each segment is worth per player and the match is settled segment by
 segment. **Groups & handicaps** on the game page: move players between groups, set each group's starting hole or tee time,
 pick a player's tee box, and type an index for the day where it differs from the directory. Course and playing

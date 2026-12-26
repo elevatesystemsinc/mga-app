@@ -184,7 +184,7 @@ python3 tests/test_swing.py     # The Swing: the designer's two stakes, Pick the
 python3 tests/test_scoreentry.py # scores entered in the hub a card at a time: digits move on and save, a ten, an ace, Backspace, Next player, tabs, a bad score, Done / Close, Next group, a card per team in a scramble, locked one-ball holes, a row per hole against the fake
 python3 tests/test_drawerscroll.py # a long drawer on a phone: Pick teams with 20 players scrolls to the last row and saves it; a clipped list in any drawer is never squeezed
 python3 tests/test_sideledger.py # side games on the Ledger against the fake: a cart's wolf snapshotted on the game (one write, zero-sum) and counted in each net, no write on browsing, the next hole, a corrected card, a failed read, an admin link through hub_key_side, an old game read only when opened, End it
-python3 tests/test_waltz.py     # the Waltz with its option: 1-2-3, 2-3-4, 3-2-1 and 4-3-2 scored against hand sums, every ball on 9 and 18 on and off, small teams, a reverse waltz from before, a phone, the event and round editors, the library
+python3 tests/test_waltz.py     # the Waltz with its option: 1-2-3, 2-3-4, 3-2-1, 4-3-2, 1-2 and 2-1 scored against hand sums, every ball on 9 and 18 on and off, small teams, a reverse waltz from before, a phone, the event and round editors, the library
 git add -A && git commit && git push origin main  # Render deploys main to app.wcccmga.org
 ```
 Tests need `pip install playwright && playwright install chromium` and `cd tests && npm i xlsx@0.18.5`.
@@ -571,9 +571,10 @@ Tournament = { id, name, season, days, startDate, field:[{id,memberId,team,paid,
     winners, a halve is a push, an unfinished segment returns the stake). `pickTeams` has "Teams = the groups".
     A competition can be added to a game at any point from Design; standings pick up the scores already on the cards.
     **The Waltz is ONE game with an option** (the owner, Dec 26, 2026: "the option for a 2-3-4 waltz, similar to the 1-2-3 waltz. So maybe the game type is
-    waltz, and you have an option for a 1-2-3, a 2-3-4, a 4-3-2, or a 3-2-1"). `tests/test_waltz.py`. No SQL. golfcore `WALTZES` = the four variants
-    `{id '123'|'234'|'321'|'432', label, seq, countPattern '123w'|'234w'|'321w'|'432w'}`, `waltzOf(P)`, `waltzText(P, all918, size)` (the pattern in words),
-    `catName(C, P)` ("Waltz (2-3-4)"); `countOn` reads `seq[(h−1)%3]` (every ball on 9 and 18 when `all918`; a team smaller than the figure counts every ball
+    waltz, and you have an option for a 1-2-3, a 2-3-4, a 4-3-2, or a 3-2-1"; then, the same week: "add the options for 1-2 and 2-1" — two-hole patterns:
+    one ball on the odd holes and two on the even, or the other way round). `tests/test_waltz.py`. No SQL. golfcore `WALTZES` = the six variants
+    `{id '123'|'234'|'321'|'432'|'12'|'21', label, seq (any length), countPattern '123w'|'234w'|'321w'|'432w'|'12w'|'21w'}` (1-2-3 stays FIRST: it is the default), `waltzOf(P)`, `waltzText(P, all918, size)` (the pattern in words),
+    `catName(C, P)` ("Waltz (2-3-4)"); `countOn` reads `seq[(h−1) % seq.length]` (every ball on 9 and 18 when `all918`; a team smaller than the figure counts every ball
     it has). The catalog entry is `waltz123`, named **Waltz**, with `variants: WALTZES`; `engineFrom(C, teamSize, count, variant)` picks the countPattern
     (`variantOf`, `variantOptions` in golf.js). A game stores `pot.rules.pattern` (none = 1-2-3; `potEngine` passes it); the designer's **Balls that count, hole
     by hole** select (`gdWz_<pot>`) sits with the stakes, the **Every ball counts on 9 and 18** box shows for every pattern, a hint says the pattern in words, and
