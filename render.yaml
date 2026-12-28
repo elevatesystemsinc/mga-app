@@ -1,0 +1,13 @@
+# Flagstick on Render. The hub itself is a static site (Publish Directory `public`, the folder build.sh writes — never the repository
+# root; every path rewritten to index.html). This blueprint adds the SITE
+# SERVER for the organizations' own domains (server/site-server.js): the same files from public/, with the page's title, icons and link preview
+# rewritten to the organization that owns the host. Point a club's domain (www.wcccmga.org) at this service and add it under its custom domains.
+services:
+  - type: web
+    name: flagstick-sites
+    runtime: node
+    plan: starter
+    buildCommand: ""
+    startCommand: node server/site-server.js
+    healthCheckPath: /version.json
+    autoDeploy: true
